@@ -476,6 +476,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/dashboa
                       <p className="font-medium">Dirección de la API</p>
                       <ApiAddress url={`${getAppUrl()}/api/v1`} />
                     </div>
+                    <p className="text-muted-foreground">
+                      ¿Quieres conectar otra app? Pásale a quien la desarrolla la{" "}
+                      <Link href="/desarrolladores" target="_blank" className="text-primary underline-offset-4 hover:underline">
+                        documentación de la API
+                      </Link>
+                      .
+                    </p>
                   </CardContent>
                 </Card>
                 <Card id="claves" className="scroll-mt-20">

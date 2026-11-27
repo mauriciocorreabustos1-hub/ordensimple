@@ -14,7 +14,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Política de privacidad"
-      updated="22 de noviembre de 2026"
+      updated="27 de noviembre de 2026"
       intro={
         <p>
           Esta política explica qué datos personales recopila OrdenSimple, para qué los usa, con quién los comparte y cómo
@@ -120,6 +120,12 @@ export default function PrivacyPage() {
             (activa, cancelada o pendiente), el monto y el correo de tu cuenta de Mercado Pago.
           </li>
         </ul>
+        <p>
+          <strong>Apps que tú conectas:</strong> si creas una clave de API en Configuración, sección Integraciones (por ejemplo, para
+          OrdenCRM), la app que use esa clave puede leer los clientes, ventas, cotizaciones y productos de tu negocio. Tú decides
+          a qué app se la entregas y puedes revocarla cuando quieras; desde ese momento deja de recibir datos. Esa app trata los
+          datos bajo sus propias condiciones.
+        </p>
         <p>
           Estos proveedores pueden tener servidores fuera de Chile (por ejemplo, en Estados Unidos o Brasil). Al usarlos,
           exigimos medidas de seguridad adecuadas para proteger tus datos. Solo entregaremos datos a autoridades cuando una

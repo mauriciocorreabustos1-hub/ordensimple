@@ -26,6 +26,7 @@ const PAGES = [
   "/login",
   "/terminos",
   "/privacidad",
+  "/desarrolladores",
 ]
 
 // Se rehace cada día: así suma las páginas de OrdenSimple Links que se van publicando.

@@ -1,4 +1,7 @@
 import type { Metadata } from "next"
+import { Breadcrumbs, JsonLd } from "@/components/landing/json-ld"
+import { getAppUrl } from "@/lib/app-url"
+import { PLANS } from "@/lib/plans"
 import { FAQ_GROUPS } from "@/components/landing/content"
 import {
   CtaSection,
@@ -13,9 +16,9 @@ import {
 import { BILLING_ENABLED } from "@/lib/plans"
 
 export const metadata: Metadata = {
-  title: "Precios",
+  title: "Precios: plan gratis y Pro para pymes",
   description: BILLING_ENABLED
-    ? "Empieza gratis con ventas, gastos, inventario, recetas, clientes, fiado y reportes del mes. Pro desde $6.990 al mes suma cierre de caja, reportes de cualquier fecha, proveedores, resultados e IVA y un equipo más grande. Cancelas cuando quieras."
+    ? "Empieza gratis con ventas, gastos, inventario y fiado. Pro desde $6.990 al mes suma cierre de caja, proveedores, IVA y más equipo. Cancelas cuando quieras."
     : "Empieza gratis. Durante el lanzamiento, las funciones Pro (proveedores, reportes y equipo) también son gratis.",
   alternates: { canonical: "/precios" },
 }
@@ -25,6 +28,22 @@ const PRICING_FAQ = FAQ_GROUPS.find((g) => g.title === "Cuenta y precios")?.item
 export default function PricingPage() {
   return (
     <>
+      <Breadcrumbs items={[{ name: "Precios", path: "/precios" }]} />
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "SoftwareApplication",
+          name: "OrdenSimple",
+          url: getAppUrl(),
+          applicationCategory: "BusinessApplication",
+          operatingSystem: "Web, Android, iOS, Windows",
+          inLanguage: "es-CL",
+          offers: (["FREE", "PRO", "BUSINESS"] as const)
+            .map((k) => ({ plan: PLANS[k], price: k === "FREE" ? 0 : Number(PLANS[k].priceLabel.replace(/\D/g, "")) }))
+            .filter((o) => o.price > 0 || o.plan.priceLabel === "$0")
+            .map((o) => ({ "@type": "Offer", name: `Plan ${o.plan.name}`, price: String(o.price), priceCurrency: "CLP", url: `${getAppUrl()}/precios` })),
+        }}
+      />
       <PageHero
         eyebrow="Precios"
         title="Empieza gratis. Crece cuando lo necesites."

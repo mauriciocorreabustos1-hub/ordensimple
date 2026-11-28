@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Breadcrumbs } from "@/components/landing/json-ld"
 import Link from "next/link"
 import { Monitor, Printer, RefreshCw, Wifi } from "lucide-react"
 import { CtaSection, PageHero, Section } from "@/components/landing/sections"
@@ -29,6 +30,7 @@ const REQUIREMENTS = [
 export default function DownloadPage() {
   return (
     <>
+      <Breadcrumbs items={[{ name: "OrdenSimple para PC", path: "/descargar" }]} />
       <PageHero
         title="Cobra, imprime y atiende al siguiente"
         description="OrdenSimple para el computador de tu caja: el comprobante sale impreso en el mismo segundo en que registras la venta, y la comanda llega impresa a la cocina."

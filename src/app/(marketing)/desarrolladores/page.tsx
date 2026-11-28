@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { LegalPage, LegalSection } from "@/components/landing/legal"
 import { getAppUrl } from "@/lib/app-url"
+import { Breadcrumbs } from "@/components/landing/json-ld"
 
 export const metadata: Metadata = {
   title: "API para desarrolladores",
@@ -34,6 +35,8 @@ function Endpoint({ path, children }: { path: string; children: React.ReactNode 
 export default function DevelopersPage() {
   const base = `${getAppUrl()}/api/v1`
   return (
+    <>
+    <Breadcrumbs items={[{ name: "API para desarrolladores", path: "/desarrolladores" }]} />
     <LegalPage
       title="API para desarrolladores"
       updated="27 de noviembre de 2026"
@@ -185,5 +188,6 @@ function firmaValida(cuerpo, firma, secreto) {
         </p>
       </LegalSection>
     </LegalPage>
+    </>
   )
 }

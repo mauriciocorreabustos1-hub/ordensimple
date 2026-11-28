@@ -12,7 +12,7 @@ gsap.registerPlugin(ScrollTrigger, SplitText, useGSAP)
  * Coreografía de la web pública (las páginas marcan qué se anima con atributos data-*):
  * - data-progress: barra de avance de la página.
  * - data-site-header: el menú se esconde al bajar y vuelve al subir.
- * - data-hero / data-hero-title / data-hero-item / data-hero-tag / data-hero-art: entrada de la portada y parallax.
+ * - data-hero / data-hero-title / data-hero-lead / data-hero-item / data-hero-tag / data-hero-art: entrada de la portada y parallax.
  * - data-split: títulos que suben línea por línea, como si salieran de una ranura.
  * - data-up: bloques que suben al aparecer. data-stagger: sus hijos aparecen en cascada.
  * - data-words: frase que se va "escribiendo" con el scroll (cada palabra se enciende).

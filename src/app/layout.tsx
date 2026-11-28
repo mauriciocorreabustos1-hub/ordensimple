@@ -22,7 +22,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 const bricolage = Bricolage_Grotesque({ variable: "--font-bricolage", subsets: ["latin"], weight: ["500", "600", "700"] })
 
 const SITE_DESCRIPTION =
-  "OrdenSimple es un software de gestión para emprendedores y pymes en Chile. Administra ventas, inventario, clientes, gastos y caja desde un solo lugar. Comienza gratis."
+  "Software de gestión para emprendedores y pymes en Chile: ventas, inventario, clientes, gastos y caja en un solo lugar. Comienza gratis."
 
 export const metadata: Metadata = {
   metadataBase: new URL(getAppUrl()),

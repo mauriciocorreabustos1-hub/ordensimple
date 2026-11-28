@@ -13,7 +13,11 @@ import { Gift } from "lucide-react"
 import { REFERRAL_COOKIE } from "@/lib/referrals"
 import { findReferrerByCode, findSpecialLink, getReferralProgram } from "@/server/referrals"
 
-export const metadata: Metadata = { title: "Crear cuenta" }
+export const metadata: Metadata = {
+  title: "Crear cuenta gratis",
+  description: "Crea tu cuenta gratis en OrdenSimple y ordena las ventas, gastos, inventario y caja de tu negocio desde el celular. Sin tarjeta.",
+  alternates: { canonical: "/registro" },
+}
 
 export default async function RegisterPage({ searchParams }: PageProps<"/registro">) {
   const params = await searchParams

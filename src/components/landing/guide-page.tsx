@@ -1,9 +1,10 @@
 import Link from "next/link"
-import { ArrowRight, BookOpen, Calculator, NotebookPen, PiggyBank, Vault } from "lucide-react"
+import { ArrowRight, BookOpen, Boxes, Calculator, NotebookPen, PiggyBank, Vault, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Container, CtaSection } from "@/components/landing/sections"
 import { getAppUrl } from "@/lib/app-url"
 import { SignupLink } from "@/components/landing/signup-link"
+import { Breadcrumbs, JsonLd } from "@/components/landing/json-ld"
 
 export const GUIDES = [
   {
@@ -23,6 +24,18 @@ export const GUIDES = [
     title: "Cómo calcular la ganancia de tu negocio",
     description: "Vender mucho no es lo mismo que ganar mucho: aprende a sacar la cuenta.",
     icon: PiggyBank,
+  },
+  {
+    href: "/guias/como-controlar-el-inventario",
+    title: "Cómo controlar el inventario de tu negocio",
+    description: "Stock mínimo, conteos, mermas y vencimientos: que no falte lo que se vende ni sobre lo que no.",
+    icon: Boxes,
+  },
+  {
+    href: "/guias/como-separar-el-dinero-del-negocio",
+    title: "Cómo separar el dinero del negocio y el personal",
+    description: "Págate un sueldo y anota cada retiro para saber cuánto gana de verdad tu negocio.",
+    icon: Wallet,
   },
 ] as const
 
@@ -86,7 +99,8 @@ export function GuidePage({
   }
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
+      <JsonLd data={jsonLd} />
+      <Breadcrumbs items={[{ name: "Guías", path: "/guias" }, { name: title, path: href }]} />
       <Container className="max-w-3xl py-14 md:py-20">
         <header className="space-y-4 border-b pb-8">
           <Link href="/guias" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">

@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Breadcrumbs } from "@/components/landing/json-ld"
 import { DemoTour } from "@/components/landing/demo-tour"
 import { VideoDemo } from "@/components/landing/video-demo"
 import { CtaSection, PageHero, Section, SectionTitle } from "@/components/landing/sections"
@@ -12,6 +13,7 @@ export const metadata: Metadata = {
 export default function DemoPage() {
   return (
     <>
+      <Breadcrumbs items={[{ name: "Demostración", path: "/demo" }]} />
       <PageHero title="Mira OrdenSimple por dentro" description="Estas son las pantallas reales de la app con un almacén de ejemplo. Recórrelas sin crear cuenta y sin dejar tus datos." />
       <Section className="border-t-0">
         <DemoTour />

@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Breadcrumbs } from "@/components/landing/json-ld"
 import { ArrowRight } from "lucide-react"
 import { DashboardPreview } from "@/components/landing/dashboard-preview"
 import { TRANSLATIONS } from "@/components/landing/content"
@@ -6,8 +7,8 @@ import { CtaSection, PageHero, Section, SectionTitle, StepsGrid } from "@/compon
 import { DayScrollStory } from "@/components/landing/day-scroll-story"
 
 export const metadata: Metadata = {
-  title: "Cómo funciona",
-  description: "Empieza en 2 minutos: crea tu cuenta, cuéntanos de tu negocio y registra tus ventas y gastos.",
+  title: "Cómo funciona: anota ventas desde el celular",
+  description: "Empieza en 2 minutos: crea tu cuenta gratis, cuéntanos de tu negocio y anota tus ventas y gastos desde el celular. Así es un día con OrdenSimple.",
   alternates: { canonical: "/como-funciona" },
 }
 
@@ -32,6 +33,7 @@ const DAY = [
 export default function HowItWorksPage() {
   return (
     <>
+      <Breadcrumbs items={[{ name: "Cómo funciona", path: "/como-funciona" }]} />
       <PageHero
         eyebrow="Cómo funciona"
         title="Empieza en 2 minutos, sin saber de contabilidad"

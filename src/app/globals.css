@@ -337,6 +337,13 @@ body:has([data-foco]) [data-app-chrome] {
       transform: translateY(26px);
     }
   }
+  /* El párrafo bajo el título solo se desliza (sin partir invisible): Google lo cuenta como contenido principal
+     desde que se pinta, y la portada carga más rápido para el LCP. */
+  @keyframes portada-desliza {
+    from {
+      transform: translateY(26px);
+    }
+  }
   @keyframes portada-comprobante {
     from {
       opacity: 0;
@@ -361,6 +368,9 @@ body:has([data-foco]) [data-app-chrome] {
   }
   .hero-line {
     animation: portada-ranura 1.1s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--d, 0.05s) + var(--intro, 0s)) backwards;
+  }
+  [data-hero-lead] {
+    animation: portada-desliza 1s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--d, 0.4s) + var(--intro, 0s)) backwards;
   }
   [data-hero-item] {
     animation: portada-sube 1s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--d, 0.4s) + var(--intro, 0s)) backwards;

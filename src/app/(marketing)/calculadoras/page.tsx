@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Breadcrumbs } from "@/components/landing/json-ld"
 import { Container, CtaSection, PageHero } from "@/components/landing/sections"
 import { OtherCalculators } from "@/components/landing/calculator-page"
 
@@ -12,6 +13,7 @@ export const metadata: Metadata = {
 export default function CalculatorsPage() {
   return (
     <>
+      <Breadcrumbs items={[{ name: "Calculadoras", path: "/calculadoras" }]} />
       <PageHero
         eyebrow="Gratis, sin crear cuenta"
         title="Calculadoras para tu negocio"

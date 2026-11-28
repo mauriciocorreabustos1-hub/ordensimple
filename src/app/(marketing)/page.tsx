@@ -58,7 +58,7 @@ export default async function LandingPage() {
                 <span className="hero-line [--d:0.12s]">Ten todo tu negocio bajo control.</span>
               </span>
             </h1>
-            <p data-hero-item className="max-w-xl [--d:0.45s] text-pretty text-foreground/80 leading-[var(--line)] lg:text-lg">
+            <p data-hero-lead className="max-w-xl [--d:0.45s] text-pretty text-foreground/80 leading-[var(--line)] lg:text-lg">
               Administra tus ventas, inventario, clientes, pedidos y caja desde un solo lugar, en el celular o el computador.
             </p>
             <div data-hero-item className="flex flex-col gap-3 [--d:0.55s] sm:flex-row">

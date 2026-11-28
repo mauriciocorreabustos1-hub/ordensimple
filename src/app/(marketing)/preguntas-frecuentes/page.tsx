@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Breadcrumbs } from "@/components/landing/json-ld"
 import { FAQ_GROUPS } from "@/components/landing/content"
 import { CtaSection, FaqList, PageHero, Section } from "@/components/landing/sections"
 
@@ -24,6 +25,7 @@ const faqJsonLd = {
 export default function FaqPage() {
   return (
     <>
+      <Breadcrumbs items={[{ name: "Preguntas frecuentes", path: "/preguntas-frecuentes" }]} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd).replace(/</g, "\\u003c") }}

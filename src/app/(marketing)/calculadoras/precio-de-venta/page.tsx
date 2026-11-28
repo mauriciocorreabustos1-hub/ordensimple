@@ -4,7 +4,7 @@ import { PriceCalculator } from "@/components/tools/price-calculator"
 import { CalculatorPage, Formula, GuideSection } from "@/components/landing/calculator-page"
 
 export const metadata: Metadata = {
-  title: "Calculadora de precio de venta y margen de ganancia",
+  title: "Calculadora de precio de venta y margen",
   description:
     "Calcula gratis a cuánto vender un producto para ganar el margen que quieres. Con la fórmula explicada y ejemplos en pesos chilenos.",
   alternates: { canonical: "/calculadoras/precio-de-venta" },

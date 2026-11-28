@@ -6,7 +6,7 @@ import { SignupLink } from "@/components/landing/signup-link"
 const HREF = "/guias/como-llevar-el-fiado"
 
 export const metadata: Metadata = {
-  title: "Cómo llevar el fiado de tu almacén sin perder dinero",
+  title: "Cómo llevar el fiado sin perder dinero",
   description:
     "Guía práctica para fiar con orden: qué anotar, reglas para no perder dinero, cómo cobrar sin discusiones y cómo dejar el cuaderno atrás.",
   alternates: { canonical: HREF },

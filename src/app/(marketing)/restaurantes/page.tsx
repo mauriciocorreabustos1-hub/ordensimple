@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Breadcrumbs } from "@/components/landing/json-ld"
 import Link from "next/link"
 import { ChefHat, ClipboardList, LayoutGrid, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -11,7 +12,7 @@ import { SignupLink } from "@/components/landing/signup-link"
 export const metadata: Metadata = {
   title: "Comandas y cocina para restaurantes y cafés",
   description:
-    "Comandas por mesa desde el celular, pantalla para la cocina y cobro que queda como venta. Para restaurantes, cafés, sangucherías y carros de comida en Chile.",
+    "Comandas por mesa desde el celular, pantalla para la cocina y cobro que queda como venta. Para restaurantes, cafés, sangucherías y carros de comida.",
   alternates: { canonical: "/restaurantes" },
 }
 
@@ -67,6 +68,7 @@ export default function RestaurantsPage() {
   const price = PLANS.PRO.monthlyPrice
   return (
     <>
+      <Breadcrumbs items={[{ name: "Restaurantes", path: "/restaurantes" }]} />
       <section className="ruled-page">
         <Container className="grid items-center gap-12 pt-[calc(var(--line)*2)] pb-[calc(var(--line)*2)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="space-y-6 pl-5 sm:pl-8">

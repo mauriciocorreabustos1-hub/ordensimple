@@ -1,0 +1,48 @@
+import { getAppUrl } from "@/lib/app-url"
+import { BILLING_ENABLED, PLANS } from "@/lib/plans"
+
+// Resumen de OrdenSimple para buscadores y asistentes con IA (formato llms.txt): qué es, para quién, cuánto cuesta
+// y sus páginas principales. Google no lo usa para posicionar; ChatGPT, Perplexity y otros sí pueden leerlo.
+export const dynamic = "force-static"
+export const revalidate = 86400
+
+export function GET() {
+  const u = getAppUrl()
+  const price = BILLING_ENABLED
+    ? `El plan Gratis no vence y no pide tarjeta. El plan Pro cuesta ${PLANS.PRO.priceLabel} al mes y el plan Empresa ${PLANS.BUSINESS.priceLabel} al mes (pesos chilenos), sin permanencia.`
+    : "El plan Gratis no vence y no pide tarjeta. Durante el lanzamiento, las funciones Pro también son gratis."
+  const body = `# OrdenSimple
+
+> OrdenSimple es un software de gestión en español para emprendedores y pymes de Chile: almacenes, minimarkets, restaurantes, cafés, peluquerías, ferreterías y negocios de servicios. Se usa desde el celular, el computador o la app para Windows.
+
+Permite anotar ventas y gastos, llevar el fiado, hacer el cierre de caja, controlar inventario con código de barras, tener una tienda online con pedidos por WhatsApp, agenda y reservas, comandas para cocina, cotizaciones, cobros con Mercado Pago, promociones y cupones, tarjetas de fidelidad, una página de enlaces (OrdenSimple Links) y reportes con IVA.
+
+${price}
+
+Es un producto de Orfex Group. Contacto: contacto@ordensimple.cl.
+
+## Producto
+
+- [Funciones](${u}/funciones): todo lo que hace, explicado en palabras simples.
+- [Precios](${u}/precios): planes Gratis, Pro y Empresa.
+- [Cómo funciona](${u}/como-funciona): un día de trabajo con OrdenSimple.
+- [Restaurantes](${u}/restaurantes): comandas, mesas y cocina.
+- [Demostración](${u}/demo): recorrido sin crear cuenta.
+- [Preguntas frecuentes](${u}/preguntas-frecuentes)
+
+## Guías y calculadoras gratis
+
+- [Guías para tu negocio](${u}/guias): fiado, cierre de caja, ganancia, inventario y más.
+- [Calculadoras](${u}/calculadoras): precio de venta, punto de equilibrio y meta de ganancia.
+
+## Para desarrolladores
+
+- [API de OrdenSimple](${u}/desarrolladores): lectura de clientes, ventas, cotizaciones y productos, con avisos (webhooks).
+
+## Legal
+
+- [Términos y condiciones](${u}/terminos)
+- [Política de privacidad](${u}/privacidad)
+`
+  return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } })
+}

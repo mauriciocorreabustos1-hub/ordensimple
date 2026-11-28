@@ -1,3 +1,5 @@
+import { getAppUrl } from "@/lib/app-url"
+import { Breadcrumbs, JsonLd } from "@/components/landing/json-ld"
 import Link from "next/link"
 import { ArrowRight, Calculator, Scale, Tag, Target } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -83,8 +85,25 @@ export function CalculatorPage({
   calculator: React.ReactNode
   children: React.ReactNode
 }) {
+  const url = `${getAppUrl()}${current}`
   return (
     <>
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "WebApplication",
+          name: title,
+          description,
+          url,
+          applicationCategory: "FinanceApplication",
+          operatingSystem: "Web",
+          inLanguage: "es-CL",
+          isAccessibleForFree: true,
+          offers: { "@type": "Offer", price: "0", priceCurrency: "CLP" },
+          publisher: { "@type": "Organization", name: "OrdenSimple", url: getAppUrl() },
+        }}
+      />
+      <Breadcrumbs items={[{ name: "Calculadoras", path: "/calculadoras" }, { name: title, path: current }]} />
       <PageHero eyebrow="Calculadora gratis" title={title} description={description} />
       <Container className="pb-12">{calculator}</Container>
 

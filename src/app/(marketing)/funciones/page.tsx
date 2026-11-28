@@ -1,17 +1,19 @@
 import type { Metadata } from "next"
+import { Breadcrumbs } from "@/components/landing/json-ld"
 import { COMING_SOON, FEATURE_GROUPS, TOOLS } from "@/components/landing/content"
 import { BenefitsSection, CtaSection, FeatureGrid, MoreLink, PageHero, Section, SectionTitle } from "@/components/landing/sections"
 
 export const metadata: Metadata = {
-  title: "Funciones",
+  title: "Funciones: ventas, caja, inventario y fiado",
   description:
-    "Ventas, gastos, fiado, cierre de caja, inventario, tienda online, agenda y reservas, avisos al celular, reportes en PDF, equipo y calculadoras para tu negocio, explicados en palabras simples.",
+    "Ventas, gastos, fiado, cierre de caja, inventario, tienda online, agenda y reportes para tu negocio, explicados en palabras simples. Empieza gratis.",
   alternates: { canonical: "/funciones" },
 }
 
 export default function FeaturesPage() {
   return (
     <>
+      <Breadcrumbs items={[{ name: "Funciones", path: "/funciones" }]} />
       <PageHero
         eyebrow="Funciones"
         title="Todo lo que tu negocio necesita, en un solo lugar"

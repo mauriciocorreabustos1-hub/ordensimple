@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next"
 import { getAppUrl } from "@/lib/app-url"
 import { db } from "@/lib/db"
 import { linkPublicUrl } from "@/server/links"
+import { canUseFeature, effectivePlan } from "@/lib/plans"
 
 // Páginas públicas para buscadores (Google, Bing).
 const PAGES = [
@@ -27,6 +28,8 @@ const PAGES = [
   "/terminos",
   "/privacidad",
   "/desarrolladores",
+  "/guias/como-controlar-el-inventario",
+  "/guias/como-separar-el-dinero-del-negocio",
 ]
 
 // Se rehace cada día: así suma las páginas de OrdenSimple Links que se van publicando.
@@ -43,5 +46,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const links = await db.linkPage
     .findMany({ where: { published: true }, select: { slug: true, publishedAt: true }, orderBy: { publishedAt: "desc" }, take: 5000 })
     .catch(() => [])
-  return [...pages, ...links.map((l) => ({ url: linkPublicUrl(l.slug), lastModified: l.publishedAt ?? undefined, changeFrequency: "weekly" as const, priority: 0.5 }))]
+  // Las tiendas online publicadas con al menos un producto a la venta (las mismas reglas que la página de la tienda).
+  const stores = await db.business
+    .findMany({
+      where: { storeEnabled: true, storeSlug: { not: null }, storeWhatsapp: { not: null }, products: { some: { active: true, isService: false, price: { gt: 0 } } } },
+      select: { storeSlug: true, plan: true, planExpiresAt: true, updatedAt: true },
+      take: 5000,
+    })
+    .catch(() => [])
+  return [
+    ...pages,
+    ...links.map((l) => ({ url: linkPublicUrl(l.slug), lastModified: l.publishedAt ?? undefined, changeFrequency: "weekly" as const, priority: 0.5 })),
+    ...stores
+      .filter((s) => canUseFeature(effectivePlan(s), "store"))
+      .map((s) => ({ url: `${base}/tienda/${s.storeSlug}`, lastModified: s.updatedAt, changeFrequency: "weekly" as const, priority: 0.5 })),
+  ]
 }

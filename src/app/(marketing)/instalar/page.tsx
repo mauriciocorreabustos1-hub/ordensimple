@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Breadcrumbs } from "@/components/landing/json-ld"
 import { CtaSection, PageHero, Section } from "@/components/landing/sections"
 import { InstallGuide } from "@/components/landing/install-guide"
 
@@ -12,6 +13,7 @@ export const metadata: Metadata = {
 export default function InstallPage() {
   return (
     <>
+      <Breadcrumbs items={[{ name: "Instalar en tu celular", path: "/instalar" }]} />
       <PageHero
         eyebrow=""
         title="Tenla en tu celular, como una app"

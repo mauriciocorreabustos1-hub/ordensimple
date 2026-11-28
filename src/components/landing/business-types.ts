@@ -13,6 +13,16 @@ export type BusinessTypeId = (typeof BUSINESS_TYPES)[number]["id"]
 
 export const businessTypeHref = (id: BusinessTypeId) => `/#rubro-${id}`
 
+/** La página de cada rubro (/rubros/<slug> o /restaurantes), la que enlaza el menú "Soluciones". Ver src/lib/rubros.ts. */
+export const RUBRO_PAGE: Record<BusinessTypeId, string> = {
+  almacen: "/rubros/almacenes",
+  comida: "/restaurantes",
+  servicios: "/rubros/peluquerias",
+  whatsapp: "/rubros/vender-por-whatsapp",
+  taller: "/rubros/ferreterias",
+  propio: "/rubros/emprendimientos",
+}
+
 /** Evento para abrir un rubro estando ya en el inicio: Next cambia la dirección sin avisar con "hashchange". */
 export const BUSINESS_TYPE_EVENT = "ordensimple:rubro"
 

@@ -1,8 +1,11 @@
 import { getAppUrl } from "@/lib/app-url"
 import { BILLING_ENABLED, PLANS } from "@/lib/plans"
+import { RUBROS } from "@/lib/rubros"
 
 // Resumen de OrdenSimple para buscadores y asistentes con IA (formato llms.txt): qué es, para quién, cuánto cuesta
 // y sus páginas principales. Google no lo usa para posicionar; ChatGPT, Perplexity y otros sí pueden leerlo.
+const NL = String.fromCharCode(10)
+
 export const dynamic = "force-static"
 export const revalidate = 86400
 
@@ -27,6 +30,7 @@ Es un producto de Orfex Group. Contacto: contacto@ordensimple.cl.
 - [Precios](${u}/precios): planes Gratis, Pro y Empresa.
 - [Cómo funciona](${u}/como-funciona): un día de trabajo con OrdenSimple.
 - [Restaurantes](${u}/restaurantes): comandas, mesas y cocina.
+${RUBROS.map((r) => `- [${r.name}](${u}/rubros/${r.slug}): ${r.metaDescription}`).join(NL)}
 - [Demostración](${u}/demo): recorrido sin crear cuenta.
 - [Preguntas frecuentes](${u}/preguntas-frecuentes)
 

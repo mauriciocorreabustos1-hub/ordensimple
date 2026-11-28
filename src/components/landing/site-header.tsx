@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Logo } from "@/components/app/logo"
 import { SignOutButton } from "@/components/app/user-menu"
-import { BUSINESS_TYPES, businessTypeHref, openBusinessTypeHere } from "@/components/landing/business-types"
+import { BUSINESS_TYPES, openBusinessTypeHere, RUBRO_PAGE } from "@/components/landing/business-types"
 import { SocialButtons, SocialLinks, WhatsAppButton } from "@/components/landing/social-links"
 import { useSession } from "@/lib/auth-client"
 import { cn } from "@/lib/utils"
@@ -25,7 +25,7 @@ const HELP_LINKS = [
 ]
 
 // Restaurantes tiene su propia página; los demás rubros abren su pestaña del archivador del inicio.
-const SOLUTIONS = BUSINESS_TYPES.map((b) => ({ href: b.id === "comida" ? "/restaurantes" : businessTypeHref(b.id), label: b.label, hint: b.hint }))
+const SOLUTIONS = BUSINESS_TYPES.map((b) => ({ href: RUBRO_PAGE[b.id], label: b.label, hint: b.hint }))
 
 /** Enlaces de primer nivel; los menús "Soluciones" y "Ayuda" se abren aparte. */
 export const SITE_LINKS = [
@@ -106,7 +106,7 @@ export function SiteHeader() {
           <Link href="/funciones" aria-current={isActive("/funciones") ? "page" : undefined} className={cn(linkClass, isActive("/funciones") && "font-medium text-foreground")}>
             Funciones
           </Link>
-          <NavMenu label="Soluciones" items={SOLUTIONS} active={isActive("/restaurantes")} />
+          <NavMenu label="Soluciones" items={SOLUTIONS} active={isActive("/restaurantes") || isActive("/rubros")} />
           <Link href="/precios" aria-current={isActive("/precios") ? "page" : undefined} className={cn(linkClass, isActive("/precios") && "font-medium text-foreground")}>
             Precios
           </Link>

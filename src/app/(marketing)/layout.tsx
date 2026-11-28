@@ -18,6 +18,7 @@ const FOOTER = [
       { href: "/precios", label: "Precios" },
       { href: "/calculadoras", label: "Calculadoras gratis" },
       { href: "/restaurantes", label: "Para restaurantes" },
+      { href: "/rubros", label: "Para cada rubro" },
     ],
   },
   {

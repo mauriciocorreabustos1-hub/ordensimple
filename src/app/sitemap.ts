@@ -3,6 +3,7 @@ import { getAppUrl } from "@/lib/app-url"
 import { db } from "@/lib/db"
 import { linkPublicUrl } from "@/server/links"
 import { canUseFeature, effectivePlan } from "@/lib/plans"
+import { RUBROS } from "@/lib/rubros"
 
 // Páginas públicas para buscadores (Google, Bing).
 const PAGES = [
@@ -30,6 +31,8 @@ const PAGES = [
   "/desarrolladores",
   "/guias/como-controlar-el-inventario",
   "/guias/como-separar-el-dinero-del-negocio",
+  "/rubros",
+  ...RUBROS.map((r) => `/rubros/${r.slug}`),
 ]
 
 // Se rehace cada día: así suma las páginas de OrdenSimple Links que se van publicando.

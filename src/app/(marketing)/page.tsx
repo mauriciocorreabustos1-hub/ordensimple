@@ -18,6 +18,7 @@ import { TurnTicket } from "@/components/landing/turn-ticket"
 import { Manifesto } from "@/components/landing/manifesto"
 import { HeroNotices } from "@/components/landing/hero-notices"
 import { IntroLoader } from "@/components/landing/intro-loader"
+import { OrdenCrmBand } from "@/components/landing/ordencrm-band"
 import {
   BeforeAfter,
   Container,
@@ -175,6 +176,8 @@ export default async function LandingPage() {
       </Section>
 
       <BusinessFinder />
+
+      <OrdenCrmBand />
 
       <Testimonials />
 

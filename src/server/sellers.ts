@@ -1,6 +1,6 @@
 import "server-only"
 import { db } from "@/lib/db"
-import { setPreapprovalAmount } from "@/lib/mercadopago"
+import { cancelPreapproval, setPreapprovalAmount } from "@/lib/mercadopago"
 import { chargeKey, commissionFor, normalizeSellerCode, SELLER_CODE_RE } from "@/lib/sellers"
 import { recordError } from "@/server/error-log"
 
@@ -58,7 +58,17 @@ export async function sellerFirstMonthDiscount(businessId: string) {
 export async function onSubscriptionCharge(subscriptionId: string, chargedAt: Date) {
   const sub = await db.subscription.findUnique({
     where: { id: subscriptionId },
-    select: { id: true, externalId: true, businessId: true, plan: true, amount: true, currency: true, fullAmount: true, business: { select: { sellerId: true } } },
+    select: {
+      id: true,
+      externalId: true,
+      businessId: true,
+      plan: true,
+      amount: true,
+      currency: true,
+      fullAmount: true,
+      payerEmail: true,
+      business: { select: { sellerId: true, seller: { select: { email: true } }, members: { select: { user: { select: { email: true } } } } } },
+    },
   })
   if (!sub) return
   const sellerId = sub.business.sellerId
@@ -69,6 +79,10 @@ export async function onSubscriptionCharge(subscriptionId: string, chargedAt: Da
       // El mismo cobro puede llegar con horas distintas (aviso y resumen de Mercado Pago): uno por suscripción cada 20 días.
       db.sellerCommission.count({ where: { subscriptionId: sub.id, chargedAt: { gt: new Date(chargedAt.getTime() - 20 * DAY), lt: new Date(chargedAt.getTime() + 20 * DAY) } } }),
     ])
+    // Si el que paga o un miembro del negocio es el propio vendedor, la comisión queda anulada para revisarla.
+    const sellerEmail = sub.business.seller?.email.toLowerCase() ?? ""
+    const selfDealing =
+      Boolean(sellerEmail) && (sub.payerEmail.toLowerCase() === sellerEmail || sub.business.members.some((m) => m.user.email.toLowerCase() === sellerEmail))
     if (previous < program.commissionPayments && !sameCharge) {
       await db.sellerCommission
         .create({
@@ -83,6 +97,7 @@ export async function onSubscriptionCharge(subscriptionId: string, chargedAt: Da
             amount: commissionFor(sub.amount, program.commissionPercent),
             chargedAt,
             availableAt: new Date(chargedAt.getTime() + program.holdDays * DAY),
+            ...(selfDealing ? { status: "VOID" as const, note: "Revisar: el pago lo hizo el propio vendedor o es miembro del negocio" } : {}),
           },
         })
         .catch((e: unknown) => {
@@ -91,7 +106,16 @@ export async function onSubscriptionCharge(subscriptionId: string, chargedAt: Da
         })
     }
   }
-  if (sub.fullAmount && sub.fullAmount > sub.amount) await raiseToFullAmount(sub.id)
+  if (sub.fullAmount && sub.fullAmount > sub.amount) {
+    await raiseToFullAmount(sub.id)
+    // El descuento del primer mes es uno por negocio: se cancelan otros pagos pendientes con descuento que quedaron abiertos.
+    const others = await db.subscription.findMany({ where: { businessId: sub.businessId, id: { not: sub.id }, status: "pending", fullAmount: { not: null } }, select: { id: true, externalId: true } })
+    for (const o of others) {
+      await cancelPreapproval(o.externalId)
+        .then(() => db.subscription.update({ where: { id: o.id }, data: { status: "cancelled", checkoutUrl: null } }))
+        .catch((e) => console.error("[vendedores] no se pudo cancelar un pago pendiente con descuento", e))
+    }
+  }
 }
 
 /** Primer mes cobrado con descuento: sube el monto mensual al precio normal. Si Mercado Pago falla, se reintenta cada día. */

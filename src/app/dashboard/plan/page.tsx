@@ -5,6 +5,9 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { PageHeader } from "@/components/app/page-header"
 import { RedeemCoupon } from "@/components/settings/redeem-coupon"
+import { SellerCodeForm } from "@/components/settings/seller-code-form"
+import { sellerFirstMonthDiscount } from "@/server/sellers"
+import { firstMonthAmount } from "@/lib/sellers"
 import { SubscriptionPanel, type PlanOption, type SubscriptionState } from "@/components/settings/subscription-panel"
 import { formatMoney } from "@/lib/currency"
 import { formatDate } from "@/lib/dates"
@@ -55,17 +58,25 @@ export default async function PlanPage({ searchParams }: PageProps<"/dashboard/p
           nextLabel: sub.nextPaymentAt ? formatDate(sub.nextPaymentAt, ctx.timezone, { day: "numeric", month: "long" }) : null,
           giftPausedLabel: sub.giftPausedUntil ? formatDate(sub.giftPausedUntil, ctx.timezone, { day: "numeric", month: "long" }) : null,
         }
+  // Vendedor: quién lo atiende y si su primer mes va con descuento (solo si nunca ha pagado).
+  const [sellerInfo, sellerDiscount] = await Promise.all([
+    ctx.business.sellerId ? db.seller.findUnique({ where: { id: ctx.business.sellerId }, select: { name: true } }) : null,
+    showBilling && subState.kind !== "active" ? sellerFirstMonthDiscount(ctx.businessId) : null,
+  ])
+  const neverPaid = !(await db.subscription.findFirst({ where: { businessId: ctx.businessId, lastChargedAt: { not: null } }, select: { id: true } }))
   const planOptions: PlanOption[] = PAID_PLANS.flatMap((p) => {
     const price = PLANS[p].monthlyPrice
     if (price === null) return []
     const final = discountedPrice(price, ctx.business.discountPercent)
+    const first = sellerDiscount ? firstMonthAmount(final, sellerDiscount.percent) : final
     return [
       {
         plan: p,
         name: PLANS[p].name,
-        priceLabel: formatMoney(final, "CLP"),
-        amount: final,
-        fullPriceLabel: final !== price ? formatMoney(price, "CLP") : undefined,
+        priceLabel: formatMoney(first, "CLP"),
+        amount: first,
+        fullPriceLabel: first !== price ? formatMoney(price, "CLP") : undefined,
+        firstMonthNote: sellerDiscount && first < final ? `${sellerDiscount.percent} % de descuento el primer mes. Después, ${formatMoney(final, "CLP")} al mes.` : undefined,
         summary: p === "PRO" ? "Tú + 20 trabajadores · hasta 3 sucursales" : "Trabajadores sin límite · hasta 10 sucursales",
       },
     ]
@@ -148,6 +159,25 @@ export default async function PlanPage({ searchParams }: PageProps<"/dashboard/p
       ) : null}
 
       {payFirst ? currentPlan : null}
+
+      {!storeApp && (sellerInfo || (neverPaid && ctx.role === "OWNER")) ? (
+        <Card id="vendedor" className="scroll-mt-20">
+          <CardHeader>
+            <CardTitle>{sellerInfo ? "Tu vendedor" : "¿Te atendió un vendedor?"}</CardTitle>
+            <CardDescription>
+              {sellerInfo
+                ? `${sellerInfo.name} te acompaña con OrdenSimple. Escríbele si necesitas ayuda para configurar tu negocio.`
+                : "Si un vendedor de OrdenSimple te ayudó, ingresa su código antes de contratar."}
+              {sellerDiscount ? ` Tu primer mes de Pro o Empresa tiene ${sellerDiscount.percent} % de descuento.` : ""}
+            </CardDescription>
+          </CardHeader>
+          {sellerInfo ? null : (
+            <CardContent>
+              <SellerCodeForm />
+            </CardContent>
+          )}
+        </Card>
+      ) : null}
 
       {storeApp ? (
         <p className="rounded-lg border p-3 text-sm text-muted-foreground">En esta app no se pueden contratar ni cambiar planes.</p>

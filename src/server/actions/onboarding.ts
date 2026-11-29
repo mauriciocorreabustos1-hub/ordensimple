@@ -9,6 +9,8 @@ import { onboardingSchema, type OnboardingInput } from "@/lib/validations"
 import { requireUser } from "@/server/session"
 import { recordReferral } from "@/server/referrals"
 import { REFERRAL_COOKIE } from "@/lib/referrals"
+import { SELLER_COOKIE } from "@/lib/sellers"
+import { assignSeller } from "@/server/sellers"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
 export async function completeOnboarding(input: OnboardingInput, planChoice?: string): Promise<ActionResult> {
@@ -82,6 +84,12 @@ export async function completeOnboarding(input: OnboardingInput, planChoice?: st
   // se borra del navegador para que otra cuenta creada ahí no cuente como invitada.
   await recordReferral({ userId: user.id, businessId })
   ;(await cookies()).delete(REFERRAL_COOKIE)
+  // Llegó con el enlace de un vendedor: queda ligado a él (gana comisión cuando pague el plan).
+  const sellerCode = (await cookies()).get(SELLER_COOKIE)?.value
+  if (sellerCode) {
+    await assignSeller(businessId, sellerCode).catch((e) => console.error("[vendedores] no se pudo asignar", e))
+    ;(await cookies()).delete(SELLER_COOKIE)
+  }
 
   return finish()
 }

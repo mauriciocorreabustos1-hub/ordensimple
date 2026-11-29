@@ -241,7 +241,13 @@ model Business {
   /// API para conectar otras apps (OrdenCRM): claves y avisos (webhooks).
   apiKeys           ApiKey[]
   webhooks          Webhook[]
+  /// Vendedor que trajo este negocio (gana comisión por sus pagos del plan).
+  sellerId          String?
+  seller            Seller?            @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+  sellerAssignedAt  DateTime?
+  sellerCommissions SellerCommission[]
 
+  @@index([sellerId])
   @@map("business")
 }
 
@@ -1231,6 +1237,9 @@ model Subscription {
   nextPaymentAt   DateTime?
   /// "Invita a un amigo": el cobro está pausado como regalo y se reanuda solo en esta fecha.
   giftPausedUntil DateTime?
+  /// Primer mes con descuento (cliente de un vendedor): monto normal al que sube después del primer cobro. Null: ya subió o no aplica.
+  fullAmount      Int?
+  commissions     SellerCommission[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -1959,4 +1968,72 @@ model Webhook {
 
   @@index([businessId])
   @@map("webhook")
+}
+
+// ─── Vendedores (comisión por los pagos del plan de sus clientes) ───────────
+
+/// Configuración del programa de vendedores (una sola fila).
+model SellerProgram {
+  id                    String   @id @default("default")
+  /// Porcentaje de cada pago del plan que gana el vendedor.
+  commissionPercent     Int      @default(30)
+  /// Por cuántos pagos de cada cliente gana comisión.
+  commissionPayments    Int      @default(12)
+  /// Descuento del primer mes para el cliente que llega por un vendedor (0 = sin descuento).
+  firstMonthDiscount    Int      @default(50)
+  /// Días que espera una comisión antes de poder pagarse (por si hay reembolso o contracargo).
+  holdDays              Int      @default(30)
+  updatedAt             DateTime @updatedAt
+
+  @@map("seller_program")
+}
+
+/// Vendedor: lo crea el administrador. Entra con su cuenta de OrdenSimple (el mismo correo) a /vendedor.
+model Seller {
+  id          String             @id @default(cuid())
+  name        String
+  email       String             @unique
+  /// Código y enlace: ordensimple.cl/v/<code>.
+  code        String             @unique
+  phone       String?
+  note        String?
+  active      Boolean            @default(true)
+  createdAt   DateTime           @default(now())
+  businesses  Business[]
+  commissions SellerCommission[]
+
+  @@map("seller")
+}
+
+enum SellerCommissionStatus {
+  PENDING
+  PAID
+  VOID
+}
+
+/// Comisión de un pago del plan. PENDING se puede pagar desde availableAt; PAID ya se le pagó; VOID anulada.
+model SellerCommission {
+  id             String                 @id @default(cuid())
+  sellerId       String
+  seller         Seller                 @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  businessId     String
+  business       Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  subscriptionId String?
+  subscription   Subscription?          @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  /// Un cobro = una comisión (suscripción + fecha del cobro), para no contarlo dos veces.
+  chargeKey      String                 @unique
+  plan           Plan
+  paidAmount     Int
+  percent        Int
+  amount         Int
+  chargedAt      DateTime
+  availableAt    DateTime
+  status         SellerCommissionStatus @default(PENDING)
+  paidAt         DateTime?
+  note           String?
+  createdAt      DateTime               @default(now())
+
+  @@index([sellerId, status])
+  @@index([businessId])
+  @@map("seller_commission")
 }

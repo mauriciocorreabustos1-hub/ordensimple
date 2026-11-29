@@ -1,4 +1,5 @@
 import "server-only"
+import { onSubscriptionCharge } from "@/server/sellers"
 import { getAppUrl } from "@/lib/app-url"
 import { db } from "@/lib/db"
 import { cancelPreapproval, getPreapproval, setPreapprovalStatus } from "@/lib/mercadopago"
@@ -71,6 +72,11 @@ export async function syncSubscription(externalId: string, opts: { chargedAt?: D
       checkoutUrl: pre.status === "pending" ? (pre.init_point ?? sub.checkoutUrl) : null,
     },
   })
+
+  // Cobro nuevo: comisión del vendedor (si lo trajo uno) y, tras el primer mes con descuento, el precio normal.
+  if (lastChargedAt && (!sub.lastChargedAt || lastChargedAt.getTime() > sub.lastChargedAt.getTime())) {
+    await onSubscriptionCharge(sub.id, lastChargedAt).catch((e) => console.error("[vendedores] comisión no registrada", e))
+  }
 
   let until: Date | null = null
   if (lastChargedAt) until = new Date(addMonth(lastChargedAt).getTime() + GRACE_DAYS * DAY)

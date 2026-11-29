@@ -9,6 +9,8 @@ import { subscriptionBackUrl, syncSubscription } from "@/server/billing"
 import { requireBusiness } from "@/server/session"
 import { toActionError, type ActionResult } from "@/server/actions/result"
 import { recordError } from "@/server/error-log"
+import { sellerFirstMonthDiscount } from "@/server/sellers"
+import { firstMonthAmount } from "@/lib/sellers"
 
 const subscribeSchema = z.object({
   payerEmail: z.email("Escribe el correo de tu cuenta de Mercado Pago").trim().toLowerCase().max(200),
@@ -57,11 +59,14 @@ export async function startSubscription(input: z.input<typeof subscribeSchema>):
     if (pending?.checkoutUrl) return { ok: true, data: { url: pending.checkoutUrl } }
 
     const amount = discountedPrice(price, ctx.business.discountPercent)
+    // Cliente de un vendedor que nunca ha pagado: el primer mes va con descuento y después sube solo al precio normal.
+    const seller = await sellerFirstMonthDiscount(ctx.businessId)
+    const firstAmount = seller ? firstMonthAmount(amount, seller.percent) : amount
     const pre = await createPreapproval({
       reason: `OrdenSimple ${PLANS[plan].name} · ${ctx.business.name}`.slice(0, 120),
       externalReference: ctx.businessId,
       payerEmail: parsed.data.payerEmail,
-      amount,
+      amount: firstAmount,
       currency: "CLP",
       backUrl: subscriptionBackUrl(),
     })
@@ -74,7 +79,8 @@ export async function startSubscription(input: z.input<typeof subscribeSchema>):
         plan,
         externalId: pre.id,
         status: pre.status,
-        amount,
+        amount: firstAmount,
+        fullAmount: firstAmount < amount ? amount : null,
         currency: "CLP",
         payerEmail: parsed.data.payerEmail,
         checkoutUrl: pre.init_point,
@@ -126,18 +132,30 @@ export async function startCardSubscription(input: z.input<typeof cardSchema>): 
     }
 
     const amount = discountedPrice(price, ctx.business.discountPercent)
+    const seller = await sellerFirstMonthDiscount(ctx.businessId)
+    const firstAmount = seller ? firstMonthAmount(amount, seller.percent) : amount
     const pre = await createPreapproval({
       reason: `OrdenSimple ${PLANS[plan].name} · ${ctx.business.name}`.slice(0, 120),
       externalReference: ctx.businessId,
       payerEmail,
-      amount,
+      amount: firstAmount,
       currency: "CLP",
       backUrl: subscriptionBackUrl(),
       cardTokenId: cardToken,
     })
 
     await db.subscription.create({
-      data: { businessId: ctx.businessId, userId: ctx.user.id, plan, externalId: pre.id, status: pre.status, amount, currency: "CLP", payerEmail },
+      data: {
+        businessId: ctx.businessId,
+        userId: ctx.user.id,
+        plan,
+        externalId: pre.id,
+        status: pre.status,
+        amount: firstAmount,
+        fullAmount: firstAmount < amount ? amount : null,
+        currency: "CLP",
+        payerEmail,
+      },
     })
     // Activa el plan de inmediato; cada cobro mensual aprobado lo va renovando.
     await syncSubscription(pre.id)

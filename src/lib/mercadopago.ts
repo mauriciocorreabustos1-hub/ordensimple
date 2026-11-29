@@ -80,6 +80,14 @@ export function setPreapprovalStatus(id: string, status: "paused" | "authorized"
   return mp<Preapproval>(`/preapproval/${encodeURIComponent(id)}`, { method: "PUT", body: { status } })
 }
 
+/** Cambia el monto mensual de una suscripción (primer mes con descuento de un vendedor: después sube al precio normal). */
+export function setPreapprovalAmount(id: string, amount: number, currency: string) {
+  return mp<Preapproval>(`/preapproval/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: { auto_recurring: { transaction_amount: amount, currency_id: currency } },
+  })
+}
+
 export type AuthorizedPayment = {
   id: number | string
   preapproval_id?: string

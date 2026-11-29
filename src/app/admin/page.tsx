@@ -51,6 +51,8 @@ import {
 import { AUDIENCES, getAudienceCounts, listCampaigns, type Audience } from "@/server/queries/campaigns"
 import { EXPIRED_COOLDOWN_DAYS, listExpiredPlans } from "@/server/queries/expired-plans"
 import { ExpiredPlans, type ExpiredRow } from "@/components/admin/expired-plans"
+import { SellersAdmin } from "@/components/admin/sellers-admin"
+import { getSellersAdmin } from "@/server/queries/sellers"
 import { getReminderSegments, REMINDER_SEGMENT_KEYS, REMINDER_SEGMENTS, type ReminderSegment } from "@/server/queries/sales-reminders"
 import { RemindUserButton, SalesReminders, type SegmentCard } from "@/components/admin/sales-reminders"
 
@@ -115,7 +117,8 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     countUnverified(),
     getReferralAdmin(),
   ])
-  const [specialLinks, expired, reminders] = await Promise.all([getSpecialLinksAdmin(), listExpiredPlans(), getReminderSegments()])
+  const [specialLinks, expired, reminders, sellersData] = await Promise.all([getSpecialLinksAdmin(), listExpiredPlans(), getReminderSegments(), getSellersAdmin()])
+  const sellersToPay = sellersData.sellers.filter((x) => x.totals.available > 0).length
   const reminderCards: SegmentCard[] = REMINDER_SEGMENT_KEYS.map((key) => ({
     key,
     label: REMINDER_SEGMENTS[key].label,
@@ -872,6 +875,23 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
               </div>
               <SpecialLinks links={specialRows} baseUrl={getAppUrl()} />
             </div>
+              </div>
+            ),
+          },
+          {
+            id: "vendedores",
+            label: "Vendedores",
+            title: "Vendedores",
+            description: "Personas que traen clientes con su enlace o código y ganan una comisión cuando su cliente paga el plan.",
+            count: sellersToPay || undefined,
+            tone: "warning",
+            content: (
+              <div key="vendedores" className="space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  Cada vendedor entra con su cuenta de OrdenSimple (el mismo correo) a ordensimple.cl/vendedor, donde ve su enlace, sus clientes y lo que ha ganado.
+                  El cliente queda ligado al vendedor si se registra con su enlace o escribe su código en Tu plan antes de pagar.
+                </p>
+                <SellersAdmin program={sellersData.program} sellers={sellersData.sellers} baseUrl={getAppUrl()} />
               </div>
             ),
           },

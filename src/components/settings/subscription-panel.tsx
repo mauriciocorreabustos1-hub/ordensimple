@@ -23,6 +23,8 @@ export type PlanOption = {
   /** Monto mensual en pesos que se cobrará. */
   amount: number
   summary: string
+  /** Primer mes con descuento de un vendedor: el precio de arriba es solo del primer mes y esto explica el resto. */
+  firstMonthNote?: string
 }
 
 export type SubscriptionState =
@@ -141,9 +143,10 @@ export function SubscriptionPanel({
               </span>
               <span className="flex flex-wrap items-baseline gap-1.5">
                 <span className="text-lg font-semibold">{o.priceLabel}</span>
-                <span className="text-xs text-muted-foreground">al mes</span>
+                <span className="text-xs text-muted-foreground">{o.firstMonthNote ? "el primer mes" : "al mes"}</span>
                 {o.fullPriceLabel ? <span className="text-xs text-muted-foreground line-through">{o.fullPriceLabel}</span> : null}
               </span>
+              {o.firstMonthNote ? <span className="block text-xs font-medium text-primary">{o.firstMonthNote}</span> : null}
               <span className="block text-xs text-muted-foreground">{o.summary}</span>
             </button>
           )

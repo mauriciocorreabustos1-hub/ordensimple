@@ -4,6 +4,7 @@ import { sendOnboardingNudges } from "@/server/onboarding-emails"
 import { sendVerifyReminders } from "@/server/verify-reminders"
 import { processReferralRewards } from "@/server/referrals"
 import { resumeGiftPauses } from "@/server/billing"
+import { retryFullAmounts } from "@/server/sellers"
 import { recordError } from "@/server/error-log"
 import { mercadoLibre } from "@/server/mercadolibre"
 import { retryMlDeliveries } from "@/server/ml-sales"
@@ -37,6 +38,8 @@ export async function GET(request: Request) {
   const now = process.env.NODE_ENV !== "production" && ahora ? new Date(ahora) : new Date()
   // Primero reactivar los cobros pausados como regalo: es lo que más importa que no se salte.
   const cobrosReanudados = await step("reanudar cobros", () => resumeGiftPauses(now))
+  // Clientes de vendedores que ya pagaron su primer mes con descuento: subir al precio normal si quedó pendiente.
+  const preciosNormales = await step("precio normal tras el primer mes", () => retryFullAmounts())
   const [bienvenida, avisos, verificacion, invitaciones, codigosMercadoLibre, planes] = await Promise.all([
     step("bienvenida", () => sendOnboardingNudges(now)),
     step("avisos", () => sendBusinessAlerts(now)),
@@ -47,5 +50,5 @@ export async function GET(request: Request) {
     // El plan está por vencer (5 días antes) o vence hoy.
     step("planes por vencer", () => sendPlanReminders(now)),
   ])
-  return Response.json({ bienvenida, avisos, verificacion, invitaciones, cobrosReanudados, codigosMercadoLibre, planes })
+  return Response.json({ bienvenida, avisos, verificacion, invitaciones, cobrosReanudados, preciosNormales, codigosMercadoLibre, planes })
 }

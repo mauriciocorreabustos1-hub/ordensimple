@@ -19,6 +19,7 @@ const FOOTER = [
       { href: "/calculadoras", label: "Calculadoras gratis" },
       { href: "/restaurantes", label: "Para restaurantes" },
       { href: "/rubros", label: "Para cada rubro" },
+      { href: "/ordencrm", label: "Integración con OrdenCRM" },
     ],
   },
   {

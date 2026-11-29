@@ -39,6 +39,10 @@ ${RUBROS.map((r) => `- [${r.name}](${u}/rubros/${r.slug}): ${r.metaDescription}`
 - [Guías para tu negocio](${u}/guias): fiado, cierre de caja, ganancia, inventario y más.
 - [Calculadoras](${u}/calculadoras): precio de venta, punto de equilibrio y meta de ganancia.
 
+## Integraciones
+
+- [Integración con OrdenCRM](${u}/ordencrm): clientes, ventas y cotizaciones pasan solos a OrdenCRM (ordencrm.cl), el CRM del mismo equipo.
+
 ## Para desarrolladores
 
 - [API de OrdenSimple](${u}/desarrolladores): lectura de clientes, ventas, cotizaciones y productos, con avisos (webhooks).

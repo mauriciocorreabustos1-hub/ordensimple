@@ -32,6 +32,7 @@ const PAGES = [
   "/guias/como-controlar-el-inventario",
   "/guias/como-separar-el-dinero-del-negocio",
   "/rubros",
+  "/ordencrm",
   ...RUBROS.map((r) => `/rubros/${r.slug}`),
 ]
 

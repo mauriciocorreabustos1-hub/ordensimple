@@ -462,7 +462,14 @@ export default async function SettingsPage({ searchParams }: PageProps<"/dashboa
                   <CardHeader>
                     <CardTitle>Conectar con OrdenCRM</CardTitle>
                     <CardDescription>
-                      OrdenCRM recibe tus clientes, ventas y cotizaciones para hacer seguimiento comercial. Solo lee tus datos: no puede cambiar ni borrar nada.
+                      OrdenCRM recibe tus clientes, ventas y cotizaciones para hacer seguimiento comercial. Solo lee tus datos: no puede cambiar ni borrar nada.{" "}
+                      <Link href="/ordencrm" target="_blank" className="text-primary underline-offset-4 hover:underline">
+                        Cómo funciona la integración
+                      </Link>
+                      {" · "}
+                      <a href="https://www.ordencrm.cl/?utm_source=ordensimple&utm_medium=referral&utm_campaign=configuracion" target="_blank" rel="noopener" className="text-primary underline-offset-4 hover:underline">
+                        Ir a OrdenCRM
+                      </a>
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4 text-sm">

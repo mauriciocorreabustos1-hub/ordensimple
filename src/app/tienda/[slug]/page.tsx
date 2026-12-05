@@ -74,9 +74,12 @@ export async function generateMetadata({ params, searchParams }: PageProps<"/tie
   const bookable = await getBookableBusiness(slug)
   const booking = bookable ? (await bookableServices(bookable.id)).length > 0 : false
   const description = store.storeMessage || (booking ? `Reserva tu hora en ${store.name} en un minuto.` : `Mira los productos de ${store.name} y haz tu pedido por WhatsApp.`)
+  // Una tienda casi vacía (menos de 3 productos y sin reservas) no se muestra en Google: le restaría calidad al sitio.
+  const forSale = booking ? 3 : await db.product.count({ where: { businessId: store.id, active: true, isService: false, price: { gt: 0 } } })
   return {
     title: { absolute: `${store.name} · ${booking ? "Reserva tu hora" : "Pedidos por WhatsApp"}` },
     description,
+    ...(forSale < 3 ? { robots: { index: false, follow: true } } : {}),
     openGraph: { title: store.name, description },
   }
 }
@@ -187,6 +190,10 @@ export default async function StorePage({ params, searchParams }: PageProps<"/ti
         Tienda hecha con{" "}
         <Link href="/?utm_source=tienda" className="font-medium text-primary hover:underline">
           OrdenSimple
+        </Link>
+        {" · "}
+        <Link href="/rubros/vender-por-whatsapp?utm_source=tienda&utm_medium=pie" className="font-medium text-primary hover:underline">
+          Crea la tuya gratis
         </Link>
       </footer>
     </div>

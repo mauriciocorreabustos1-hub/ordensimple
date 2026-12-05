@@ -32,6 +32,7 @@ Es un producto de Orfex Group. Contacto: contacto@ordensimple.cl.
 - [Restaurantes](${u}/restaurantes): comandas, mesas y cocina.
 ${RUBROS.map((r) => `- [${r.name}](${u}/rubros/${r.slug}): ${r.metaDescription}`).join(NL)}
 - [Demostración](${u}/demo): recorrido sin crear cuenta.
+- [OrdenSimple vs. Excel y cuaderno](${u}/ordensimple-vs-excel): comparación honesta y cuándo conviene cada uno.
 - [Preguntas frecuentes](${u}/preguntas-frecuentes)
 
 ## Guías y calculadoras gratis

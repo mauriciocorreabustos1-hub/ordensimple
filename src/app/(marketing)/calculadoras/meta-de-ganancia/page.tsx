@@ -2,13 +2,47 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { GoalCalculator } from "@/components/tools/goal-calculator"
 import { CalculatorPage, Formula, GuideSection } from "@/components/landing/calculator-page"
+import { formatMoney } from "@/lib/currency"
 
 export const metadata: Metadata = {
-  title: "Calculadora de meta de ganancia: ¿cuánto tengo que vender?",
+  title: "¿Cuánto tengo que vender al mes? Calculadora",
   description:
-    "Escribe cuánto quieres ganar al mes y calcula gratis cuánto tienes que vender al mes, a la semana y al día.",
+    "Calcula gratis cuánto vender al mes, a la semana y al día para ganar lo que quieres. Fórmula, ejemplos en pesos y calculadora con tus números.",
   alternates: { canonical: "/calculadoras/meta-de-ganancia" },
 }
+
+// Ejemplos ya calculados: Ventas = (Ganancia + Gastos fijos) ÷ Margen.
+const EXAMPLES: [number, number, number][] = [
+  [500_000, 300_000, 30],
+  [800_000, 400_000, 30],
+  [1_000_000, 500_000, 20],
+  [1_000_000, 500_000, 30],
+  [1_000_000, 500_000, 40],
+  [2_000_000, 800_000, 30],
+]
+
+const FAQ = [
+  {
+    q: "¿Cuánto tengo que vender para ganar lo que quiero?",
+    a: "Suma la ganancia que quieres y tus gastos fijos del mes, y divide por tu margen. Ventas necesarias = (Ganancia + Gastos fijos) ÷ Margen. Con $1.000.000 de ganancia, $500.000 de gastos fijos y 30 % de margen, necesitas vender $5.000.000 al mes.",
+  },
+  {
+    q: "¿Cuánto tengo que vender al día?",
+    a: "Divide las ventas del mes por los días que abres. Si necesitas $5.000.000 al mes y abres 30 días, son unos $166.667 diarios; si abres 26 días, unos $192.308.",
+  },
+  {
+    q: "¿Qué margen uso si no lo sé?",
+    a: "El margen es lo que te queda de cada venta después de pagar la mercadería: si vendes a $1.000 algo que te costó $700, tu margen es 30 %. Si vendes muchos productos, usa un promedio. Mientras más bajo el margen, más tienes que vender para llegar a la misma meta.",
+  },
+  {
+    q: "¿Mi sueldo va en los gastos fijos?",
+    a: "Si quieres sacar un sueldo fijo, inclúyelo en los gastos fijos y deja la ganancia para lo que sobra. Si lo que quieres es saber cuánto vender para que te quede un monto, ponlo como ganancia. Lo importante es no contarlo dos veces.",
+  },
+  {
+    q: "¿Calculo con IVA o sin IVA?",
+    a: "Si tus precios incluyen IVA, el 19 % no es tuyo: calcula el margen y la meta con montos netos (sin IVA) y, si quieres la meta con IVA, multiplica las ventas necesarias por 1,19 al final.",
+  },
+]
 
 export default function GoalCalculatorPage() {
   return (
@@ -16,6 +50,23 @@ export default function GoalCalculatorPage() {
       current="/calculadoras/meta-de-ganancia"
       title="¿Cuánto tengo que vender para ganar lo que quiero?"
       description="Escribe tu meta de ganancia del mes y te decimos cuánto vender al mes, a la semana y al día."
+      answer={
+        <p>
+          Para saber cuánto tienes que vender, suma la ganancia que quieres y tus gastos fijos del mes, y divide por tu margen:{" "}
+          <strong>Ventas = (Ganancia + Gastos fijos) ÷ Margen</strong>. Por ejemplo, para ganar $1.000.000 con $500.000 de gastos fijos y un margen del
+          30 %, necesitas vender <strong>$5.000.000 al mes</strong>, unos $166.667 al día. Usa la calculadora con tus propios números.
+        </p>
+      }
+      examples={{
+        caption: "Ejemplos: cuánto vender según tu meta",
+        head: ["Ganancia que quieres", "Gastos fijos", "Margen", "Ventas al mes", "Al día (30 días)"],
+        rows: EXAMPLES.map(([goal, fixed, margin]) => {
+          const sales = Math.round((goal + fixed) / (margin / 100))
+          return [formatMoney(goal), formatMoney(fixed), `${margin} %`, formatMoney(sales), formatMoney(Math.round(sales / 30))]
+        }),
+        note: "Mismo cálculo de la calculadora. Fíjate cómo cambia la meta según el margen: con 20 % hay que vender el doble que con 40 %.",
+      }}
+      faq={FAQ}
       calculator={
         <GoalCalculator
           currency="CLP"

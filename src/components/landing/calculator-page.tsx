@@ -3,7 +3,7 @@ import { Breadcrumbs, JsonLd } from "@/components/landing/json-ld"
 import Link from "next/link"
 import { ArrowRight, Calculator, Scale, Tag, Target } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Container, CtaSection, PageHero } from "@/components/landing/sections"
+import { Container, CtaSection, FaqList, PageHero } from "@/components/landing/sections"
 import { cn } from "@/lib/utils"
 import { SignupLink } from "@/components/landing/signup-link"
 
@@ -77,12 +77,21 @@ export function CalculatorPage({
   title,
   description,
   calculator,
+  answer,
+  examples,
+  faq,
   children,
 }: {
   current: string
   title: string
   description: string
   calculator: React.ReactNode
+  /** Respuesta corta y directa (la que citan los buscadores con IA), arriba de la calculadora. */
+  answer?: React.ReactNode
+  /** Tabla de ejemplos ya calculados. */
+  examples?: { caption: string; head: string[]; rows: string[][]; note?: string }
+  /** Preguntas frecuentes (con datos estructurados FAQPage). */
+  faq?: { q: string; a: string }[]
   children: React.ReactNode
 }) {
   const url = `${getAppUrl()}${current}`
@@ -104,11 +113,66 @@ export function CalculatorPage({
         }}
       />
       <Breadcrumbs items={[{ name: "Calculadoras", path: "/calculadoras" }, { name: title, path: current }]} />
+      {faq?.length ? (
+        <JsonLd
+          data={{
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            mainEntity: faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+          }}
+        />
+      ) : null}
       <PageHero eyebrow="Calculadora gratis" title={title} description={description} />
+      {answer ? (
+        <Container className="max-w-3xl pb-8">
+          <div className="rounded-2xl border-l-4 border-primary bg-primary/5 p-5 text-pretty">
+            <p className="mb-1 text-sm font-semibold text-primary">En resumen</p>
+            <div className="space-y-2 leading-relaxed">{answer}</div>
+          </div>
+        </Container>
+      ) : null}
       <Container className="pb-12">{calculator}</Container>
 
       <Container className="max-w-3xl space-y-10 pb-16">
         {children}
+
+        {examples ? (
+          <section className="space-y-3">
+            <h2 className="text-xl font-semibold tracking-tight">{examples.caption}</h2>
+            <div className="overflow-x-auto rounded-2xl border bg-card">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-muted/50 text-muted-foreground">
+                  <tr>
+                    {examples.head.map((h) => (
+                      <th key={h} scope="col" className="px-4 py-2.5 font-medium whitespace-nowrap">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {examples.rows.map((r) => (
+                    <tr key={r.join("|")}>
+                      {r.map((cell, i) => (
+                        <td key={i} className={cn("px-4 py-2.5 whitespace-nowrap", i === r.length - 1 ? "tabular font-semibold" : "tabular")}>
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {examples.note ? <p className="text-sm text-muted-foreground">{examples.note}</p> : null}
+          </section>
+        ) : null}
+
+        {faq?.length ? (
+          <section className="space-y-3">
+            <h2 className="text-xl font-semibold tracking-tight">Preguntas frecuentes</h2>
+            <FaqList items={faq} />
+          </section>
+        ) : null}
 
         <div className="flex flex-col items-start gap-4 rounded-3xl border bg-primary/5 p-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">

@@ -50,11 +50,13 @@ export default function GoalCalculatorPage() {
       current="/calculadoras/meta-de-ganancia"
       title="¿Cuánto tengo que vender para ganar lo que quiero?"
       description="Escribe tu meta de ganancia del mes y te decimos cuánto vender al mes, a la semana y al día."
+      updated="2026-12-05"
       answer={
         <p>
           Para saber cuánto tienes que vender, suma la ganancia que quieres y tus gastos fijos del mes, y divide por tu margen:{" "}
           <strong>Ventas = (Ganancia + Gastos fijos) ÷ Margen</strong>. Por ejemplo, para ganar $1.000.000 con $500.000 de gastos fijos y un margen del
-          30 %, necesitas vender <strong>$5.000.000 al mes</strong>, unos $166.667 al día. Usa la calculadora con tus propios números.
+          30 %, necesitas vender <strong>$5.000.000 al mes</strong>: unos $1.166.667 a la semana o $166.667 al día si abres los 30 días. El margen pesa
+          mucho: con 20 % tendrías que vender $7.500.000, y con 40 %, $3.750.000. Usa la calculadora con tus propios números.
         </p>
       }
       examples={{

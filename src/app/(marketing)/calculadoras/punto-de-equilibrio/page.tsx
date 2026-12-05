@@ -16,6 +16,7 @@ export default function BreakEvenCalculatorPage() {
       current="/calculadoras/punto-de-equilibrio"
       title="Calculadora de punto de equilibrio"
       description="Descubre cuántas unidades tienes que vender al mes para cubrir todos tus gastos y empezar a ganar."
+      updated="2026-12-05"
       answer={
         <p>
           El punto de equilibrio es lo que tienes que vender para no perder ni ganar: <strong>Gastos fijos ÷ (Precio − Costo)</strong> en unidades, o{" "}

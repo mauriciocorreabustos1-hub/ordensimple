@@ -17,6 +17,7 @@ export default function PriceCalculatorPage() {
       current="/calculadoras/precio-de-venta"
       title="Calculadora de precio de venta"
       description="Escribe cuánto te cuesta un producto y cuánto quieres ganar. Te decimos a cuánto venderlo."
+      updated="2026-12-05"
       answer={
         <p>
           Para ganar un margen sobre el precio, divide el costo por (1 − margen): <strong>Precio = Costo ÷ (1 − margen)</strong>. Si un producto te cuesta

@@ -80,6 +80,7 @@ export function CalculatorPage({
   answer,
   examples,
   faq,
+  updated,
   children,
 }: {
   current: string
@@ -92,6 +93,8 @@ export function CalculatorPage({
   examples?: { caption: string; head: string[]; rows: string[][]; note?: string }
   /** Preguntas frecuentes (con datos estructurados FAQPage). */
   faq?: { q: string; a: string }[]
+  /** Fecha de la última revisión del contenido (AAAA-MM-DD): se muestra y va en los datos estructurados. */
+  updated?: string
   children: React.ReactNode
 }) {
   const url = `${getAppUrl()}${current}`
@@ -108,6 +111,8 @@ export function CalculatorPage({
           operatingSystem: "Web",
           inLanguage: "es-CL",
           isAccessibleForFree: true,
+          ...(updated ? { dateModified: updated } : {}),
+          author: { "@type": "Organization", name: "Equipo de OrdenSimple", url: getAppUrl() },
           offers: { "@type": "Offer", price: "0", priceCurrency: "CLP" },
           publisher: { "@type": "Organization", name: "OrdenSimple", url: getAppUrl() },
         }}
@@ -129,6 +134,15 @@ export function CalculatorPage({
             <p className="mb-1 text-sm font-semibold text-primary">En resumen</p>
             <div className="space-y-2 leading-relaxed">{answer}</div>
           </div>
+          {updated ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Revisado el{" "}
+              <time dateTime={updated}>
+                {new Date(`${updated}T12:00:00Z`).toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}
+              </time>{" "}
+              por el equipo de OrdenSimple.
+            </p>
+          ) : null}
         </Container>
       ) : null}
       <Container className="pb-12">{calculator}</Container>

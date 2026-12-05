@@ -37,7 +37,7 @@ ${RUBROS.map((r) => `- [${r.name}](${u}/rubros/${r.slug}): ${r.metaDescription}`
 ## Guías y calculadoras gratis
 
 - [Guías para tu negocio](${u}/guias): fiado, cierre de caja, ganancia, inventario y más.
-- [Calculadoras](${u}/calculadoras): precio de venta, punto de equilibrio y meta de ganancia.
+- [Calculadoras](${u}/calculadoras): precio de venta, punto de equilibrio, meta de ganancia, IVA (19 %) y comisión de la máquina de tarjetas.
 
 ## Integraciones
 

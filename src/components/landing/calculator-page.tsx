@@ -1,7 +1,7 @@
 import { getAppUrl } from "@/lib/app-url"
 import { Breadcrumbs, JsonLd } from "@/components/landing/json-ld"
 import Link from "next/link"
-import { ArrowRight, Calculator, Scale, Tag, Target } from "lucide-react"
+import { ArrowRight, Calculator, CreditCard, Receipt, Scale, Tag, Target } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Container, CtaSection, FaqList, PageHero } from "@/components/landing/sections"
 import { cn } from "@/lib/utils"
@@ -25,6 +25,18 @@ export const CALCULATORS = [
     title: "Meta de ganancia",
     description: "Si quieres ganar cierto monto al mes, ¿cuánto tienes que vender?",
     icon: Target,
+  },
+  {
+    href: "/calculadoras/iva",
+    title: "IVA",
+    description: "Quita o agrega el 19 % de IVA con la fórmula correcta.",
+    icon: Receipt,
+  },
+  {
+    href: "/calculadoras/comision-tarjetas",
+    title: "Comisión de tarjetas",
+    description: "¿Cuánto te descuenta la máquina en cada pago y cuánto te llega?",
+    icon: CreditCard,
   },
 ] as const
 

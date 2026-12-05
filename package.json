@@ -15,6 +15,7 @@
     "test:planes": "node --conditions=react-server --import tsx --test tests/planes.test.ts",
     "test:api": "node --conditions=react-server --import tsx --test tests/api.test.ts",
     "test:vendedores": "node --conditions=react-server --import tsx --test tests/vendedores.test.ts",
+    "test:calculadoras": "node --conditions=react-server --import tsx --test tests/calculadoras.test.ts",
     "postinstall": "prisma generate && node scripts/copy-wasm.mjs",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

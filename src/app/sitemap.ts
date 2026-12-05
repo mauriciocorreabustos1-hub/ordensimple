@@ -20,6 +20,8 @@ const PAGES = [
   "/calculadoras/precio-de-venta",
   "/calculadoras/punto-de-equilibrio",
   "/calculadoras/meta-de-ganancia",
+  "/calculadoras/iva",
+  "/calculadoras/comision-tarjetas",
   "/guias",
   "/guias/como-llevar-el-fiado",
   "/guias/como-hacer-el-cierre-de-caja",

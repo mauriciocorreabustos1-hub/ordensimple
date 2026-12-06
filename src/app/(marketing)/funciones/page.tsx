@@ -36,7 +36,7 @@ export default function FeaturesPage() {
           {FEATURE_GROUPS.map((g) => (
             <article key={g.id} id={g.id} className="grid scroll-mt-20 gap-5 border-b py-8 md:grid-cols-[17rem_1fr] md:gap-12 md:py-10">
               <div className="space-y-2">
-                <h2 data-split className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">{g.title}</h2>
+                <h2 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">{g.title}</h2>
                 <p className="text-pretty text-muted-foreground">{g.description}</p>
               </div>
               <ul data-ticks className="grid gap-x-10 gap-y-3 sm:grid-cols-2">

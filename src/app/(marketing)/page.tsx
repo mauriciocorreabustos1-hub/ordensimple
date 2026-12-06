@@ -138,12 +138,7 @@ export default async function LandingPage() {
 
       <Manifesto />
 
-      <Section className="border-t-0">
-        <SectionTitle align="left" title="Así se ve OrdenSimple por dentro" description="Pantallas reales de la app, con los datos de ejemplo de un almacén." />
-        <div data-zoom className="mt-10">
-          <ProductShowcase />
-        </div>
-      </Section>
+      <ProductShowcase />
 
       {/* OrdenSimple para PC: todo el negocio en el computador, con impresión directa. */}
       <Section className="overflow-hidden border-t-0 bg-accent/50">

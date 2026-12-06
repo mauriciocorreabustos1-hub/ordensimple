@@ -23,9 +23,9 @@ export function OrdenCrmBand() {
   return (
     <section aria-labelledby="ordencrm-titulo" className="border-t">
       <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 md:py-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="space-y-6">
+        <div className="space-y-6 lg:order-2">
           <div className="max-w-2xl space-y-3">
-            <h2 id="ordencrm-titulo" data-split className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]">
+            <h2 id="ordencrm-titulo" className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]">
               Vende en OrdenSimple, haz seguimiento en OrdenCRM
             </h2>
             <p className="text-lg text-pretty text-muted-foreground">
@@ -60,7 +60,7 @@ export function OrdenCrmBand() {
         </div>
 
         {/* La ficha: dos hojas abrochadas, la de OrdenSimple arriba y el embudo de OrdenCRM abajo. */}
-        <div data-tilt aria-hidden className="relative mx-auto w-full max-w-md">
+        <div data-tilt aria-hidden className="relative mx-auto w-full max-w-md lg:order-1">
           <div className="absolute -top-3 left-1/2 z-10 h-5 w-14 -translate-x-1/2 rounded-sm bg-foreground/15" />
           <div className="rotate-[-1.5deg] rounded-2xl border bg-card p-5 shadow-xl">
             <div className="flex items-center justify-between border-b border-dashed pb-3">

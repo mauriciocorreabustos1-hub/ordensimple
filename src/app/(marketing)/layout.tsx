@@ -24,7 +24,7 @@ const FOOTER = [
     ],
   },
   {
-    title: "Ayuda",
+    title: "Recursos",
     links: [
       { href: "/guias", label: "Guías para tu negocio" },
       { href: "/preguntas-frecuentes", label: "Preguntas frecuentes" },

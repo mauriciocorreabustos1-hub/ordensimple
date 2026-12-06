@@ -23,7 +23,6 @@ export function NotebookStrike({ rows }: { rows: { before: string; after: string
         gsap.utils.toArray<HTMLElement>("[data-row]", root.current).forEach((row) => {
           const strike = row.querySelector<HTMLElement>("[data-strike]")
           const check = row.querySelector<HTMLElement>("[data-check]")
-          const after = row.querySelector<HTMLElement>("[data-after]")
           const tl = gsap.timeline({
             defaults: { ease: "none" },
             scrollTrigger: { trigger: row, start: "top 80%", end: "top 45%", scrub: 0.5 },
@@ -32,7 +31,6 @@ export function NotebookStrike({ rows }: { rows: { before: string; after: string
           tl.fromTo(strike, { "--strike": "0%" }, { "--strike": "100%", duration: 1 })
             .fromTo(row.querySelector("[data-before]"), { opacity: 1 }, { opacity: 0.55, duration: 0.6 }, 0.4)
             .fromTo(check, { scale: 0, rotate: -25 }, { scale: 1, rotate: 0, duration: 0.35, ease: "back.out(2.5)" }, 0.75)
-            .fromTo(after, { opacity: 0.35 }, { opacity: 1, duration: 0.4 }, 0.7)
         })
       })
     },

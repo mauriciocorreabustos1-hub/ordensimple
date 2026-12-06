@@ -8,6 +8,7 @@ import { SiteHeader } from "@/components/landing/site-header"
 import { CookieNotice } from "@/components/landing/cookie-notice"
 import { EcosystemStrip } from "@/components/landing/ecosystem-strip"
 import { MotionDirector } from "@/components/landing/motion-director"
+import { SeasonStrip } from "@/components/landing/season-strip"
 
 const FOOTER = [
   {
@@ -55,6 +56,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
       <SmoothScroll />
       <MotionDirector />
       <div data-progress aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[3px] origin-left scale-x-0 bg-primary motion-reduce:hidden" />
+      <SeasonStrip />
       <SiteHeader />
       <main className="flex-1">{children}</main>
       <footer className="bg-deep text-deep-foreground">

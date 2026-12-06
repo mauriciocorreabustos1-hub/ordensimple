@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { ImageResponse } from "next/og"
+import { LOGO_SEASON } from "@/components/app/logo"
 
 // Imagen que aparece al compartir el link en WhatsApp, Facebook, LinkedIn, X, etc.
 export const alt = "OrdenSimple — Administra tu negocio sin complicarte"
@@ -48,7 +49,86 @@ async function loadFonts() {
   ]
 }
 
+
+/** Isotipo navideño (el mismo del sitio): fondo oscuro, la barra alta en verde y con gorro. */
+function ChristmasMark({ s }: { s: number }) {
+  return (
+    <svg width={s} height={s} viewBox="0 0 64 64">
+      <rect width="64" height="64" rx="15" fill="#161b19" />
+      <rect x="14" y="37" width="9" height="16" rx="4.5" fill="#f2efe8" />
+      <rect x="27.5" y="29" width="9" height="24" rx="4.5" fill="#f2efe8" />
+      <rect x="41" y="21" width="9" height="32" rx="4.5" fill="#22b866" />
+      <path d="M40.6 17.4C41 11.6 45.6 8.3 52.6 8.6C51.6 11.2 51.2 14.2 51.4 17.4Z" fill="#d9363e" />
+      <path d="M52.6 8.6C51.6 11.2 51.2 14.2 51.4 17.4H48.6C48.4 13.6 49.8 10.4 52.6 8.6Z" fill="#b02a31" />
+      <rect x="39.4" y="16.4" width="13.2" height="4" rx="2" fill="#f2efe8" />
+      <circle cx="54.6" cy="8.4" r="3" fill="#f2efe8" />
+    </svg>
+  )
+}
+
+/** Esfera de árbol colgando de un hilo desde el borde superior. */
+function Ornament({ x, len, r, color }: { x: number; len: number; r: number; color: string }) {
+  return (
+    <div style={{ position: "absolute", left: x - r, top: 0, display: "flex", flexDirection: "column", alignItems: "center", width: r * 2 }}>
+      <div style={{ display: "flex", width: 3, height: len, background: "#ffffffcc" }} />
+      <div style={{ display: "flex", width: r * 0.5, height: r * 0.3, background: "#d9a52a", borderRadius: 3 }} />
+      <div style={{ display: "flex", width: r * 2, height: r * 2, borderRadius: r, background: color, boxShadow: "inset -8px -10px 0 rgba(0,0,0,0.12)" }} />
+    </div>
+  )
+}
+
+function Flake({ x, y, s }: { x: number; y: number; s: number }) {
+  return (
+    <svg width={s} height={s} viewBox="-10 -10 20 20" style={{ position: "absolute", left: x, top: y }}>
+      <g stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round">
+        <line x1="0" y1="-9" x2="0" y2="9" />
+        <line x1="-7.8" y1="-4.5" x2="7.8" y2="4.5" />
+        <line x1="-7.8" y1="4.5" x2="7.8" y2="-4.5" />
+      </g>
+    </svg>
+  )
+}
+
+async function ChristmasImage() {
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          position: "relative",
+          background: "radial-gradient(circle at 50% 45%, #f0284a 0%, #d7173a 55%, #b80f2e 100%)",
+          fontFamily: "Geist",
+        }}
+      >
+        <Ornament x={90} len={120} r={40} color="#f7b500" />
+        <Ornament x={200} len={50} r={30} color="#17b860" />
+        <Ornament x={1050} len={60} r={30} color="#fff6e8" />
+        <Ornament x={1148} len={250} r={36} color="#17b860" />
+        <Flake x={930} y={110} s={36} />
+        <Flake x={110} y={470} s={48} />
+        <Flake x={1030} y={480} s={44} />
+        <div style={{ display: "flex", alignItems: "center", gap: 48 }}>
+          <div style={{ display: "flex", borderRadius: 52, boxShadow: "10px 12px 0 rgba(90,0,20,0.35)" }}>
+            <ChristmasMark s={230} />
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", fontSize: 104, fontWeight: 700, color: "#fff8ec", letterSpacing: -3, lineHeight: 1 }}>Felices Fiestas</div>
+            <div style={{ display: "flex", fontSize: 40, fontWeight: 700, color: "#ffc531", letterSpacing: -0.5 }}>Ordena tu negocio para el 2027</div>
+            <div style={{ display: "flex", fontSize: 32, color: "#fff8ec" }}>ordensimple.cl</div>
+          </div>
+        </div>
+      </div>
+    ),
+    { ...size, fonts: await loadFonts() },
+  )
+}
+
 export default async function OpengraphImage() {
+  if (LOGO_SEASON === "navidad") return ChristmasImage()
   return new ImageResponse(
     (
       <div

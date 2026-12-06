@@ -1,6 +1,5 @@
 import type { Metadata } from "next"
 import { Breadcrumbs } from "@/components/landing/json-ld"
-import { ArrowRight } from "lucide-react"
 import { DashboardPreview } from "@/components/landing/dashboard-preview"
 import { TRANSLATIONS } from "@/components/landing/content"
 import { CtaSection, PageHero, Section, SectionTitle, StepsGrid } from "@/components/landing/sections"
@@ -71,17 +70,20 @@ export default function HowItWorksPage() {
           title="Nada de términos complicados"
           description="Cada número viene con una explicación en lenguaje de todos los días."
         />
-        <div className="mt-12 grid max-w-4xl gap-3">
-          {TRANSLATIONS.map((t) => (
-            <div
-              key={t.jargon}
-              className="grid items-center gap-3 rounded-2xl border bg-card p-5 md:grid-cols-[1fr_auto_1.6fr] md:gap-5"
-            >
-              <p className="text-sm text-muted-foreground line-through decoration-muted-foreground/40">{t.jargon}</p>
-              <ArrowRight className="hidden size-4 text-primary md:block" aria-hidden />
-              <p className="font-medium">{t.simple}</p>
+        {/* Un glosario de cuaderno: a la izquierda cómo lo dicen los contadores, a la derecha cómo lo decimos aquí. */}
+        <div className="mt-12 max-w-4xl overflow-hidden rounded-sm border bg-card">
+          <dl className="ml-5 border-l-2 border-primary/50 sm:ml-8">
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] gap-4 border-b border-dashed px-4 py-3 text-xs text-muted-foreground sm:gap-8 sm:px-6">
+              <span>Lo que dicen otros</span>
+              <span>Lo que verás en OrdenSimple</span>
             </div>
-          ))}
+            {TRANSLATIONS.map((t) => (
+              <div key={t.jargon} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] items-baseline gap-4 border-b px-4 py-4 last:border-b-0 sm:gap-8 sm:px-6">
+                <dt className="text-sm text-pretty text-muted-foreground line-through decoration-[#c2410c]/60">{t.jargon}</dt>
+                <dd className="font-medium text-pretty">{t.simple}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </Section>
 

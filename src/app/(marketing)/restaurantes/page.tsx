@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { Breadcrumbs } from "@/components/landing/json-ld"
 import Link from "next/link"
-import { ChefHat, ClipboardList, LayoutGrid, Wallet } from "lucide-react"
+import { ChefHat, ClipboardList, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ComandasPreview } from "@/components/landing/comandas-preview"
 import { Container, CtaSection, FaqList, Section, SectionTitle } from "@/components/landing/sections"
@@ -70,7 +70,7 @@ export default function RestaurantsPage() {
     <>
       <Breadcrumbs items={[{ name: "Restaurantes", path: "/restaurantes" }]} />
       <section className="ruled-page">
-        <Container className="grid items-center gap-12 pt-[calc(var(--line)*2)] pb-[calc(var(--line)*2)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Container className="grid grid-cols-[minmax(0,1fr)] items-center gap-12 pt-[calc(var(--line)*2)] pb-[calc(var(--line)*2)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="space-y-6 pl-5 sm:pl-8">
             <h1 className="font-display text-[2.5rem] leading-[48px] font-semibold tracking-tight text-balance sm:text-6xl sm:leading-[72px]">
               Comandas y cocina para tu restaurante
@@ -97,29 +97,30 @@ export default function RestaurantsPage() {
       </section>
 
       <Section>
-        <SectionTitle title="Así de simple, en tres pasos" />
-        <ol className="mt-10 grid gap-6 md:grid-cols-3">
-          {STEPS.map((s, i) => (
-            <li key={s.title} className="space-y-3 rounded-2xl border bg-card p-6">
-              <div className="flex items-center gap-3">
-                <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <s.icon className="size-5" />
-                </span>
-                <span className="tabular text-sm font-medium text-muted-foreground">Paso {i + 1}</span>
-              </div>
-              <h2 className="font-display text-xl font-semibold">{s.title}</h2>
-              <p className="text-pretty text-muted-foreground">{s.text}</p>
-            </li>
-          ))}
-        </ol>
+        <SectionTitle title="Así de simple, en tres pasos" description="Del pedido al cobro, la comanda pasa por tres manos." />
+        {/* Las comandas cuelgan del riel de la cocina, en el orden en que pasan. */}
+        <div className="relative mt-12">
+          <div aria-hidden className="absolute inset-x-0 top-0 hidden h-2 rounded-full bg-gradient-to-b from-[#c9cfcc] to-[#8f9894] shadow-inner md:block" />
+          <ol className="grid gap-6 md:grid-cols-3 md:gap-8 md:pt-1">
+            {STEPS.map((s, i) => (
+              <li key={s.title} className={i === 1 ? "md:rotate-1" : i === 2 ? "md:-rotate-[0.6deg]" : "md:-rotate-1"}>
+                <div className="receipt-edge bg-[#fbfaf6] px-6 pt-5 pb-9 text-[#13201c] drop-shadow-[0_14px_22px_rgb(0_40_30/0.12)] dark:bg-card dark:text-foreground">
+                  <div className="flex items-center justify-between border-b border-dashed border-current/25 pb-3 font-mono text-xs">
+                    <span>Paso {i + 1}</span>
+                    <s.icon className="size-4 text-[#007653]" aria-hidden />
+                  </div>
+                  <h2 className="mt-4 font-display text-xl font-semibold">{s.title}</h2>
+                  <p className="mt-2 text-pretty text-[15px] opacity-75">{s.text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
       </Section>
 
       <Section muted>
         <div className="grid gap-10 md:grid-cols-[17rem_1fr] md:gap-12">
           <div className="space-y-3">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <LayoutGrid className="size-5" />
-            </span>
             <h2 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">Hecho para el ritmo de un local</h2>
             <p className="text-pretty text-muted-foreground">Y todo lo demás de OrdenSimple: caja, gastos, inventario y cuánto ganas de verdad.</p>
           </div>
@@ -135,9 +136,11 @@ export default function RestaurantsPage() {
       </Section>
 
       <Section>
-        <SectionTitle title="Preguntas de restaurantes" />
-        <div className="mt-8 max-w-3xl">
+        <div className="grid gap-10 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-16">
+          <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">Preguntas de restaurantes</h2>
+          <div>
           <FaqList items={FAQ} />
+          </div>
         </div>
       </Section>
 

@@ -7,7 +7,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Button } from "@/components/ui/button"
 import { PLANS } from "@/lib/plans"
 import { cn } from "@/lib/utils"
-import { BEFORE_AFTER, PLAN_COMPARISON, RECEIPT_STEPS, STEPS, type FaqGroup, type Feature } from "@/components/landing/content"
+import { BEFORE_AFTER, PLAN_COMPARISON, RECEIPT_STEPS, STEPS, type ComparisonRow, type FaqGroup, type Feature } from "@/components/landing/content"
 import { PriceTag } from "@/components/landing/price-tag"
 import { SignupLink } from "@/components/landing/signup-link"
 
@@ -259,7 +259,8 @@ function planLimits(plan: (typeof PLANS)[keyof typeof PLANS]) {
 const LIMIT_LINE = /^(1 negocio, solo tú|Hasta \d+ productos|Productos ilimitados|Tú \+ \d+ trabajadores( y hasta \d+ sucursales)?|Trabajadores sin límite|Hasta \d+ sucursales)$/
 
 /** Cada plan es una carpeta del archivador: el nombre va en su pestaña, el precio en su etiqueta y Pro es la carpeta verde. */
-export function PricingCards({ compact = false }: { compact?: boolean }) {
+/** `fineprint`: la nota de precios bajo las tarjetas; `mlNote`: el aviso del Plan Pro permanente de Mercado Libre. */
+export function PricingCards({ compact = false, fineprint = true, mlNote = !compact }: { compact?: boolean; fineprint?: boolean; mlNote?: boolean }) {
   const MAX = 6
   return (
     <div>
@@ -272,7 +273,7 @@ export function PricingCards({ compact = false }: { compact?: boolean }) {
           const main = lines.slice(0, MAX)
           const rest = lines.slice(MAX)
           return (
-            <div key={plan.id} className="flex h-full flex-col">
+            <div key={plan.id} className="flex h-full min-w-0 flex-col">
               <div
                 className={cn(
                   "relative z-10 -mb-px flex w-fit items-baseline gap-3 rounded-t-xl px-5 pt-2.5 pb-2",
@@ -356,14 +357,16 @@ export function PricingCards({ compact = false }: { compact?: boolean }) {
           )
         })}
       </div>
-      <p className="mt-6 max-w-3xl text-sm text-pretty text-muted-foreground">
-        Precios en pesos chilenos. Los planes pagados se renuevan cada mes y los cancelas cuando quieras. Si cobras con tarjeta por Mercado Pago, OrdenSimple cobra un {Math.round(ONLINE_FEE_RATE * 100)} % de cada pago, aparte de la comisión de Mercado Pago.
-      </p>
-      {compact ? null : (
+      {fineprint ? (
+        <p className="mt-6 max-w-3xl text-sm text-pretty text-muted-foreground">
+          Precios en pesos chilenos. Los planes pagados se renuevan cada mes y los cancelas cuando quieras. Si cobras con tarjeta por Mercado Pago, OrdenSimple cobra un {Math.round(ONLINE_FEE_RATE * 100)} % de cada pago, aparte de la comisión de Mercado Pago.
+        </p>
+      ) : null}
+      {mlNote ? (
         <p className="mt-4 max-w-3xl rounded-lg border border-dashed border-foreground/30 px-4 py-3 text-sm text-pretty">
           <strong className="font-semibold">¿Compraste el Plan Pro permanente en Mercado Libre?</strong> Crea tu cuenta gratis desde la página web o el computador, entra a Tu plan e ingresa tu código en Canjear código.
         </p>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -374,33 +377,102 @@ function ComparisonValue({ value }: { value: string | boolean }) {
   return <span>{value}</span>
 }
 
+// Bloques de la comparación (por el texto de cada fila); lo que no calce en ninguno va al final, para no perderlo.
+const COMPARISON_GROUPS: { title: string; labels: string[] }[] = [
+  { title: "Lo básico", labels: ["Ideal para", "Trabajadores (además de ti)", "Negocios o sucursales", "Productos"] },
+  {
+    title: "Vender y cobrar",
+    labels: [
+      "Ventas y gastos",
+      "Clientes, fiado y cobro por WhatsApp",
+      "Escanear al vender",
+      "Comandas y pantalla de cocina (restaurantes y cafés)",
+      "Carta con QR por mesa",
+      "Tienda online con pedidos por WhatsApp",
+      "Seguimiento del pedido para tu cliente",
+      "Cobros online con Mercado Pago (1 % por pago)",
+      "Cotizaciones con enlace para aceptarlas",
+      "Agenda de citas y reservas online (peluquerías, consultas, talleres)",
+      "Promociones automáticas (2×1, %, happy hour) y cupones",
+      "Tarjeta de fidelidad con sellos o puntos",
+    ],
+  },
+  {
+    title: "Saber cuánto ganas",
+    labels: [
+      "Cierre de caja",
+      "Reportes",
+      "Descargar reportes en PDF y Excel",
+      "Resultados e IVA (utilidad y F29)",
+      "Flujo de caja",
+      "Balance, retiros del dueño y préstamos",
+      "Consejos para tu negocio",
+      "Resumen por correo cada lunes",
+      "Calculadoras con tus números",
+    ],
+  },
+  {
+    title: "Productos e inventario",
+    labels: [
+      "Fotos de productos",
+      "Etiquetas con código de barras para imprimir",
+      "Inventario y alertas de stock",
+      "Recetas: costo y precio de venta",
+      "Merma y vencidos",
+      "Proveedores y pagos pendientes",
+    ],
+  },
+  { title: "Equipo y sucursales", labels: ["Turnos de caja, metas y comisiones del equipo", "Avisos al celular", "Equipo por sucursal", "Resumen de todas tus sucursales"] },
+]
+
 export function PricingComparison() {
   const plans = Object.values(PLANS)
+  const byLabel = new Map(PLAN_COMPARISON.map((r) => [r.label, r]))
+  const used = new Set(COMPARISON_GROUPS.flatMap((g) => g.labels))
+  const groups = [
+    ...COMPARISON_GROUPS.map((g) => ({ title: g.title, rows: g.labels.map((l) => byLabel.get(l)).filter((r): r is ComparisonRow => Boolean(r)) })),
+    { title: "Más", rows: PLAN_COMPARISON.filter((r) => !used.has(r.label)) },
+  ].filter((g) => g.rows.length)
   return (
-    <div className="overflow-x-auto rounded-2xl border bg-card">
-      <table className="w-full text-left text-xs sm:text-sm md:min-w-[560px]">
-        <thead>
-          <tr className="border-b bg-muted/40">
-            <th className="px-3 py-3 font-medium text-muted-foreground sm:px-5 sm:py-4">Compara los planes</th>
-            {plans.map((p) => (
-              <th key={p.id} className="px-2 py-3 text-center font-semibold sm:px-4 sm:py-4">
-                {p.name}
+    <div className="rounded-2xl border bg-card max-md:overflow-x-auto">
+      <table className="w-full table-fixed text-left text-[11px] sm:text-sm">
+        <thead className="md:sticky md:top-14 md:z-10">
+          <tr className="border-b bg-card">
+            <th scope="col" className="w-[37%] rounded-tl-2xl px-2.5 py-3 font-medium text-muted-foreground sm:w-[40%] sm:px-5 sm:py-4">
+              Compara los planes
+            </th>
+            {plans.map((p, i) => (
+              <th key={p.id} scope="col" className={cn("px-1 py-3 text-center [overflow-wrap:anywhere] sm:px-4 sm:py-4", i === plans.length - 1 && "rounded-tr-2xl", p.id === "PRO" && "bg-primary/[0.06]")}>
+                <span className="block font-semibold">{p.name}</span>
+                <span className="block text-[10px] font-normal text-muted-foreground sm:text-xs">
+                  {p.priceLabel}
+                  {p.monthlyPrice && /\d/.test(p.priceLabel) ? " al mes" : ""}
+                </span>
               </th>
             ))}
           </tr>
         </thead>
-        <tbody data-stagger>
-          {PLAN_COMPARISON.map((row) => (
-            <tr key={row.label} className="border-b last:border-0">
-              <td className="px-3 py-2.5 sm:px-5 sm:py-3">{row.label}</td>
-              {row.values.map((v, i) => (
-                <td key={i} className="px-2 py-2.5 text-center sm:px-4 sm:py-3">
-                  <ComparisonValue value={v} />
-                </td>
-              ))}
+        {groups.map((g) => (
+          <tbody key={g.title}>
+            <tr className="border-b bg-muted/50">
+              <th scope="colgroup" colSpan={plans.length + 1} className="px-2.5 py-2 text-xs font-semibold text-foreground sm:px-5">
+                {g.title}
+              </th>
             </tr>
-          ))}
-        </tbody>
+            {g.rows.map((row) => (
+              <tr key={row.label} className="border-b last:border-0">
+                <th scope="row" className="px-2.5 py-2.5 font-normal sm:px-5 sm:py-3">
+                  {row.label}
+                </th>
+                {row.values.map((v, i) => (
+                  <td key={i} className={cn("px-1 py-2.5 text-center break-words sm:px-4 sm:py-3", plans[i]?.id === "PRO" && "bg-primary/[0.04]")}>
+                    <ComparisonValue value={v} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        ))}
       </table>
     </div>
   )

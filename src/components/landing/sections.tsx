@@ -49,12 +49,12 @@ export function SectionTitle({
   const titleClass = "font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]"
   return (
     <div className={cn("max-w-2xl space-y-3", align === "center" && "mx-auto text-center")}>
-      {/* Todos los títulos entran línea por línea (MotionDirector); "animated" queda por compatibilidad. */}
-      <h2 data-split className={titleClass}>
+      {/* Los títulos quedan quietos: el movimiento se reserva para pocos momentos ("animated" queda por compatibilidad). */}
+      <h2 className={titleClass}>
         {title}
       </h2>
       {description ? (
-        <p data-up className="text-lg text-pretty text-muted-foreground">
+        <p className="text-lg text-pretty text-muted-foreground">
           {description}
         </p>
       ) : null}
@@ -436,7 +436,7 @@ export function CtaSection({
         <div data-cta-card className="mx-auto max-w-2xl rounded-2xl bg-card text-card-foreground shadow-2xl">
           <div>
             <div className="space-y-4 px-6 py-10 text-center sm:px-12">
-              <h2 data-split className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl sm:leading-[1.1]">{title}</h2>
+              <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl sm:leading-[1.1]">{title}</h2>
               <p className="text-pretty text-muted-foreground">{text}</p>
               {users && users > 1 ? (
                 <p>

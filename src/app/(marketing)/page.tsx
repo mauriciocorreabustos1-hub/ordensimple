@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
+import Image from "next/image"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { ClosingReceipt } from "@/components/landing/closing-receipt"
 import { PriceTag } from "@/components/landing/price-tag"
 import { FAQ_GROUPS } from "@/components/landing/content"
 import { LegacyHashRedirect } from "@/components/landing/legacy-hash-redirect"
@@ -16,7 +16,6 @@ import { MsStoreBadge } from "@/components/landing/ms-store-badge"
 import { getUserCount } from "@/components/landing/user-count"
 import { TurnTicket } from "@/components/landing/turn-ticket"
 import { Manifesto } from "@/components/landing/manifesto"
-import { HeroNotices } from "@/components/landing/hero-notices"
 import { IntroLoader } from "@/components/landing/intro-loader"
 import { OrdenCrmBand } from "@/components/landing/ordencrm-band"
 import {
@@ -48,9 +47,9 @@ export default async function LandingPage() {
       <IntroLoader />
 
       <section data-hero className="ruled-page overflow-x-clip">
-        <Container className="grid items-center gap-y-[var(--line)] pt-[calc(var(--line)*3)] pb-[calc(var(--line)*3)] lg:grid-cols-12 lg:gap-x-8">
-          <div data-hero-copy className="space-y-[var(--line)] pl-5 sm:pl-8 lg:col-span-8">
-            <h1 data-hero-title className="font-display text-[2.75rem] leading-[48px] font-semibold tracking-tight sm:text-[3.6rem] sm:leading-[72px] lg:text-[clamp(4rem,5.9vw,5.1rem)] lg:leading-[84px]">
+        <Container className="grid items-center gap-y-[calc(var(--line)*2)] pt-[calc(var(--line)*3)] pb-[calc(var(--line)*3)] lg:grid-cols-12 lg:gap-x-10">
+          <div data-hero-copy className="space-y-[var(--line)] pl-5 sm:pl-8 lg:col-span-6">
+            <h1 data-hero-title className="font-display text-[2.75rem] leading-[48px] font-semibold tracking-tight sm:text-[3.6rem] sm:leading-[72px] lg:text-[clamp(3rem,4vw,3.85rem)] lg:leading-[64px]">
               {/* Cada frase sube desde una ranura (la entrada es CSS: no espera a que cargue nada). */}
               <span className="hero-slot">
                 <span className="hero-line">Deja el cuaderno.</span>
@@ -60,7 +59,8 @@ export default async function LandingPage() {
               </span>
             </h1>
             <p data-hero-lead className="max-w-xl [--d:0.45s] text-pretty text-foreground/80 leading-[var(--line)] lg:text-lg">
-              Administra tus ventas, inventario, clientes, pedidos y caja desde un solo lugar, en el celular o el computador.
+              Ventas, caja, inventario, fiado y clientes en un solo lugar, para almacenes, restaurantes y pymes de Chile. Desde el celular o el
+              computador, sin instalar nada.
             </p>
             <div data-hero-item className="flex flex-col gap-3 [--d:0.55s] sm:flex-row">
               <Button data-magnetic size="lg" className="h-12 px-6 text-base" asChild>
@@ -86,16 +86,38 @@ export default async function LandingPage() {
             </dl>
           </div>
 
-          <div className="relative isolate pt-10 lg:col-span-4 lg:col-start-9">
-            {/* Brillo verde detrás del comprobante */}
-            <div data-hero-glow aria-hidden className="pointer-events-none absolute top-1/2 left-1/2 -z-10 -mt-[15rem] -ml-[15rem] size-[30rem] rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklch,var(--primary)_22%,transparent),transparent)]" />
-            <div data-hero-art data-hero-float="0.8">
-              <div className="print-in">
-                <ClosingReceipt />
+          {/* El producto real como protagonista: la pantalla del cierre de caja, con la boleta (la marca) encima. */}
+          <div className="relative pt-8 pb-10 lg:col-span-6 lg:pb-16">
+            <figure className="overflow-hidden rounded-xl border bg-card shadow-[0_40px_80px_-40px_rgb(0_0_0/0.35)]">
+              <div className="flex items-center gap-1.5 border-b bg-muted/50 px-3 py-2" aria-hidden>
+                <span className="size-2.5 rounded-full bg-foreground/15" />
+                <span className="size-2.5 rounded-full bg-foreground/15" />
+                <span className="size-2.5 rounded-full bg-foreground/15" />
+                <span className="ml-2 truncate font-mono text-[11px] text-muted-foreground">ordensimple.cl · Cierre de caja</span>
               </div>
+              <Image
+                src="/producto/caja.jpg"
+                width={1840}
+                height={1400}
+                priority
+                sizes="(min-width: 1024px) 600px, 100vw"
+                alt="Pantalla real del cierre de caja de OrdenSimple: ventas del día, cómo te pagaron y el efectivo por cuadrar"
+                className="h-auto w-full"
+              />
+              <figcaption className="sr-only">Cierre de caja en OrdenSimple, con los datos de ejemplo de un almacén.</figcaption>
+            </figure>
+            {/* El mismo negocio en el celular: la pantalla real de Registrar venta. */}
+            <div className="absolute -bottom-4 -left-3 hidden w-[9.5rem] rounded-[1.6rem] border-[5px] border-foreground/85 bg-foreground/85 shadow-[0_30px_60px_-25px_rgb(0_0_0/0.5)] sm:block lg:-left-8 lg:w-[10.5rem]">
+              <Image
+                src="/producto/venta.jpg"
+                width={1024}
+                height={1370}
+                sizes="170px"
+                alt="Registrar venta en el celular con OrdenSimple: forma de pago y vuelto calculado"
+                className="h-auto w-full rounded-[1.25rem]"
+              />
             </div>
-            <HeroNotices />
-            <div data-hero-tag data-hero-float="2.6" className="absolute top-0 left-1 z-30 origin-left sm:left-6 lg:left-0">
+            <div data-hero-tag className="absolute -top-6 right-2 z-30 origin-right sm:-top-2 sm:right-6">
               <PriceTag hole="bg-card">
                 <span className="font-display text-3xl font-semibold">$0</span>
                 <span className="text-sm font-medium">para empezar</span>
@@ -105,7 +127,7 @@ export default async function LandingPage() {
 
           {/* Cuántos somos, como número de atención: se actualiza solo cada 10 minutos (ver revalidate arriba). */}
           {users ? (
-            <div data-hero-item className="pl-5 [--d:0.75s] sm:pl-8 lg:col-span-8">
+            <div data-hero-item className="pl-5 [--d:0.75s] sm:pl-8 lg:col-span-12">
               <TurnTicket users={users} />
             </div>
           ) : null}
@@ -128,7 +150,7 @@ export default async function LandingPage() {
         <div className="grid items-center gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="space-y-6">
             <div className="max-w-2xl space-y-3">
-              <h2 data-split className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]">
+              <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]">
                 Tu caja en el computador: vende, imprime y atiende al siguiente
               </h2>
               <p className="text-lg text-pretty text-muted-foreground">
@@ -211,7 +233,7 @@ export default async function LandingPage() {
       <section className="overflow-x-clip bg-deep text-deep-foreground">
         <Container className="grid items-center gap-12 py-16 md:grid-cols-2 md:gap-16 md:py-24">
           <div className="space-y-4">
-            <h2 data-words className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]">
+            <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]">
               Hoy mismo puedes cerrar el cuaderno.
             </h2>
             <p className="text-lg text-pretty text-deep-foreground/75">Empieza en 2 minutos, sin instalar nada y sin tarjeta.</p>

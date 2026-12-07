@@ -33,7 +33,10 @@ function mpMessage(error: unknown) {
  */
 async function subscriptionAmounts(businessId: string, price: number, business: { discountPercent: number | null; discountFirstMonthOnly: boolean }) {
   const amount = business.discountFirstMonthOnly ? price : discountedPrice(price, business.discountPercent)
-  const couponFirst = business.discountFirstMonthOnly ? discountedPrice(price, business.discountPercent) : amount
+  // El de temporada solo vale si el negocio nunca ha pagado (por si quedó guardado después de un cobro).
+  const seasonal =
+    business.discountFirstMonthOnly && !(await db.subscription.findFirst({ where: { businessId, lastChargedAt: { not: null } }, select: { id: true } }))
+  const couponFirst = seasonal ? discountedPrice(price, business.discountPercent) : amount
   const seller = await sellerFirstMonthDiscount(businessId)
   const sellerFirst = seller ? firstMonthAmount(amount, seller.percent) : amount
   return { amount, firstAmount: Math.max(1, Math.min(couponFirst, sellerFirst)) }

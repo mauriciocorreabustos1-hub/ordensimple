@@ -68,7 +68,7 @@ export default async function PlanPage({ searchParams }: PageProps<"/dashboard/p
     const price = PLANS[p].monthlyPrice
     if (price === null) return []
     // Igual que al contratar: el código de temporada baja solo el primer cobro; con vendedor, se usa el mejor descuento.
-    const seasonal = ctx.business.discountFirstMonthOnly
+    const seasonal = ctx.business.discountFirstMonthOnly && neverPaid
     const final = seasonal ? price : discountedPrice(price, ctx.business.discountPercent)
     const couponFirst = seasonal ? discountedPrice(price, ctx.business.discountPercent) : final
     const sellerFirst = sellerDiscount ? firstMonthAmount(final, sellerDiscount.percent) : final

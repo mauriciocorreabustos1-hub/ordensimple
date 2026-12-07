@@ -67,7 +67,7 @@ export async function onSubscriptionCharge(subscriptionId: string, chargedAt: Da
       currency: true,
       fullAmount: true,
       payerEmail: true,
-      business: { select: { sellerId: true, seller: { select: { email: true } }, members: { select: { user: { select: { email: true } } } } } },
+      business: { select: { discountFirstMonthOnly: true, sellerId: true, seller: { select: { email: true } }, members: { select: { user: { select: { email: true } } } } } },
     },
   })
   if (!sub) return
@@ -105,6 +105,10 @@ export async function onSubscriptionCharge(subscriptionId: string, chargedAt: Da
           if (!(e instanceof Error && /Unique constraint|P2002/.test(e.message))) throw e
         })
     }
+  }
+  // El descuento de temporada era solo para el primer cobro: ya se usó, se borra para que no vuelva a aplicarse.
+  if (sub.business.discountFirstMonthOnly) {
+    await db.business.update({ where: { id: sub.businessId }, data: { discountPercent: null, discountCode: null, discountFirstMonthOnly: false } })
   }
   if (sub.fullAmount && sub.fullAmount > sub.amount) {
     await raiseToFullAmount(sub.id)

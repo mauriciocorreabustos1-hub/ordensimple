@@ -46,7 +46,7 @@ export async function redeemCoupon(rawCode: string): Promise<ActionResult> {
 
       const business = await tx.business.findUniqueOrThrow({
         where: { id: ctx.businessId },
-        select: { plan: true, planExpiresAt: true, discountPercent: true },
+        select: { plan: true, planExpiresAt: true, discountPercent: true, discountFirstMonthOnly: true },
       })
       const planName = PLANS[coupon.plan].name
 
@@ -69,10 +69,23 @@ export async function redeemCoupon(rawCode: string): Promise<ActionResult> {
       }
 
       const percent = coupon.percentOff ?? 0
-      if ((business.discountPercent ?? 0) >= percent) {
+      if (coupon.firstMonthOnly) {
+        // Código de temporada: solo para el primer cobro, así que es para negocios que nunca han pagado.
+        const paid = await tx.subscription.count({ where: { businessId: ctx.businessId, OR: [{ lastChargedAt: { not: null } }, { status: { in: ["authorized", "paused"] } }] } })
+        if (paid) throw new CouponError("Este código es para tu primer mes y tu negocio ya tiene un plan pagado.")
+        if (business.discountPercent && !business.discountFirstMonthOnly) {
+          throw new CouponError(`Ya tienes un descuento de ${business.discountPercent}% en todos tus pagos; lo mantenemos.`)
+        }
+        if (business.discountFirstMonthOnly && (business.discountPercent ?? 0) >= percent) {
+          throw new CouponError(`Ya tienes un descuento de ${business.discountPercent}% en tu primer mes, igual o mejor que este.`)
+        }
+        await tx.business.update({ where: { id: ctx.businessId }, data: { discountPercent: percent, discountCode: coupon.code, discountFirstMonthOnly: true } })
+        return `¡Listo! Guardamos tu ${percent}% de descuento en el primer mes del plan que contrates. Desde el segundo mes pagas el precio normal.`
+      }
+      if ((business.discountPercent ?? 0) >= percent && !business.discountFirstMonthOnly) {
         throw new CouponError(`Ya tienes un descuento de ${business.discountPercent}%, igual o mejor que este.`)
       }
-      await tx.business.update({ where: { id: ctx.businessId }, data: { discountPercent: percent, discountCode: coupon.code } })
+      await tx.business.update({ where: { id: ctx.businessId }, data: { discountPercent: percent, discountCode: coupon.code, discountFirstMonthOnly: false } })
       return `¡Listo! Guardamos tu ${percent}% de descuento en el plan ${planName}. Se aplicará cuando empieces a pagar.`
     })
 

@@ -169,6 +169,8 @@ model Business {
   licenseCodeId       String?
   discountPercent     Int?
   discountCode        String?
+  /// El descuento guardado es solo para el primer cobro (código de temporada). Se borra al cobrarse.
+  discountFirstMonthOnly Boolean @default(false)
   hasProducts         Boolean?
   hasEmployees        Boolean?
   managesInventory    Boolean?
@@ -1140,6 +1142,8 @@ model Coupon {
   plan           Plan       @default(PRO)
   days           Int?
   percentOff     Int?
+  /// Descuento porcentual solo en el primer cobro (después sube solo al precio normal). False: descuento en todos los cobros.
+  firstMonthOnly Boolean    @default(false)
   maxRedemptions Int?
   expiresAt      DateTime?
   active         Boolean    @default(true)

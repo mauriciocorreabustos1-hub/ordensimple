@@ -85,6 +85,7 @@ const couponSchema = z
     plan: z.enum(["PRO", "BUSINESS"]),
     days: z.number().int().min(1, "Mínimo 1 día").max(3650).nullable(),
     percentOff: z.number().int().min(1, "Mínimo 1%").max(100, "Máximo 100%").nullable(),
+    firstMonthOnly: z.boolean().optional(),
     maxRedemptions: z.number().int().min(1, "Mínimo 1 uso").max(1_000_000).nullable(),
     expiresAt: z
       .string()
@@ -111,6 +112,7 @@ export async function createCoupon(input: CouponInput): Promise<ActionResult> {
         plan: d.plan,
         days: d.kind === "FREE_DAYS" ? d.days : null,
         percentOff: d.kind === "PERCENT" ? d.percentOff : null,
+        firstMonthOnly: d.kind === "PERCENT" && Boolean(d.firstMonthOnly),
         maxRedemptions: d.maxRedemptions,
         // Vence al terminar el día indicado (hora de Chile).
         expiresAt: d.expiresAt ? new Date(`${d.expiresAt}T23:59:59-03:00`) : null,

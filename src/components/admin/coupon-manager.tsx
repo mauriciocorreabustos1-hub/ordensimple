@@ -36,6 +36,7 @@ function CreateCouponDialog() {
   const [plan, setPlan] = React.useState<CouponInput["plan"]>("PRO")
   const [days, setDays] = React.useState("30")
   const [percent, setPercent] = React.useState("20")
+  const [firstMonthOnly, setFirstMonthOnly] = React.useState(false)
   const [maxUses, setMaxUses] = React.useState("")
   const [expiresAt, setExpiresAt] = React.useState("")
   const [note, setNote] = React.useState("")
@@ -59,6 +60,7 @@ function CreateCouponDialog() {
         plan,
         days: kind === "FREE_DAYS" ? int(days) : null,
         percentOff: kind === "PERCENT" ? int(percent) : null,
+        firstMonthOnly: kind === "PERCENT" && firstMonthOnly,
         maxRedemptions: int(maxUses),
         expiresAt: expiresAt || null,
         note,
@@ -140,7 +142,11 @@ function CreateCouponDialog() {
               label="Porcentaje de descuento"
               htmlFor="cp-pct"
               error={errors.percentOff?.[0]}
-              hint="Queda guardado en el negocio y se aplicará cuando empiece a pagar la suscripción."
+              hint={
+                firstMonthOnly
+                  ? "Solo para negocios que nunca han pagado: se aplica al primer cobro y después sube solo al precio normal."
+                  : "Queda guardado en el negocio y se aplica en todos los cobros de la suscripción."
+              }
             >
               <Input
                 id="cp-pct"
@@ -154,6 +160,15 @@ function CreateCouponDialog() {
               />
             </Field>
           )}
+          {kind === "PERCENT" ? (
+            <label className="flex items-start gap-2.5 text-sm">
+              <input type="checkbox" checked={firstMonthOnly} onChange={(e) => setFirstMonthOnly(e.target.checked)} className="mt-0.5 size-4 accent-primary" />
+              <span>
+                <span className="font-medium">Solo el primer cobro</span>
+                <span className="block text-muted-foreground">Para promociones de temporada, como Navidad.</span>
+              </span>
+            </label>
+          ) : null}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Máximo de usos" htmlFor="cp-max" optional error={errors.maxRedemptions?.[0]}>
               <Input

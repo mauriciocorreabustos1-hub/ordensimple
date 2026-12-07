@@ -26,6 +26,19 @@ function mpMessage(error: unknown) {
   return null
 }
 
+/**
+ * Monto mensual y monto del primer cobro. El descuento guardado puede ser para todos los cobros o solo para el primero
+ * (código de temporada); el cliente de un vendedor que nunca ha pagado también tiene el primer mes con descuento.
+ * Los descuentos del primer mes no se suman: se usa el mejor.
+ */
+async function subscriptionAmounts(businessId: string, price: number, business: { discountPercent: number | null; discountFirstMonthOnly: boolean }) {
+  const amount = business.discountFirstMonthOnly ? price : discountedPrice(price, business.discountPercent)
+  const couponFirst = business.discountFirstMonthOnly ? discountedPrice(price, business.discountPercent) : amount
+  const seller = await sellerFirstMonthDiscount(businessId)
+  const sellerFirst = seller ? firstMonthAmount(amount, seller.percent) : amount
+  return { amount, firstAmount: Math.max(1, Math.min(couponFirst, sellerFirst)) }
+}
+
 /** Crea la suscripción mensual (Pro o Empresa) y devuelve el enlace de pago de Mercado Pago. */
 export async function startSubscription(input: z.input<typeof subscribeSchema>): Promise<ActionResult<{ url: string }>> {
   const ctx = await requireBusiness()
@@ -58,10 +71,7 @@ export async function startSubscription(input: z.input<typeof subscribeSchema>):
     const pending = existing.find((s) => s.status === "pending" && s.plan === plan && s.payerEmail === parsed.data.payerEmail && s.checkoutUrl)
     if (pending?.checkoutUrl) return { ok: true, data: { url: pending.checkoutUrl } }
 
-    const amount = discountedPrice(price, ctx.business.discountPercent)
-    // Cliente de un vendedor que nunca ha pagado: el primer mes va con descuento y después sube solo al precio normal.
-    const seller = await sellerFirstMonthDiscount(ctx.businessId)
-    const firstAmount = seller ? firstMonthAmount(amount, seller.percent) : amount
+    const { amount, firstAmount } = await subscriptionAmounts(ctx.businessId, price, ctx.business)
     const pre = await createPreapproval({
       reason: `OrdenSimple ${PLANS[plan].name} · ${ctx.business.name}`.slice(0, 120),
       externalReference: ctx.businessId,
@@ -131,9 +141,7 @@ export async function startCardSubscription(input: z.input<typeof cardSchema>): 
       }
     }
 
-    const amount = discountedPrice(price, ctx.business.discountPercent)
-    const seller = await sellerFirstMonthDiscount(ctx.businessId)
-    const firstAmount = seller ? firstMonthAmount(amount, seller.percent) : amount
+    const { amount, firstAmount } = await subscriptionAmounts(ctx.businessId, price, ctx.business)
     const pre = await createPreapproval({
       reason: `OrdenSimple ${PLANS[plan].name} · ${ctx.business.name}`.slice(0, 120),
       externalReference: ctx.businessId,

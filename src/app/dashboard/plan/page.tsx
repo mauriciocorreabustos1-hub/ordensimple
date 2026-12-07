@@ -67,8 +67,13 @@ export default async function PlanPage({ searchParams }: PageProps<"/dashboard/p
   const planOptions: PlanOption[] = PAID_PLANS.flatMap((p) => {
     const price = PLANS[p].monthlyPrice
     if (price === null) return []
-    const final = discountedPrice(price, ctx.business.discountPercent)
-    const first = sellerDiscount ? firstMonthAmount(final, sellerDiscount.percent) : final
+    // Igual que al contratar: el código de temporada baja solo el primer cobro; con vendedor, se usa el mejor descuento.
+    const seasonal = ctx.business.discountFirstMonthOnly
+    const final = seasonal ? price : discountedPrice(price, ctx.business.discountPercent)
+    const couponFirst = seasonal ? discountedPrice(price, ctx.business.discountPercent) : final
+    const sellerFirst = sellerDiscount ? firstMonthAmount(final, sellerDiscount.percent) : final
+    const first = Math.min(couponFirst, sellerFirst)
+    const firstPercent = couponFirst <= sellerFirst ? ctx.business.discountPercent : sellerDiscount?.percent
     return [
       {
         plan: p,
@@ -76,7 +81,7 @@ export default async function PlanPage({ searchParams }: PageProps<"/dashboard/p
         priceLabel: formatMoney(first, "CLP"),
         amount: first,
         fullPriceLabel: first !== price ? formatMoney(price, "CLP") : undefined,
-        firstMonthNote: sellerDiscount && first < final ? `${sellerDiscount.percent} % de descuento el primer mes. Después, ${formatMoney(final, "CLP")} al mes.` : undefined,
+        firstMonthNote: first < final ? `${firstPercent} % de descuento el primer mes. Después, ${formatMoney(final, "CLP")} al mes.` : undefined,
         summary: p === "PRO" ? "Tú + 20 trabajadores · hasta 3 sucursales" : "Trabajadores sin límite · hasta 10 sucursales",
       },
     ]
@@ -109,7 +114,7 @@ export default async function PlanPage({ searchParams }: PageProps<"/dashboard/p
             {planEnds ? <Badge variant="secondary">Vigente hasta el {planEnds}</Badge> : null}
             {ctx.business.discountPercent ? (
               <Badge variant="secondary">
-                {ctx.business.discountPercent}% de descuento guardado ({ctx.business.discountCode})
+                {ctx.business.discountPercent}% de descuento guardado{ctx.business.discountFirstMonthOnly ? " en tu primer mes" : ""} ({ctx.business.discountCode})
               </Badge>
             ) : null}
             {extras.length ? <Badge variant="secondary">Cupos extra: {extras.join(" · ")}</Badge> : null}

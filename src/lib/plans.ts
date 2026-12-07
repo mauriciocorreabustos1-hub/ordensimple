@@ -188,10 +188,9 @@ export function effectivePlan(business: { plan: Plan; planExpiresAt?: Date | nul
 }
 
 /** Texto corto de lo que entrega un código. */
-export function couponSummary(c: { kind: "FREE_DAYS" | "PERCENT"; plan: Plan; days: number | null; percentOff: number | null }) {
-  return c.kind === "FREE_DAYS"
-    ? `${c.days} días gratis del plan ${PLANS[c.plan].name}`
-    : `${c.percentOff}% de descuento en el plan ${PLANS[c.plan].name}`
+export function couponSummary(c: { kind: "FREE_DAYS" | "PERCENT"; plan: Plan; days: number | null; percentOff: number | null; firstMonthOnly?: boolean }) {
+  if (c.kind === "FREE_DAYS") return `${c.days} días gratis del plan ${PLANS[c.plan].name}`
+  return c.firstMonthOnly ? `${c.percentOff}% de descuento en el primer mes` : `${c.percentOff}% de descuento en el plan ${PLANS[c.plan].name}`
 }
 
 /**

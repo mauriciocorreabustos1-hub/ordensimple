@@ -100,26 +100,41 @@ export default function OrdenCrmPage() {
               </Button>
             </div>
           </div>
-          {/* Los dos productos unidos: como dos hojas abrochadas. */}
-          <div aria-hidden className="flex items-center justify-center gap-5 rounded-3xl border bg-card p-10 shadow-sm">
-            <span className="flex size-20 items-center justify-center rounded-2xl bg-primary/10">
-              <LogoMark className="size-12" />
-            </span>
-            <span className="h-px w-16 border-t-2 border-dashed border-foreground/30" />
-            <span className="flex size-20 items-center justify-center rounded-2xl bg-[#FFC400]/15">
-              <CrmMark className="size-12" />
-            </span>
+          {/* Una venta de OrdenSimple (boleta) que llega a OrdenCRM como negocio ganado. Datos de ejemplo. */}
+          <div aria-hidden className="relative mx-auto min-h-64 w-full max-w-md pt-2 pb-16">
+            <div className="receipt-edge w-72 -rotate-2 bg-[#fbfaf6] px-5 pt-4 pb-8 font-mono text-[12px] leading-6 text-[#13201c] drop-shadow-[0_16px_26px_rgb(0_40_30/0.14)]">
+              <div className="flex items-center gap-2 border-b border-dashed border-[#13201c]/30 pb-2 font-sans text-sm font-semibold">
+                <LogoMark className="size-5" />
+                Venta en OrdenSimple
+              </div>
+              <p className="mt-2 flex justify-between"><span>Cliente</span><span>Carla Muñoz</span></p>
+              <p className="flex justify-between"><span>2 × Cemento</span><span>$15.980</span></p>
+              <p className="flex justify-between"><span>1 × Taladro</span><span>$29.920</span></p>
+              <p className="mt-1 flex justify-between border-t border-dashed border-[#13201c]/30 pt-1 font-semibold"><span>Total</span><span>$45.900</span></p>
+            </div>
+            <div className="absolute right-0 bottom-0 z-10 w-56 rotate-1 rounded-xl border bg-card p-4 shadow-[0_20px_40px_-24px_rgb(0_0_0/0.35)]">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <CrmMark className="size-5" />
+                En OrdenCRM
+              </div>
+              <p className="mt-3 font-semibold">Carla Muñoz</p>
+              <p className="text-sm text-muted-foreground">Venta con cliente</p>
+              <div className="mt-3 flex items-center justify-between">
+                <span className="tabular font-display text-lg font-semibold">$45.900</span>
+                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">Ganado</span>
+              </div>
+            </div>
           </div>
         </Container>
       </section>
 
       <Section>
         <SectionTitle title="Qué pasa a OrdenCRM" />
-        <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <ul className="mt-10 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-4">
           {SYNC.map((s) => (
-            <li key={s.what} className="space-y-2 rounded-2xl border bg-card p-5">
-              <h3 className="font-semibold">{s.what}</h3>
-              <p className="text-sm text-pretty text-muted-foreground">{s.how}</p>
+            <li key={s.what} className="space-y-1.5 border-t-2 border-foreground/80 py-4">
+              <h3 className="font-display text-lg font-semibold">{s.what}</h3>
+              <p className="text-[15px] text-pretty text-muted-foreground">{s.how}</p>
             </li>
           ))}
         </ul>
@@ -146,17 +161,19 @@ export default function OrdenCrmPage() {
 
       <Section muted>
         <SectionTitle title="Se conecta en tres pasos" />
-        <ol className="mt-10 grid gap-6 md:grid-cols-3">
+        {/* Tres pasos en orden, unidos por una línea punteada. */}
+        <ol className="relative mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
+          <span aria-hidden className="absolute top-5 right-[16%] left-5 hidden border-t-2 border-dashed border-foreground/25 md:block" />
           {STEPS.map((s, i) => (
-            <li key={s.title} className="space-y-3 rounded-2xl border bg-card p-6">
-              <div className="flex items-center gap-3">
-                <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <s.icon className="size-5" />
-                </span>
-                <span className="tabular text-sm font-medium text-muted-foreground">Paso {i + 1}</span>
-              </div>
-              <h3 className="font-display text-xl font-semibold">{s.title}</h3>
-              <p className="text-pretty text-muted-foreground">{s.text}</p>
+            <li key={s.title} className="relative space-y-3">
+              <span className="relative flex size-10 items-center justify-center rounded-full border-2 border-primary bg-background font-display font-semibold text-primary">
+                {i + 1}
+              </span>
+              <h3 className="flex items-center gap-2 font-display text-xl font-semibold">
+                <s.icon className="size-5 text-primary" aria-hidden />
+                {s.title}
+              </h3>
+              <p className="max-w-xs text-pretty text-muted-foreground">{s.text}</p>
             </li>
           ))}
         </ol>

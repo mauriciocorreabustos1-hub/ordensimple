@@ -59,27 +59,23 @@ export function Formula({ children }: { children: React.ReactNode }) {
 
 export function OtherCalculators({ current }: { current?: string }) {
   const others = CALCULATORS.filter((c) => c.href !== current)
+  // Índice como el de una boleta: la pregunta a la izquierda, puntos y el nombre de la calculadora a la derecha.
   return (
-    <div className={cn("grid gap-3", others.length > 2 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+    <ul className="border-t">
       {others.map((c) => (
-        <Link
-          key={c.href}
-          href={c.href}
-          className="group flex items-start gap-3 rounded-2xl border bg-card p-4 transition-colors hover:border-primary/40"
-        >
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <c.icon className="size-5" />
-          </span>
-          <span className="min-w-0 space-y-1">
-            <span className="flex items-center gap-1 font-semibold group-hover:text-primary">
+        <li key={c.href} className="border-b">
+          <Link href={c.href} className="group flex items-center gap-3 py-3.5 sm:gap-4">
+            <c.icon className="size-5 shrink-0 text-primary" aria-hidden />
+            <span className="min-w-0 flex-1 text-[15px] text-pretty text-muted-foreground group-hover:text-foreground sm:flex-none">{c.description}</span>
+            <span aria-hidden className="hidden min-w-6 flex-1 translate-y-1 border-b-2 border-dotted border-foreground/20 sm:block" />
+            <span className="flex shrink-0 items-center gap-1.5 font-semibold whitespace-nowrap group-hover:text-primary">
               {c.title}
-              <ArrowRight className="size-4 opacity-0 transition-opacity group-hover:opacity-100" />
+              <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
             </span>
-            <span className="block text-sm text-muted-foreground">{c.description}</span>
-          </span>
-        </Link>
+          </Link>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }
 

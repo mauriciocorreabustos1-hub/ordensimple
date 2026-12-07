@@ -41,27 +41,22 @@ export const GUIDES = [
 
 export function GuideList({ current }: { current?: string }) {
   const items = GUIDES.filter((g) => g.href !== current)
+  // Índice de cuaderno: una guía por renglón, el título manda.
   return (
-    <div className="grid gap-3">
+    <ul className="border-t">
       {items.map((g) => (
-        <Link
-          key={g.href}
-          href={g.href}
-          className="group flex items-start gap-3 rounded-2xl border bg-card p-4 transition-colors hover:border-primary/40"
-        >
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <g.icon className="size-5" />
-          </span>
-          <span className="min-w-0 space-y-1">
-            <span className="flex items-center gap-1 font-semibold group-hover:text-primary">
-              {g.title}
-              <ArrowRight className="size-4 opacity-0 transition-opacity group-hover:opacity-100" />
+        <li key={g.href} className="border-b">
+          <Link href={g.href} className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-4 py-5">
+            <g.icon className="mt-1 size-5 text-primary" aria-hidden />
+            <span className="min-w-0">
+              <span className="block font-display text-lg font-semibold text-pretty group-hover:text-primary sm:text-xl">{g.title}</span>
+              <span className="mt-1 block text-[15px] text-pretty text-muted-foreground">{g.description}</span>
             </span>
-            <span className="block text-sm text-muted-foreground">{g.description}</span>
-          </span>
-        </Link>
+            <ArrowRight className="mt-1.5 size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+          </Link>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }
 

@@ -36,20 +36,38 @@ export default function DownloadPage() {
         description="OrdenSimple para el computador de tu caja: el comprobante sale impreso en el mismo segundo en que registras la venta, y la comanda llega impresa a la cocina."
       />
       <Section className="border-t-0">
-        <div className="mx-auto max-w-3xl space-y-10 px-4 py-12">
+        <div className="mx-auto max-w-4xl space-y-10 px-4 py-12">
           <div className="flex flex-col items-start gap-3">
             <MsStoreBadge height={56} />
             <p className="text-sm text-muted-foreground">Gratis para Windows 10 y 11, verificada por Microsoft. Usa tu misma cuenta de OrdenSimple.</p>
           </div>
 
-          <div className="grid gap-5 sm:grid-cols-2">
-            {FEATURES.map((f) => (
-              <div key={f.title} className="space-y-2 rounded-2xl border p-5">
-                <f.icon className="size-5 text-primary" />
-                <h2 className="font-semibold">{f.title}</h2>
-                <p className="text-sm text-muted-foreground">{f.text}</p>
+          {/* Lo que hace la app, junto al comprobante que sale impreso (datos de ejemplo). */}
+          <div className="grid items-start gap-10 sm:grid-cols-[minmax(0,1fr)_13rem]">
+            <ul className="grid gap-x-8 sm:grid-cols-1 md:grid-cols-2">
+              {FEATURES.map((f) => (
+                <li key={f.title} className="space-y-1.5 border-t py-4">
+                  <h2 className="flex items-center gap-2 font-semibold">
+                    <f.icon className="size-4 text-primary" aria-hidden />
+                    {f.title}
+                  </h2>
+                  <p className="text-sm text-pretty text-muted-foreground">{f.text}</p>
+                </li>
+              ))}
+            </ul>
+            <div aria-hidden className="mx-auto w-52 rotate-1 max-sm:hidden">
+              <div className="h-2 rounded-t-sm bg-foreground/80" />
+              <div className="receipt-edge mx-2 bg-[#fbfaf6] px-4 pt-3 pb-8 font-mono text-[11px] leading-5 text-[#13201c] drop-shadow-[0_14px_22px_rgb(0_40_30/0.14)]">
+                <p className="text-center font-semibold">Almacén Don Pedro</p>
+                <p className="text-center text-[#13201c]/60">Comprobante de venta</p>
+                <div className="my-2 border-t border-dashed border-[#13201c]/30" />
+                <p className="flex justify-between"><span>2 × Pan amasado</span><span>$4.800</span></p>
+                <p className="flex justify-between"><span>1 × Café 250 g</span><span>$5.990</span></p>
+                <div className="my-2 border-t border-dashed border-[#13201c]/30" />
+                <p className="flex justify-between font-semibold"><span>Total</span><span>$10.790</span></p>
+                <p className="flex justify-between text-[#13201c]/60"><span>Débito</span><span>$10.790</span></p>
               </div>
-            ))}
+            </div>
           </div>
 
           <div className="space-y-3">

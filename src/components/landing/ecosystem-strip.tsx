@@ -8,12 +8,12 @@ const UTM = "utm_source=ordensimple&utm_medium=referral&utm_campaign=ecosistema"
 
 export function EcosystemStrip() {
   return (
-    <section aria-labelledby="ecosistema-titulo" className="mx-auto max-w-6xl px-4 pt-14 pb-10 sm:px-6">
+    <section aria-labelledby="ecosistema-titulo" className="mx-auto max-w-6xl px-4 pt-10 pb-8 sm:pt-14 sm:pb-10 sm:px-6">
       <h2 id="ecosistema-titulo" className="mb-4 text-sm font-medium text-deep-foreground/70">
         Productos de nuestro equipo
       </h2>
       <ul className="grid overflow-hidden rounded-2xl border border-deep-foreground/15 md:grid-cols-3">
-        <li className="flex items-start gap-3 border-deep-foreground/15 bg-deep-foreground/[0.06] p-5 max-md:border-b md:border-r">
+        <li className="flex items-start gap-3 border-deep-foreground/15 bg-deep-foreground/[0.06] p-4 sm:p-5 max-md:border-b md:border-r">
           <LogoMark className="mt-0.5 size-8 shrink-0" />
           <div className="min-w-0 space-y-1">
             <p className="flex flex-wrap items-center gap-2 font-semibold">
@@ -24,7 +24,7 @@ export function EcosystemStrip() {
           </div>
         </li>
         <li className="border-deep-foreground/15 max-md:border-b md:border-r">
-          <Link href="/ordencrm" className="group flex h-full items-start gap-3 p-5 transition-colors hover:bg-deep-foreground/[0.06]">
+          <Link href="/ordencrm" className="group flex h-full items-start gap-3 p-4 sm:p-5 transition-colors hover:bg-deep-foreground/[0.06]">
             <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-white">
               {/* eslint-disable-next-line @next/next/no-img-element -- SVG pequeño y fijo */}
               <img src="/brand/ordencrm/ordencrm-isotipo.svg" alt="" width={22} height={22} className="size-5" />
@@ -36,7 +36,7 @@ export function EcosystemStrip() {
           </Link>
         </li>
         <li>
-          <a href={`https://www.freightgo.cl/?${UTM}`} target="_blank" rel="noopener" className="group flex h-full items-start gap-3 p-5 transition-colors hover:bg-deep-foreground/[0.06]">
+          <a href={`https://www.freightgo.cl/?${UTM}`} target="_blank" rel="noopener" className="group flex h-full items-start gap-3 p-4 sm:p-5 transition-colors hover:bg-deep-foreground/[0.06]">
             <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#0870e8] text-white">
               <Truck className="size-4.5" aria-hidden />
             </span>

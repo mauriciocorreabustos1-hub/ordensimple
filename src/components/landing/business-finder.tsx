@@ -209,14 +209,14 @@ export function BusinessFinder() {
 
   return (
     <section ref={root} aria-labelledby="rubro-titulo" className="border-t bg-muted/30">
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24">
-        <h2 id="rubro-titulo" className="font-display text-[clamp(2.4rem,5.4vw,4.25rem)] leading-[1.02] font-semibold tracking-tight">
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16 md:py-24">
+        <h2 id="rubro-titulo" className="font-display text-[clamp(2.1rem,5.4vw,4.25rem)] leading-[1.02] font-semibold tracking-tight">
           ¿Qué negocio tienes?
         </h2>
-        <p className="mt-3 max-w-xl text-lg text-pretty text-muted-foreground">Cada rubro trabaja distinto. Elige el tuyo y mira lo que haría OrdenSimple en tu día a día.</p>
+        <p className="mt-3 max-w-xl text-pretty text-muted-foreground">Cada rubro trabaja distinto. Elige el tuyo y mira lo que haría OrdenSimple en tu día a día.</p>
 
         {/* Las pestañas del archivador: la elegida se funde con la carpeta de abajo. */}
-        <div role="tablist" aria-label="Tipo de negocio" onKeyDown={onTabsKey} className="relative z-10 -mx-4 mt-10 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
+        <div role="tablist" aria-label="Tipo de negocio" onKeyDown={onTabsKey} className="relative z-10 -mx-4 mt-7 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:mt-10 sm:px-0 [&::-webkit-scrollbar]:hidden">
           {BUSINESSES.map((b, i) => {
             const active = i === businessIndex
             return (
@@ -266,14 +266,20 @@ export function BusinessFinder() {
                       <div className={cn("overflow-hidden", !isOpen && "invisible")}>
                         <div className="px-5 pb-6 sm:px-7">
                           <p className="text-pretty text-muted-foreground">{f.text}</p>
-                          <ul className="mt-4 space-y-2 border-l-2 border-primary/40 pl-4 text-[15px]">
+                          {/* En el celular el dibujo va aquí mismo, junto a lo que explica. */}
+                          {isOpen ? (
+                            <div className="-mx-5 mt-5 overflow-hidden border-y bg-accent/50 px-5 py-7 sm:-mx-7 sm:px-7 lg:hidden">
+                              <Preview />
+                            </div>
+                          ) : null}
+                          <ul className="mt-5 space-y-2 border-l-2 border-primary/40 pl-4 text-[15px]">
                             {f.points.map((t) => (
                               <li key={t} className="text-pretty">
                                 {t}
                               </li>
                             ))}
                           </ul>
-                          <div className="mt-5 flex flex-wrap gap-2">
+                          <div className="mt-5 flex flex-wrap gap-2 max-sm:flex-col">
                             <Button size="lg" className="h-11" asChild>
                               <SignupLink inApp={f.inApp} loggedInLabel={f.inAppLabel}>
                                 Crear mi cuenta gratis
@@ -291,8 +297,8 @@ export function BusinessFinder() {
               })}
             </div>
 
-            {/* El dibujo: a un lado en el computador, debajo de la lista en el celular. */}
-            <div className="relative flex min-h-[26rem] items-center overflow-hidden border-t bg-accent/50 p-5 sm:p-8 lg:min-h-[38rem] lg:rounded-br-2xl lg:border-t-0 lg:border-l">
+            {/* El dibujo, a un lado en el computador (en el celular va dentro de la función abierta). */}
+            <div className="relative hidden min-h-[38rem] items-center overflow-hidden rounded-br-2xl border-l bg-accent/50 p-8 lg:flex">
               <div data-stage key={open} className="w-full">
                 <Preview />
               </div>

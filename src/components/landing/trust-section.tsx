@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { Container } from "@/components/landing/sections"
+import { Container, FaqList } from "@/components/landing/sections"
 
 // Solo lo que OrdenSimple hace de verdad (ver la política de privacidad, sección Seguridad). Sin testimonios ni cifras inventadas.
 const FACTS = [
@@ -15,17 +15,17 @@ const FACTS = [
 export function TrustSection({ users }: { users?: number | null }) {
   return (
     <section aria-labelledby="confianza-titulo" className="border-t">
-      <Container className="py-16 md:py-24">
-        <div className="grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16">
+      <Container className="py-12 sm:py-16 md:py-24">
+        <div className="grid gap-6 sm:gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16">
           <div className="space-y-4">
             <h2 id="confianza-titulo" className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]">
               Tu negocio, en buenas manos
             </h2>
-            <p className="text-lg text-pretty text-muted-foreground">
+            <p className="text-pretty sm:text-lg text-muted-foreground">
               Anotas plata, deudas y clientes. Por eso cuidamos tu información con estas medidas, y te contamos cuáles son.
             </p>
             {users ? (
-              <p className="text-pretty">
+              <p className="text-pretty max-sm:flex max-sm:items-center max-sm:gap-3">
                 <span className="tabular font-display text-4xl font-semibold text-primary">{users.toLocaleString("es-CL")}</span>
                 <span className="block text-muted-foreground">personas ya tienen su cuenta en OrdenSimple.</span>
               </p>
@@ -34,7 +34,11 @@ export function TrustSection({ users }: { users?: number | null }) {
               Leer la política de privacidad
             </Link>
           </div>
-          <dl data-stagger className="border-t border-foreground/80">
+          {/* En el celular cada medida se abre al tocarla; desde tablet se leen todas. */}
+          <div className="sm:hidden">
+            <FaqList items={FACTS.map((f) => ({ q: f.title, a: f.text }))} />
+          </div>
+          <dl data-stagger className="border-t border-foreground/80 max-sm:hidden">
             {FACTS.map((f) => (
               <div key={f.title} className="grid gap-1 border-b py-4 sm:grid-cols-[12.5rem_minmax(0,1fr)] sm:gap-6">
                 <dt className="font-semibold text-pretty">{f.title}</dt>

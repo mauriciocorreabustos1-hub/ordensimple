@@ -61,26 +61,26 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
       <main className="flex-1">{children}</main>
       <footer className="bg-deep text-deep-foreground">
         <EcosystemStrip />
-        <div className="mx-auto grid max-w-6xl grid-cols-3 gap-x-4 gap-y-8 border-t border-deep-foreground/15 px-4 py-12 text-center sm:px-6 md:grid-cols-[2fr_1fr_1fr_1fr] md:text-left">
-          <div className="col-span-3 flex flex-col items-center space-y-3 md:col-span-1 md:items-start">
+        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-8 border-t border-deep-foreground/15 px-4 py-10 sm:px-6 sm:py-12 md:grid-cols-[2fr_1fr_1fr_1fr]">
+          <div className="col-span-2 flex flex-col items-start space-y-3 md:col-span-1">
             <Logo onDark />
             <p className="max-w-xs text-sm text-deep-foreground/75">
               Administra tu negocio sin complicarte. Hecho en Chile para emprendedores y pymes.
             </p>
-            <div className="w-full max-w-xs space-y-2 pt-1 text-left text-foreground">
-              <p className="text-center text-sm font-medium text-deep-foreground md:text-left">Síguenos</p>
-              <SocialButtons />
-              <p className="pt-2 text-center text-sm font-medium text-deep-foreground md:text-left">¿Dudas? Escríbenos</p>
+            <div className="w-full space-y-2 pt-1 text-left text-foreground md:max-w-xs">
+              <p className="text-sm font-medium text-deep-foreground">Síguenos</p>
+              <SocialButtons className="max-md:grid-cols-2 max-md:[&_span:last-child:not(:has(*))]:hidden" />
+              <p className="pt-2 text-sm font-medium text-deep-foreground">¿Dudas? Escríbenos</p>
               <WhatsAppButton />
             </div>
           </div>
           {FOOTER.map((col) => (
-            <div key={col.title} className="space-y-2 text-sm">
+            <div key={col.title} className="space-y-2 text-sm max-md:nth-2:row-span-2">
               <p className="font-medium">{col.title}</p>
-              <ul className="space-y-1.5 text-deep-foreground/75">
+              <ul className="space-y-1 text-deep-foreground/75 md:space-y-1.5">
                 {col.links.map((l) => (
                   <li key={l.href}>
-                    <Link href={l.href} className="hover:text-deep-foreground hover:underline">
+                    <Link href={l.href} className="hover:text-deep-foreground hover:underline max-md:inline-flex max-md:min-h-8 max-md:items-center">
                       {l.label}
                     </Link>
                   </li>

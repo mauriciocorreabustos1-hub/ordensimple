@@ -24,18 +24,21 @@ export function SeasonStrip() {
   if (LOGO_SEASON !== "navidad" || over) return null
   return (
     <div className="relative z-40 bg-[#b3202f] text-[#fff8ec]">
-      <p className="mx-auto flex max-w-6xl items-center justify-center gap-2 px-4 py-2 text-center text-[13px] leading-5 sm:px-6 sm:text-sm">
-        <Snowflake className="size-3.5 shrink-0 opacity-80" aria-hidden />
+      <p className="mx-auto flex max-w-6xl items-center justify-center gap-2 px-4 py-2 text-center text-[12.5px] max-sm:px-2 leading-5 sm:px-6 sm:text-sm">
+        <Snowflake className="size-3.5 shrink-0 opacity-80 max-sm:hidden" aria-hidden />
         <span>
-          <span className="font-semibold">Felices Fiestas.</span> Usa el código{" "}
-          <span className="rounded-sm border border-dashed border-[#fff8ec]/70 px-1.5 font-mono font-semibold tracking-wide">{SEASON_CODE}</span> y paga 30 % menos tu
-          primer mes.{" "}
+          <span className="max-sm:hidden">
+            <span className="font-semibold">Felices Fiestas.</span> Usa el código{" "}
+          </span>
+          <span className="rounded-sm border border-dashed border-[#fff8ec]/70 px-1.5 font-mono font-semibold tracking-wide">{SEASON_CODE}</span>{" "}
+          <span className="max-sm:hidden">y paga </span>30 % menos tu primer mes.{" "}
           <SignupLink
             inApp={`/dashboard/plan?codigo=${SEASON_CODE}#canjear`}
             loggedInLabel="Usar mi código"
             className="font-semibold whitespace-nowrap text-[#ffd27a] underline underline-offset-4 hover:text-white"
           >
-            Comenzar gratis
+            <span className="sm:hidden">Usarlo</span>
+            <span className="max-sm:hidden">Comenzar gratis</span>
           </SignupLink>
         </span>
         <Snowflake className="size-3.5 shrink-0 opacity-80 max-sm:hidden" aria-hidden />

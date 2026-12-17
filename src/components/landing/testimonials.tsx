@@ -73,14 +73,14 @@ export function Testimonials() {
   const [first] = TESTIMONIALS
   return (
     <section aria-labelledby="testimonios-titulo" className="border-t bg-muted/30">
-      <Container className="py-16 md:py-24">
+      <Container className="py-12 sm:py-16 md:py-24">
         <h2 id="testimonios-titulo" className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]">
           Negocios que crecen con OrdenSimple
         </h2>
         {TESTIMONIALS.length === 1 ? (
-          <div className="mt-10 grid grid-cols-[minmax(0,1fr)] items-center gap-12 lg:grid-cols-[minmax(0,1fr)_22rem]">
-            <figure className="border-l-2 border-primary/50 pl-6 sm:pl-8">
-              <blockquote className="font-display text-xl leading-snug text-pretty sm:text-2xl">“{first.quote}”</blockquote>
+          <div className="mt-7 grid grid-cols-[minmax(0,1fr)] items-center gap-8 sm:mt-10 sm:gap-12 lg:grid-cols-[minmax(0,1fr)_22rem]">
+            <figure className="border-l-2 border-primary/50 pl-5 sm:pl-8">
+              <blockquote className="font-display text-lg leading-snug text-pretty sm:text-2xl">“{first.quote}”</blockquote>
               <figcaption className="mt-6">
                 <Signature t={first} />
                 <p className="mt-3 text-xs text-muted-foreground">Usa: {first.uses.join(", ")}</p>

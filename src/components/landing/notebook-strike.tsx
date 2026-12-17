@@ -5,6 +5,7 @@ import { gsap } from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 import { useGSAP } from "@gsap/react"
 import { Check, X } from "lucide-react"
+import { cn } from "@/lib/utils"
 
 gsap.registerPlugin(ScrollTrigger, useGSAP)
 
@@ -44,17 +45,18 @@ export function NotebookStrike({ rows }: { rows: { before: string; after: string
         <p className="border-l px-5 py-3.5 leading-7">Con OrdenSimple</p>
       </div>
       <ul>
-        {rows.map((row) => (
-          <li key={row.after} data-row className="grid sm:grid-cols-2">
-            <p data-before className="relative bg-muted/40 py-3.5 pr-5 pl-12 leading-7 text-pretty text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]">
-              <X className="absolute top-[1.3rem] left-4 size-4 text-muted-foreground/70" aria-hidden />
+        {rows.map((row, i) => (
+          // En el celular bastan las cuatro primeras: las demás se ven desde tablet.
+          <li key={row.after} data-row className={cn("grid sm:grid-cols-2", i > 3 && "max-sm:hidden")}>
+            <p data-before className="relative bg-muted/40 py-3.5 pr-5 pl-12 leading-7 text-pretty text-muted-foreground max-sm:pt-4 max-sm:pb-1 max-sm:text-sm max-sm:leading-6 sm:shadow-[inset_0_-1px_0_var(--border)]">
+              <X className="absolute top-5 left-4 size-4 sm:top-[1.3rem] text-muted-foreground/70" aria-hidden />
               <span className="sr-only">Antes: </span>
               <span data-strike className="notebook-strike">
                 {row.before}
               </span>
             </p>
-            <p className="flex gap-2.5 px-5 py-3.5 leading-7 font-medium text-pretty shadow-[inset_0_-1px_0_var(--border)] sm:border-l">
-              <Check data-check className="mt-1.5 size-4 shrink-0 text-primary" />
+            <p className="flex gap-2.5 px-5 py-3.5 leading-7 font-medium max-sm:gap-4 max-sm:bg-muted/40 max-sm:px-4 max-sm:pt-1 max-sm:pb-4 max-sm:leading-6 text-pretty shadow-[inset_0_-1px_0_var(--border)] sm:border-l">
+              <Check data-check className="mt-1 size-4 shrink-0 text-primary sm:mt-1.5" />
               <span data-after>{row.after}</span>
             </p>
           </li>

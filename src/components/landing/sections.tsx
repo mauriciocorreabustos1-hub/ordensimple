@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { PLANS } from "@/lib/plans"
 import { cn } from "@/lib/utils"
 import { BEFORE_AFTER, PLAN_COMPARISON, RECEIPT_STEPS, STEPS, type ComparisonRow, type FaqGroup, type Feature } from "@/components/landing/content"
+import { PlanFolders } from "@/components/landing/plan-folders"
 import { PriceTag } from "@/components/landing/price-tag"
 import { SignupLink } from "@/components/landing/signup-link"
 
@@ -28,7 +29,7 @@ export function Section({
 }) {
   return (
     <section id={id} className={cn("border-t", muted && "bg-muted/30", className)}>
-      <Container className="py-16 md:py-24">{children}</Container>
+      <Container className="py-12 sm:py-16 md:py-24">{children}</Container>
     </section>
   )
 }
@@ -54,7 +55,7 @@ export function SectionTitle({
         {title}
       </h2>
       {description ? (
-        <p className="text-lg text-pretty text-muted-foreground">
+        <p className="text-pretty text-muted-foreground sm:text-lg">
           {description}
         </p>
       ) : null}
@@ -108,8 +109,8 @@ export function FeatureGrid({ items, columns = 3 }: { items: Feature[]; columns?
 
 export function MoreLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <div className="mt-10 flex">
-      <Button variant="outline" size="lg" className="h-11 px-5" asChild>
+    <div className="mt-7 flex sm:mt-10">
+      <Button variant="outline" size="lg" className="h-11 px-5 max-sm:w-full" asChild>
         <Link href={href}>{children}</Link>
       </Button>
     </div>
@@ -264,7 +265,7 @@ export function PricingCards({ compact = false, fineprint = true, mlNote = !comp
   const MAX = 6
   return (
     <div>
-      <div data-stagger className="mx-auto grid max-w-xl gap-6 lg:max-w-none lg:grid-cols-3 lg:items-start lg:gap-4">
+      <PlanFolders plans={Object.values(PLANS).map((p) => ({ id: p.id, name: p.name, price: p.priceLabel }))}>
         {Object.values(PLANS).map((plan) => {
           const featured = plan.id === "PRO"
           const quiet = featured ? "text-deep-foreground/80" : "text-muted-foreground"
@@ -273,10 +274,10 @@ export function PricingCards({ compact = false, fineprint = true, mlNote = !comp
           const main = lines.slice(0, MAX)
           const rest = lines.slice(MAX)
           return (
-            <div key={plan.id} className="flex h-full min-w-0 flex-col">
+            <div key={plan.id} data-plan={plan.id} id={`plan-${plan.id.toLowerCase()}`} className="flex h-full min-w-0 flex-col">
               <div
                 className={cn(
-                  "relative z-10 -mb-px flex w-fit items-baseline gap-3 rounded-t-xl px-5 pt-2.5 pb-2",
+                  "relative z-10 -mb-px hidden w-fit sm:flex items-baseline gap-3 rounded-t-xl px-5 pt-2.5 pb-2",
                   featured ? "bg-deep text-deep-foreground" : "border border-b-0 bg-card",
                   plan.id === "FREE" && "border-t-[3px] border-t-primary",
                   plan.id === "BUSINESS" && "border-t-[3px] border-t-deep",
@@ -285,8 +286,8 @@ export function PricingCards({ compact = false, fineprint = true, mlNote = !comp
                 <h3 className="font-display text-2xl font-semibold tracking-tight">{plan.name}</h3>
                 {featured ? <p className="text-sm font-medium text-deep-foreground/80">Recomendado</p> : null}
               </div>
-            <div className={cn("flex flex-1 flex-col rounded-2xl rounded-tl-none p-6 sm:p-7", featured ? "bg-deep text-deep-foreground shadow-xl" : "border bg-card")}>
-              <p className={cn("min-h-11 text-sm text-pretty", quiet)}>{plan.description}</p>
+            <div className={cn("flex flex-1 flex-col rounded-b-2xl p-5 sm:rounded-2xl sm:rounded-tl-none sm:p-7", featured ? "bg-deep text-deep-foreground shadow-xl" : "border bg-card")}>
+              <p className={cn("text-sm text-pretty sm:min-h-11", quiet)}>{plan.description}</p>
 
               <div className="mt-5">
                 <PriceTag hole={featured ? "bg-deep" : "bg-card"} className={cn("shadow-md", featured ? "bg-deep-foreground text-deep shadow-black/20" : plan.id === "FREE" && "bg-foreground text-background shadow-black/15")}>
@@ -356,7 +357,7 @@ export function PricingCards({ compact = false, fineprint = true, mlNote = !comp
             </div>
           )
         })}
-      </div>
+      </PlanFolders>
       {fineprint ? (
         <p className="mt-6 max-w-3xl text-sm text-pretty text-muted-foreground">
           Precios en pesos chilenos. Los planes pagados se renuevan cada mes y los cancelas cuando quieras. Si cobras con tarjeta por Mercado Pago, OrdenSimple cobra un {Math.round(ONLINE_FEE_RATE * 100)} % de cada pago, aparte de la comisión de Mercado Pago.

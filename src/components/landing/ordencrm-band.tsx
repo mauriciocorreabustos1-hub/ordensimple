@@ -22,18 +22,18 @@ const STAGES = [
 export function OrdenCrmBand() {
   return (
     <section aria-labelledby="ordencrm-titulo" className="border-t">
-      <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 md:py-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="mx-auto grid max-w-6xl items-center gap-9 px-4 py-12 sm:gap-12 sm:px-6 sm:py-16 md:py-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-6 lg:order-2">
           <div className="max-w-2xl space-y-3">
             <h2 id="ordencrm-titulo" className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]">
               Vende en OrdenSimple, haz seguimiento en OrdenCRM
             </h2>
-            <p className="text-lg text-pretty text-muted-foreground">
+            <p className="text-pretty sm:text-lg text-muted-foreground">
               Conecta OrdenCRM, el CRM de nuestro equipo, y tus clientes, ventas y cotizaciones pasan solos. Ves a quién llamar, qué negocios están en curso y
               cuánto vas a cerrar, sin copiar datos a mano.
             </p>
           </div>
-          <ul data-stagger className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+          <ul data-stagger className="grid gap-x-8 gap-y-4 max-sm:hidden sm:grid-cols-2">
             {[
               { title: "Sin planillas", text: "Cada cliente nuevo y cada venta llegan al CRM al instante." },
               { title: "El embudo se mueve solo", text: "Cuando tu cliente acepta o rechaza una cotización, el negocio cambia de etapa." },
@@ -46,11 +46,11 @@ export function OrdenCrmBand() {
               </li>
             ))}
           </ul>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button size="lg" className="h-12 px-6" asChild>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <Button size="lg" className="h-12 px-6 max-sm:flex-1 max-sm:px-3" asChild>
               <Link href="/ordencrm">Ver cómo se conecta</Link>
             </Button>
-            <Button size="lg" variant="outline" className="h-12 bg-card px-6" asChild>
+            <Button size="lg" variant="outline" className="h-12 bg-card px-6 max-sm:flex-1 max-sm:px-3" asChild>
               <a href={CRM_URL} target="_blank" rel="noopener">
                 Conocer OrdenCRM
                 <ArrowUpRight aria-hidden />

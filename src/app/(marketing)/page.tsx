@@ -29,6 +29,8 @@ import {
   ReceiptSteps,
 } from "@/components/landing/sections"
 import { SignupLink } from "@/components/landing/signup-link"
+import { PhoneFrame } from "@/components/landing/phone-frame"
+import { cn } from "@/lib/utils"
 
 export const metadata: Metadata = { alternates: { canonical: "/" } }
 
@@ -36,6 +38,25 @@ export const metadata: Metadata = { alternates: { canonical: "/" } }
 export const revalidate = 600
 
 const TOP_FAQ = FAQ_GROUPS.flatMap((g) => g.items).slice(0, 4)
+
+/** Tres cifras que responden lo primero que se pregunta. Solo cosas que la app cumple. */
+function HeroFacts({ className }: { className?: string }) {
+  return (
+    <dl data-hero-item className={cn("grid max-w-xl [--d:0.65s] grid-cols-3 divide-x border-y border-foreground/15", className)}>
+      {[
+        { label: "Cerrar la caja", value: "1 min", note: "sin contar a mano" },
+        { label: "Para empezar", value: "2 min", note: "sin instalar nada" },
+        { label: "Tarjeta", value: "Ninguna", note: "el plan Gratis no vence" },
+      ].map((s) => (
+        <div key={s.label} className="flex flex-col py-3 pr-3 pl-3 first:pl-0">
+          <dt className="text-xs text-muted-foreground">{s.label}</dt>
+          <dd className="tabular font-display text-2xl font-semibold tracking-tight sm:text-[1.7rem]">{s.value}</dd>
+          <dd className="text-xs text-pretty text-muted-foreground">{s.note}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
 
 export default async function LandingPage() {
   const users = await getUserCount()
@@ -47,9 +68,9 @@ export default async function LandingPage() {
       <IntroLoader />
 
       <section data-hero className="ruled-page overflow-x-clip">
-        <Container className="grid items-center gap-y-[calc(var(--line)*2)] pt-[calc(var(--line)*3)] pb-[calc(var(--line)*3)] lg:grid-cols-12 lg:gap-x-10">
+        <Container className="grid items-center gap-y-[var(--line)] pt-[var(--line)] pb-[calc(var(--line)*2)] sm:gap-y-[calc(var(--line)*2)] sm:pt-[calc(var(--line)*3)] sm:pb-[calc(var(--line)*3)] lg:grid-cols-12 lg:gap-x-10">
           <div data-hero-copy className="space-y-[var(--line)] pl-5 sm:pl-8 lg:col-span-6">
-            <h1 data-hero-title className="font-display text-[2.75rem] leading-[48px] font-semibold tracking-tight sm:text-[3.6rem] sm:leading-[72px] lg:text-[clamp(3rem,4vw,3.85rem)] lg:leading-[64px]">
+            <h1 data-hero-title className="font-display text-[2.5rem] leading-[48px] font-semibold tracking-tight max-sm:text-balance sm:text-[3.6rem] sm:leading-[72px] lg:text-[clamp(3rem,4vw,3.85rem)] lg:leading-[64px]">
               {/* Cada frase sube desde una ranura (la entrada es CSS: no espera a que cargue nada). */}
               <span className="hero-slot">
                 <span className="hero-line">Deja el cuaderno.</span>
@@ -59,35 +80,44 @@ export default async function LandingPage() {
               </span>
             </h1>
             <p data-hero-lead className="max-w-xl [--d:0.45s] text-pretty text-foreground/80 leading-[var(--line)] lg:text-lg">
-              Ventas, caja, inventario, fiado y clientes en un solo lugar, para almacenes, restaurantes y pymes de Chile. Desde el celular o el
-              computador, sin instalar nada.
+              Ventas, caja, inventario, fiado y clientes en un solo lugar<span className="max-sm:hidden">, para almacenes, restaurantes y pymes de Chile</span>. Desde el
+              celular o el computador, sin instalar nada.
             </p>
-            <div data-hero-item className="flex flex-col gap-3 [--d:0.55s] sm:flex-row">
-              <Button data-magnetic size="lg" className="h-12 px-6 text-base" asChild>
+            <div data-hero-item className="flex gap-2 [--d:0.55s] sm:gap-3">
+              <Button data-magnetic size="lg" className="h-12 px-6 text-base max-sm:flex-1 max-sm:px-3" asChild>
                 <SignupLink loggedInLabel="Ir a mi negocio">Comenzar gratis</SignupLink>
               </Button>
-              <Button data-magnetic size="lg" variant="outline" className="h-12 bg-card px-6 text-base" asChild>
-                <Link href="/demo">Ver demostración</Link>
+              <Button data-magnetic size="lg" variant="outline" className="h-12 bg-card px-6 text-base max-sm:px-4" asChild>
+                <Link href="/demo">
+                  <span className="sm:hidden">Ver demo</span>
+                  <span className="max-sm:hidden">Ver demostración</span>
+                </Link>
               </Button>
             </div>
-            {/* Tres cifras que responden lo primero que se pregunta. Solo cosas que la app cumple. */}
-            <dl data-hero-item className="grid max-w-xl [--d:0.65s] grid-cols-3 divide-x border-y border-foreground/15">
-              {[
-                { label: "Cerrar la caja", value: "1 min", note: "sin contar a mano" },
-                { label: "Para empezar", value: "2 min", note: "sin instalar nada" },
-                { label: "Tarjeta", value: "Ninguna", note: "el plan Gratis no vence" },
-              ].map((s) => (
-                <div key={s.label} className="flex flex-col py-3 pr-3 pl-3 first:pl-0">
-                  <dt className="text-xs text-muted-foreground">{s.label}</dt>
-                  <dd className="tabular font-display text-2xl font-semibold tracking-tight sm:text-[1.7rem]">{s.value}</dd>
-                  <dd className="text-xs text-pretty text-muted-foreground">{s.note}</dd>
-                </div>
-              ))}
-            </dl>
+            <HeroFacts className="max-sm:hidden" />
           </div>
 
           {/* El producto real como protagonista: la pantalla del cierre de caja, con la boleta (la marca) encima. */}
-          <div className="relative pt-8 pb-10 lg:col-span-6 lg:pb-16">
+          {/* En el celular se ve la app como se ve en el celular: la pantalla de Inicio, con la etiqueta colgando. */}
+          <div data-hero-item className="relative -mb-[calc(var(--line)*2)] [--d:0.5s] sm:hidden">
+            <PhoneFrame
+              cut
+              fetchPriority="high"
+              src="/producto/movil-inicio.jpg"
+              width={975}
+              height={1130}
+              alt="Inicio de OrdenSimple en el celular: cuánto te quedó hoy, lo que vendiste y lo que gastaste"
+              className="max-w-[19rem]"
+            />
+            <div className="absolute -top-5 right-0 z-10 rotate-[-4deg]">
+              <PriceTag hole="bg-card">
+                <span className="font-display text-2xl font-semibold">$0</span>
+                <span className="text-sm font-medium">para empezar</span>
+              </PriceTag>
+            </div>
+          </div>
+
+          <div className="relative pt-8 pb-10 max-sm:hidden lg:col-span-6 lg:pb-16">
             <figure className="overflow-hidden rounded-xl border bg-card shadow-[0_40px_80px_-40px_rgb(0_0_0/0.35)]">
               <div className="flex items-center gap-1.5 border-b bg-muted/50 px-3 py-2" aria-hidden>
                 <span className="size-2.5 rounded-full bg-foreground/15" />
@@ -99,7 +129,8 @@ export default async function LandingPage() {
                 src="/producto/caja.jpg"
                 width={1840}
                 height={1400}
-                priority
+                // Sin "priority": la del computador y la del celular se descargan solo donde se ven.
+                fetchPriority="high"
                 sizes="(min-width: 1024px) 600px, 100vw"
                 alt="Pantalla real del cierre de caja de OrdenSimple: ventas del día, cómo te pagaron y el efectivo por cuadrar"
                 className="h-auto w-full"
@@ -127,12 +158,18 @@ export default async function LandingPage() {
 
           {/* Cuántos somos, como número de atención: se actualiza solo cada 10 minutos (ver revalidate arriba). */}
           {users ? (
-            <div data-hero-item className="pl-5 [--d:0.75s] sm:pl-8 lg:col-span-12">
+            <div data-hero-item className="[--d:0.75s] max-sm:hidden sm:pl-8 lg:col-span-12">
               <TurnTicket users={users} />
             </div>
           ) : null}
         </Container>
       </section>
+
+      {/* En el celular, las cifras y el número de atención van después de la pantalla. */}
+      <div className="space-y-6 border-b bg-card px-4 py-6 sm:hidden">
+        <HeroFacts />
+        {users ? <TurnTicket users={users} /> : null}
+      </div>
 
       <BusinessTypesLoop />
 
@@ -142,17 +179,17 @@ export default async function LandingPage() {
 
       {/* OrdenSimple para PC: todo el negocio en el computador, con impresión directa. */}
       <Section className="overflow-hidden border-t-0 bg-accent/50">
-        <div className="grid items-center gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid items-center gap-10 sm:gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="space-y-6">
             <div className="max-w-2xl space-y-3">
               <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]">
                 Tu caja en el computador: vende, imprime y atiende al siguiente
               </h2>
-              <p className="text-lg text-pretty text-muted-foreground">
+              <p className="text-pretty text-muted-foreground sm:text-lg">
                 Instala OrdenSimple gratis desde Microsoft Store. Registras la venta y el comprobante sale impreso en el mismo segundo, en tu impresora de siempre.
               </p>
             </div>
-            <dl data-stagger className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            <dl data-stagger className="grid gap-x-8 gap-y-4 max-sm:hidden sm:grid-cols-2">
               {[
                 { title: "Imprime al instante", text: "Un clic y el comprobante, la cuenta o la comanda sale impresa, sin ventanas ni configuraciones." },
                 { title: "Cocina sin gritos", text: "La comanda llega impresa a la cocina con letra grande, y suena un aviso en el celular." },
@@ -186,7 +223,7 @@ export default async function LandingPage() {
           title="Lo que cambia cuando dejas el cuaderno"
           description="Las mismas cosas que ya haces en tu negocio, pero sin que se te pierda nada."
         />
-        <div className="mt-10">
+        <div className="mt-7 sm:mt-10">
           <BeforeAfter />
         </div>
         <MoreLink href="/funciones">Ver todas las funciones</MoreLink>
@@ -202,7 +239,7 @@ export default async function LandingPage() {
 
       <Section muted>
         <SectionTitle animated eyebrow="Precios" title="Empieza gratis. Crece cuando lo necesites." />
-        <div className="mt-12">
+        <div className="mt-7 sm:mt-12">
           <PricingCards compact />
         </div>
         <MoreLink href="/precios">Comparar planes</MoreLink>
@@ -226,7 +263,7 @@ export default async function LandingPage() {
 
       {/* El cierre: la invitación y lo poco que hay que hacer para empezar. */}
       <section className="overflow-x-clip bg-deep text-deep-foreground">
-        <Container className="grid items-center gap-12 py-16 md:grid-cols-2 md:gap-16 md:py-24">
+        <Container className="grid items-center gap-10 py-12 sm:gap-12 sm:py-16 md:grid-cols-2 md:gap-16 md:py-24">
           <div className="space-y-4">
             <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-[3.25rem] sm:leading-[1.04]">
               Hoy mismo puedes cerrar el cuaderno.

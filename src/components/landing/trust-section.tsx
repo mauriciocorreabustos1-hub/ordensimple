@@ -11,8 +11,8 @@ const FACTS = [
   { title: "Tus datos son tuyos", text: "No los vendemos ni los usamos para publicidad. Descargas tus ventas y gastos en Excel, o borras tu cuenta cuando quieras." },
 ]
 
-/** Confianza con hechos verificables: seguridad, privacidad y cuántas personas lo usan (números reales: activas en 30 días y cuentas creadas). */
-export function TrustSection({ users, active = 0 }: { users?: number | null; active?: number }) {
+/** Confianza con hechos verificables: seguridad, privacidad y cuántas cuentas hay creadas (el número real de registros). */
+export function TrustSection({ users }: { users?: number | null }) {
   return (
     <section aria-labelledby="confianza-titulo" className="border-t">
       <Container className="py-12 sm:py-16 md:py-24">
@@ -26,12 +26,8 @@ export function TrustSection({ users, active = 0 }: { users?: number | null; act
             </p>
             {users ? (
               <p className="text-pretty max-sm:flex max-sm:items-center max-sm:gap-3">
-                <span className="tabular font-display text-4xl font-semibold text-primary">{(active > 1 ? active : users).toLocaleString("es-CL")}</span>
-                <span className="block text-muted-foreground">
-                  {active > 1
-                    ? `personas usaron OrdenSimple en los últimos 30 días, de ${users.toLocaleString("es-CL")} cuentas creadas.`
-                    : "personas ya tienen su cuenta en OrdenSimple."}
-                </span>
+                <span className="tabular font-display text-4xl font-semibold text-primary">{users.toLocaleString("es-CL")}</span>
+                <span className="block text-muted-foreground">personas ya tienen su cuenta en OrdenSimple.</span>
               </p>
             ) : null}
             <Link href="/privacidad" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline">

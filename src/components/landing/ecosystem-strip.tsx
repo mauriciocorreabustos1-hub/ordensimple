@@ -27,7 +27,7 @@ export function EcosystemStrip() {
           <Link href="/ordencrm" className="group flex h-full items-start gap-3 p-4 sm:p-5 transition-colors hover:bg-deep-foreground/[0.06]">
             <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-white">
               {/* eslint-disable-next-line @next/next/no-img-element -- SVG pequeño y fijo */}
-              <img src="/brand/ordencrm/ordencrm-isotipo.svg" alt="" width={22} height={22} className="size-5" />
+              <img loading="lazy" src="/brand/ordencrm/ordencrm-isotipo.svg" alt="" width={22} height={22} className="size-5" />
             </span>
             <span className="min-w-0 space-y-1">
               <span className="block font-semibold group-hover:underline">OrdenCRM</span>

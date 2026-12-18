@@ -26,8 +26,6 @@ const PAGES = [
   "/guias/como-llevar-el-fiado",
   "/guias/como-hacer-el-cierre-de-caja",
   "/guias/como-calcular-la-ganancia-de-tu-negocio",
-  "/registro",
-  "/login",
   "/terminos",
   "/privacidad",
   "/desarrolladores",
@@ -47,7 +45,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages: MetadataRoute.Sitemap = PAGES.map((path) => ({
     url: `${base}${path}`,
     changeFrequency: "weekly",
-    priority: path === "" ? 1 : path === "/login" ? 0.3 : 0.8,
+    priority: path === "" ? 1 : 0.8,
   }))
   // Las páginas de enlaces publicadas (si la base no responde, el mapa sale igual con las páginas del sitio).
   const links = await db.linkPage

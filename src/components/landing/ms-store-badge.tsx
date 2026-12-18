@@ -13,9 +13,9 @@ export function MsStoreBadge({ className, height = 52 }: { className?: string; h
       className={cn("inline-block rounded-md transition-opacity hover:opacity-90", className)}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- SVG oficial de Microsoft, sin optimizar */}
-      <img src="/badges/microsoft-store-es.svg" alt="" width={width} height={height} className="dark:hidden" />
+      <img loading="lazy" src="/badges/microsoft-store-es.svg" alt="" width={width} height={height} className="dark:hidden" />
       {/* eslint-disable-next-line @next/next/no-img-element -- SVG oficial de Microsoft, sin optimizar */}
-      <img src="/badges/microsoft-store-es-light.svg" alt="" width={width} height={height} className="hidden dark:block" />
+      <img loading="lazy" src="/badges/microsoft-store-es-light.svg" alt="" width={width} height={height} className="hidden dark:block" />
     </a>
   )
 }

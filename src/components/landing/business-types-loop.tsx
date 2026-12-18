@@ -8,6 +8,7 @@ const TYPES = [
   { href: "/rubros/ferreterias", label: "Ferreterías y talleres" },
   { href: "/rubros/vender-por-whatsapp", label: "Ventas por WhatsApp" },
   { href: "/rubros/emprendimientos", label: "Emprendimientos" },
+  { href: "/rubros", label: "Ver todos" },
 ]
 
 export function BusinessTypesLoop() {

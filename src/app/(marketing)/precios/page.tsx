@@ -33,6 +33,7 @@ export default function PricingPage() {
         data={{
           "@context": "https://schema.org",
           "@type": "SoftwareApplication",
+          "@id": `${getAppUrl()}/#software`,
           name: "OrdenSimple",
           url: getAppUrl(),
           applicationCategory: "BusinessApplication",
@@ -55,6 +56,7 @@ export default function PricingPage() {
       />
 
       <Section muted className="border-t-0">
+        <h2 className="sr-only">Planes y precios</h2>
         <PricingCards compact fineprint={false} mlNote />
         {/* Cómo se cobra, a la vista (antes en letra chica). Solo condiciones que ya existen. */}
         <dl className="mt-10 grid gap-x-8 gap-y-5 border-t border-foreground/15 pt-6 sm:grid-cols-2 lg:grid-cols-4">

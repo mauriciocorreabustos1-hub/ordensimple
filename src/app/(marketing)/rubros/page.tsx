@@ -6,8 +6,8 @@ import { Container, CtaSection, PageHero } from "@/components/landing/sections"
 import { RUBROS } from "@/lib/rubros"
 
 export const metadata: Metadata = {
-  title: "OrdenSimple para cada tipo de negocio",
-  description: "Almacenes, restaurantes, peluquerías, ferreterías, emprendimientos y ventas por WhatsApp: mira lo que hace OrdenSimple por tu rubro.",
+  title: "Sistema de ventas para cada tipo de negocio",
+  description: "Almacenes, botillerías, restaurantes, tiendas de ropa, peluquerías, ferreterías y más: mira qué hace OrdenSimple en tu rubro y qué incluye cada plan.",
   alternates: { canonical: "/rubros" },
 }
 

@@ -7,8 +7,8 @@ import { DESKTOP_DOWNLOAD_URL } from "@/lib/desktop"
 import { MsStoreBadge } from "@/components/landing/ms-store-badge"
 
 export const metadata: Metadata = {
-  title: "OrdenSimple para PC",
-  description: "Descarga OrdenSimple para Windows: tu negocio en su propia ventana, con comprobantes y comandas que salen directo en tus impresoras, sin la ventana de impresión.",
+  title: "Punto de venta para PC con Windows",
+  description: "Descarga OrdenSimple para Windows: vende desde el computador e imprime comprobantes y comandas directo en tus impresoras USB o de red.",
   alternates: { canonical: "/descargar" },
 }
 

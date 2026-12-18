@@ -52,13 +52,10 @@ export const metadata: Metadata = {
     type: "website",
     locale: "es_CL",
     siteName: "OrdenSimple",
-    title: "OrdenSimple — Administra tu negocio sin complicarte",
-    description: SITE_DESCRIPTION,
+    // Sin título ni descripción: cada página usa los suyos al compartirse.
   },
   twitter: {
     card: "summary_large_image",
-    title: "OrdenSimple — Administra tu negocio sin complicarte",
-    description: SITE_DESCRIPTION,
   },
 }
 

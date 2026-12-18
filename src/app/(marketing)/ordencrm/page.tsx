@@ -8,7 +8,7 @@ import { SignupLink } from "@/components/landing/signup-link"
 import { LogoMark } from "@/components/app/logo"
 
 export const metadata: Metadata = {
-  title: "Integración con OrdenCRM",
+  title: "Integración con OrdenCRM: ventas y clientes",
   description: "Conecta OrdenSimple con OrdenCRM: tus clientes, ventas y cotizaciones pasan solos al CRM para hacer seguimiento comercial. Sin planillas ni copiar datos.",
   alternates: { canonical: "/ordencrm" },
 }

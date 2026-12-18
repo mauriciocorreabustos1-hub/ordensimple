@@ -34,10 +34,11 @@ export function StructuredData() {
       },
       {
         "@type": "SoftwareApplication",
+        "@id": `${url}/#software`,
         name: "OrdenSimple",
         url,
         applicationCategory: "BusinessApplication",
-        operatingSystem: "Web, Android, iOS",
+        operatingSystem: "Web, Android, iOS, Windows",
         inLanguage: "es-CL",
         description:
           "OrdenSimple es un software de gestión para emprendedores y pymes en Chile. Administra ventas, inventario, clientes, gastos y caja desde un solo lugar. Comienza gratis.",

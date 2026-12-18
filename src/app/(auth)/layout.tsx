@@ -1,7 +1,11 @@
+import type { Metadata } from "next"
 import { Logo } from "@/components/app/logo"
 import { MadeBy } from "@/components/landing/made-by"
 import { ClosingReceipt } from "@/components/landing/closing-receipt"
 import { CookieNotice } from "@/components/landing/cookie-notice"
+
+// Iniciar sesión, registro y contraseñas no aportan nada en un buscador. Los enlaces sí se siguen.
+export const metadata: Metadata = { robots: { index: false, follow: true } }
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (

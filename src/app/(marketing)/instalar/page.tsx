@@ -4,7 +4,7 @@ import { CtaSection, PageHero, Section } from "@/components/landing/sections"
 import { InstallGuide } from "@/components/landing/install-guide"
 
 export const metadata: Metadata = {
-  title: "Instalar en tu celular",
+  title: "Cómo instalar la app en iPhone o Android",
   description:
     "OrdenSimple no está en App Store ni Google Play, pero puedes agregarla a la pantalla de inicio de tu iPhone o Android y usarla como una app.",
   alternates: { canonical: "/instalar" },

@@ -5,7 +5,7 @@ import { VideoDemo } from "@/components/landing/video-demo"
 import { CtaSection, PageHero, Section, SectionTitle } from "@/components/landing/sections"
 
 export const metadata: Metadata = {
-  title: "Demostración",
+  title: "Demo del sistema de ventas, sin registrarte",
   description: "Recorre OrdenSimple sin crear cuenta: ventas, inventario, fiado, cierre de caja y reportes de un almacén de ejemplo.",
   alternates: { canonical: "/demo" },
 }

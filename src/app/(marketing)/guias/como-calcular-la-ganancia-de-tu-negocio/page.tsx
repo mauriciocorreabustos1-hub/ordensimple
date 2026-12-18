@@ -7,7 +7,7 @@ import { SignupLink } from "@/components/landing/signup-link"
 const HREF = "/guias/como-calcular-la-ganancia-de-tu-negocio"
 
 export const metadata: Metadata = {
-  title: "Cómo calcular la ganancia de tu negocio (con ejemplos)",
+  title: "Cómo calcular la ganancia de tu negocio",
   description:
     "Cómo saber cuánto gana realmente tu negocio: la fórmula de la ganancia, un ejemplo en pesos chilenos y los errores más comunes.",
   alternates: { canonical: HREF },

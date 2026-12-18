@@ -375,6 +375,10 @@ body:has([data-foco]) [data-app-chrome] {
   [data-hero-item] {
     animation: portada-sube 1s cubic-bezier(0.16, 1, 0.3, 1) var(--d, 0.4s) backwards;
   }
+  /* La pantalla del celular es lo más grande de la portada en móvil: se desliza, pero visible desde el comienzo. */
+  [data-hero-phone] {
+    animation: portada-desliza 1s cubic-bezier(0.16, 1, 0.3, 1) 0.1s backwards;
+  }
   [data-hero-art] {
     animation: portada-comprobante 1.2s cubic-bezier(0.16, 1, 0.3, 1) 0.25s backwards;
   }

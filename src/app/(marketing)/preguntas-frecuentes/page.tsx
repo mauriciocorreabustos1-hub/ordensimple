@@ -4,8 +4,8 @@ import { FAQ_GROUPS } from "@/components/landing/content"
 import { CtaSection, FaqList, PageHero, Section } from "@/components/landing/sections"
 
 export const metadata: Metadata = {
-  title: "Preguntas frecuentes",
-  description: "Resolvemos tus dudas sobre OrdenSimple: precios, seguridad, uso diario y más.",
+  title: "Preguntas frecuentes: precios, boletas y uso",
+  description: "¿Emite boletas? ¿Cuánto cuesta? ¿Funciona en el celular? Respuestas claras sobre los planes, los pagos con tarjeta, el fiado y tus datos en OrdenSimple.",
   alternates: { canonical: "/preguntas-frecuentes" },
 }
 

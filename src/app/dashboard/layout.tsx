@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import { AppSidebar } from "@/components/app/app-sidebar"
 import { Logo } from "@/components/app/logo"
 import { MobileNav } from "@/components/app/mobile-nav"
@@ -20,6 +21,8 @@ import { requireBusiness } from "@/server/session"
 import { can } from "@/lib/roles"
 import { planBannerFor } from "@/server/plan-reminders"
 import { PlanEndingBanner } from "@/components/app/plan-ending-banner"
+
+export const metadata: Metadata = { robots: { index: false, follow: false } }
 
 export default async function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
   const ctx = await requireBusiness()

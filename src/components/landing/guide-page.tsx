@@ -5,6 +5,7 @@ import { Container, CtaSection } from "@/components/landing/sections"
 import { getAppUrl } from "@/lib/app-url"
 import { SignupLink } from "@/components/landing/signup-link"
 import { Breadcrumbs, JsonLd } from "@/components/landing/json-ld"
+import { rubrosFor } from "@/lib/rubros"
 
 export const GUIDES = [
   {
@@ -60,6 +61,39 @@ export function GuideList({ current }: { current?: string }) {
   )
 }
 
+/** Rubros a los que les sirve esta guía o calculadora: lleva del consejo a la página de su tipo de negocio. */
+export function RubroLinks({ href }: { href: string }) {
+  const rubros = rubrosFor(href)
+  if (!rubros.length) return null
+  return (
+    <section className="space-y-4">
+      <h2 className="text-xl font-semibold tracking-tight">Cómo se hace en tu rubro</h2>
+      <ul className="flex flex-wrap gap-2">
+        {rubros.map((r) => (
+          <li key={r.slug}>
+            <Link href={`/rubros/${r.slug}`} className="flex min-h-11 items-center rounded-full border bg-card px-4 text-sm transition-colors hover:border-primary/40 hover:text-primary">
+              {r.name}
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <p className="text-[15px] text-muted-foreground">
+        ¿Sigues con cuaderno o planilla?{" "}
+        <Link href="/ordensimple-vs-excel" className="font-medium text-primary underline-offset-4 hover:underline">
+          Compara cuaderno, Excel y OrdenSimple
+        </Link>
+      </p>
+    </section>
+  )
+}
+
+/** "28 de noviembre de 2026" a "2026-11-28", para los datos estructurados. */
+function isoDate(text: string) {
+  const months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+  const [day, month, year] = text.split(" de ")
+  return `${year}-${String(months.indexOf(month) + 1).padStart(2, "0")}-${day.padStart(2, "0")}`
+}
+
 /** Página de guía: artículo con secciones, llamado a probar OrdenSimple y otras guías. */
 export function GuidePage({
   href,
@@ -84,6 +118,8 @@ export function GuidePage({
     description,
     inLanguage: "es-CL",
     mainEntityOfPage: url,
+    dateModified: isoDate(updated),
+    image: `${getAppUrl()}/opengraph-image`,
     author: { "@type": "Organization", name: "OrdenSimple", url: getAppUrl() },
     publisher: {
       "@type": "Organization",
@@ -125,6 +161,10 @@ export function GuidePage({
               <ArrowRight />
             </SignupLink>
           </Button>
+        </div>
+
+        <div className="mt-12">
+          <RubroLinks href={href} />
         </div>
 
         <section className="mt-12 space-y-4">

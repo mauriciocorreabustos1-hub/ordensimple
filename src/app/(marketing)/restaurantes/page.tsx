@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { Breadcrumbs } from "@/components/landing/json-ld"
+import { Breadcrumbs, JsonLd } from "@/components/landing/json-ld"
 import Link from "next/link"
 import { ChefHat, ClipboardList, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -10,7 +10,7 @@ import { formatMoney } from "@/lib/currency"
 import { SignupLink } from "@/components/landing/signup-link"
 
 export const metadata: Metadata = {
-  title: "Comandas y cocina para restaurantes y cafés",
+  title: "Sistema de comandas para restaurantes y cafés",
   description:
     "Comandas por mesa desde el celular, pantalla para la cocina y cobro que queda como venta. Para restaurantes, cafés, sangucherías y carros de comida.",
   alternates: { canonical: "/restaurantes" },
@@ -68,7 +68,14 @@ export default function RestaurantsPage() {
   const price = PLANS.PRO.monthlyPrice
   return (
     <>
-      <Breadcrumbs items={[{ name: "Restaurantes", path: "/restaurantes" }]} />
+      <Breadcrumbs items={[{ name: "Rubros", path: "/rubros" }, { name: "Restaurantes", path: "/restaurantes" }]} />
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+        }}
+      />
       <section className="ruled-page">
         <Container className="grid grid-cols-[minmax(0,1fr)] items-center gap-12 pt-[calc(var(--line)*2)] pb-[calc(var(--line)*2)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="space-y-6 pl-5 sm:pl-8">

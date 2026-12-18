@@ -47,7 +47,8 @@ export default async function RubroPage({ params }: PageProps<"/rubros/[slug]">)
           description: r.metaDescription,
           url: `${getAppUrl()}/rubros/${r.slug}`,
           inLanguage: "es-CL",
-          about: { "@type": "SoftwareApplication", name: "OrdenSimple", applicationCategory: "BusinessApplication", operatingSystem: "Web, Android, iOS, Windows" },
+          about: { "@id": `${getAppUrl()}/#software` },
+          isPartOf: { "@id": `${getAppUrl()}/#website` },
         }}
       />
 
@@ -94,7 +95,7 @@ export default async function RubroPage({ params }: PageProps<"/rubros/[slug]">)
             <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">Lo que hace OrdenSimple por tu negocio</h2>
             <p className="text-sm text-pretty text-muted-foreground">
               {hasPro
-                ? `Lo marcado como Pro es parte del plan Pro${BILLING_ENABLED && price ? ` (${formatMoney(price, "CLP")} al mes, cancelas cuando quieras)` : ""}. Lo demás está en el plan Gratis, que no vence.`
+                ? `Lo marcado como Pro es parte del plan Pro${BILLING_ENABLED && price ? ` (${formatMoney(price, "CLP")} al mes, cancelas cuando quieras)` : ""}. Lo demás está en el plan Gratis, que no vence y llega a ${PLANS.FREE.maxProducts} productos.`
                 : "Todo esto está en el plan Gratis, que no vence."}{" "}
               <Link href="/precios" className="font-medium text-primary underline-offset-4 hover:underline">
                 Ver los planes

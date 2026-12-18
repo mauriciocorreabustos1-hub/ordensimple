@@ -68,7 +68,7 @@ export function OrdenCrmBand() {
                 <LogoMark className="size-6" />
                 <span className="text-muted-foreground">pasa a</span>
                 {/* eslint-disable-next-line @next/next/no-img-element -- SVG pequeño y fijo */}
-                <img src="/brand/ordencrm/ordencrm-isotipo.svg" alt="" width={24} height={24} className="size-6" />
+                <img loading="lazy" src="/brand/ordencrm/ordencrm-isotipo.svg" alt="" width={24} height={24} className="size-6" />
                 OrdenCRM
               </span>
               <span className="font-mono text-xs text-muted-foreground">sincronizado</span>

@@ -6,7 +6,7 @@ import { GuideList } from "@/components/landing/guide-page"
 import { OtherCalculators } from "@/components/landing/calculator-page"
 
 export const metadata: Metadata = {
-  title: "Guías para tu negocio",
+  title: "Guías para administrar tu negocio",
   description:
     "Guías prácticas para emprendedores y pymes: fiado, cierre de caja, ganancia, inventario y cómo separar el dinero del negocio, con ejemplos en pesos.",
   alternates: { canonical: "/guias" },

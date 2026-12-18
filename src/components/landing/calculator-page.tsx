@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Container, CtaSection, FaqList, PageHero } from "@/components/landing/sections"
 import { cn } from "@/lib/utils"
 import { SignupLink } from "@/components/landing/signup-link"
+import { RubroLinks } from "@/components/landing/guide-page"
 
 export const CALCULATORS = [
   {
@@ -213,6 +214,8 @@ export function CalculatorPage({
             </SignupLink>
           </Button>
         </div>
+
+        <RubroLinks href={current} />
 
         <section className="space-y-4">
           <h2 className="text-xl font-semibold tracking-tight">Otras calculadoras</h2>

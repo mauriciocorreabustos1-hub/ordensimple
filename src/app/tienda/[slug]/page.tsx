@@ -79,6 +79,7 @@ export async function generateMetadata({ params, searchParams }: PageProps<"/tie
   return {
     title: { absolute: `${store.name} · ${booking ? "Reserva tu hora" : "Pedidos por WhatsApp"}` },
     description,
+    alternates: { canonical: `/tienda/${slug}` },
     ...(forSale < 3 ? { robots: { index: false, follow: true } } : {}),
     openGraph: { title: store.name, description },
   }

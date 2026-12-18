@@ -27,7 +27,7 @@ export const RUBROS: Rubro[] = [
   {
     slug: "almacenes",
     name: "Almacenes y minimarkets",
-    metaTitle: "Sistema para almacenes y minimarkets",
+    metaTitle: "Punto de venta para almacenes y minimarkets",
     metaDescription: "Vende escaneando, lleva el fiado, controla el stock y cuadra la caja desde el celular. El sistema para almacenes y minimarkets de Chile. Empieza gratis.",
     h1: "El sistema para tu almacén o minimarket",
     lead: "Vende escaneando con la cámara del celular, lleva el fiado sin cuaderno, sabe qué se está acabando y cuadra la caja en un minuto.",
@@ -99,7 +99,7 @@ export const RUBROS: Rubro[] = [
   {
     slug: "ferreterias",
     name: "Ferreterías y talleres",
-    metaTitle: "Sistema para ferreterías y talleres",
+    metaTitle: "Sistema de ventas para ferreterías y talleres",
     metaDescription: "Cotizaciones con IVA que tu cliente acepta por enlace, venta por metro y kilo, etiquetas con código y fiado. El sistema para ferreterías y talleres.",
     h1: "El sistema para tu ferretería o taller",
     lead: "Haz cotizaciones en un minuto y envíalas por WhatsApp, vende por metro o por kilo y ten claro qué tienes en bodega.",
@@ -201,6 +201,114 @@ export const RUBROS: Rubro[] = [
     ],
     finderId: "propio",
   },
+  {
+    slug: "botillerias",
+    name: "Botillerías",
+    metaTitle: "Sistema para botillerías con control de stock",
+    metaDescription: "Vende escaneando, controla el stock por botella y por pack, programa ofertas por horario y cuadra cada turno de caja. Para botillerías de Chile.",
+    h1: "El sistema para tu botillería",
+    lead: "Vende rápido en la hora de más gente, sabe cuántas botellas te quedan de cada una y revisa la caja de cada turno, aunque no hayas estado en el local.",
+    pains: [
+      "La fila del viernes en la noche y los precios de memoria",
+      "Botellas que faltan y nadie sabe desde cuándo",
+      "Dos o tres turnos en la misma caja",
+      "Quedarte sin hielo o sin bebidas un sábado",
+    ],
+    features: [
+      { title: "Escaneo continuo", text: "La cámara o el lector queda abierto y vas pasando botella tras botella, como en la caja de un supermercado.", pro: true },
+      { title: "Botella y pack por separado", text: "Crea la unidad y el pack como dos productos, cada uno con su código, su precio y su stock." },
+      { title: "Turnos de caja", text: "Cada persona abre con su sencillo y cuenta al salir. Si falta dinero, sabes en qué turno fue.", pro: true },
+      { title: "Ofertas por día y hora", text: "Un 2×1 en bebidas o un descuento de jueves a sábado desde las 20:00: se activa y se apaga solo.", pro: true },
+      { title: "Aviso de stock bajo", text: "Pones el mínimo de cada producto y te avisamos antes de que se acabe, para alcanzar a pedir." },
+      { title: "Quiebres anotados", text: "Registra las botellas rotas con su motivo y mira cuánto te costaron en el mes.", pro: true },
+      { title: "Distribuidores", text: "Lo que le debes a cada distribuidor y cuándo tienes que pagarle.", pro: true },
+      { title: "Qué se vende más", text: "Los productos más vendidos y los que más ganancia te dejan, para decidir qué reponer." },
+    ],
+    faq: [
+      { q: "¿Cómo manejo los packs y las unidades sueltas?", a: "Como dos productos distintos, cada uno con su código y su stock. Si abres un pack para vender las latas sueltas, ajustas el stock de ambos: OrdenSimple no convierte el pack en unidades por su cuenta." },
+      { q: "¿Mis vendedores ven cuánto gano?", a: "No. Con el plan Pro cada persona entra con su propia cuenta: puede vender y cerrar su turno, pero no ve tus costos, tus ganancias ni tus reportes." },
+      { q: "¿OrdenSimple emite la boleta electrónica?", a: "No. Ordena tus ventas, tu stock y tu caja, y entrega un comprobante de venta que no reemplaza la boleta. Las boletas las sigues emitiendo con tu máquina de pago o con el sistema del SII." },
+    ],
+    related: [
+      { href: "/guias/como-hacer-el-cierre-de-caja", label: "Cómo hacer el cierre de caja paso a paso" },
+      { href: "/guias/como-controlar-el-inventario", label: "Cómo controlar el inventario de tu negocio" },
+      { href: "/calculadoras/comision-tarjetas", label: "Calculadora de comisión de tarjetas" },
+    ],
+    finderId: "almacen",
+  },
+  {
+    slug: "tiendas-de-ropa",
+    name: "Tiendas de ropa y calzado",
+    metaTitle: "Sistema para tiendas de ropa y calzado",
+    metaDescription: "Etiquetas con código para cada prenda, stock por talla, devoluciones y catálogo con fotos para vender por WhatsApp. Para tiendas de ropa de Chile.",
+    h1: "El sistema para tu tienda de ropa",
+    lead: "Ponle etiqueta a cada prenda, sabe qué tallas te quedan sin revisar la bodega y muestra tu ropa con fotos a quienes te compran por redes.",
+    pains: [
+      "Buscar una talla en la bodega con el cliente esperando",
+      "Prendas sin etiqueta y precios que cada uno recuerda distinto",
+      "Cambios y devoluciones que descuadran el stock",
+      "Ropa de la temporada pasada que sigue colgada",
+    ],
+    features: [
+      { title: "Etiquetas para cada prenda", text: "Imprime nombre, precio y código de barras en hojas de stickers A4 o en una impresora de etiquetas." },
+      { title: "Stock por talla", text: "Creas cada talla como un producto (por ejemplo, “Polera negra M”) con su código y su stock." },
+      { title: "Devoluciones", text: "Eliges la prenda que vuelve: se descuenta de las ventas y regresa al stock, o queda como pérdida si llegó dañada." },
+      { title: "Catálogo con fotos", text: "Sacas la foto con el celular y la prenda aparece en tu tienda online. Los pedidos te llegan por WhatsApp.", pro: true },
+      { title: "Liquidaciones", text: "Un porcentaje de descuento a toda una categoría, con fecha de inicio y de término.", pro: true },
+      { title: "Cupones", text: "Códigos de descuento para tu tienda online, con límite de usos y vencimiento.", pro: true },
+      { title: "Comisión de cada vendedor", text: "Cuánto vendió cada persona de tu equipo, su meta y su comisión.", pro: true },
+      { title: "Margen de cada prenda", text: "Anotas lo que te costó y ves cuánto ganas, también cuando la rebajas." },
+    ],
+    faq: [
+      { q: "¿Puedo manejar tallas y colores?", a: "Sí, creando cada combinación como un producto, por ejemplo “Jeans azul 42”. Todavía no existe una ficha única que agrupe todas las tallas de un modelo. Si tienes muchas combinaciones, necesitarás el plan Pro, porque el plan Gratis llega a 20 productos." },
+      { q: "¿Necesito una impresora especial para las etiquetas?", a: "No. Sirve una impresora normal con hojas de stickers A4. Si tienes una impresora de etiquetas, también funciona." },
+      { q: "¿Cómo anoto un cambio de talla?", a: "Registras la devolución de la prenda que vuelve y una venta nueva con la talla que se lleva. Así el stock de las dos tallas queda al día." },
+    ],
+    related: [
+      { href: "/calculadoras/precio-de-venta", label: "Calculadora de precio de venta" },
+      { href: "/guias/como-controlar-el-inventario", label: "Cómo controlar el inventario de tu negocio" },
+      { href: "/rubros/vender-por-whatsapp", label: "Tienda online para vender por WhatsApp" },
+    ],
+    finderId: "whatsapp",
+  },
+  {
+    slug: "tiendas-de-mascotas",
+    name: "Tiendas de mascotas",
+    metaTitle: "Sistema para tiendas de mascotas",
+    metaDescription: "Vende alimento por saco o por kilo, controla vencimientos y agenda la peluquería canina. El sistema para tiendas de mascotas de Chile.",
+    h1: "El sistema para tu tienda de mascotas",
+    lead: "Alimento por saco y a granel, snacks y medicamentos con fecha de vencimiento, y la agenda de la peluquería canina en el mismo lugar.",
+    pains: [
+      "El alimento a granel que se vende “al ojo”",
+      "Snacks y antiparasitarios que vencen en la repisa",
+      "Las horas de baño y corte anotadas en un papel",
+      "Clientes que compran el mismo saco cada mes y un día no vuelven",
+    ],
+    features: [
+      { title: "Alimento a granel", text: "Pones el precio por kilo y al vender escribes el peso, con decimales: 1,5 kg o 0,750 kg." },
+      { title: "Aviso de vencimiento", text: "Anotas la próxima fecha de vencimiento de cada producto y te avisamos antes, para venderlo a tiempo." },
+      { title: "Código de barras", text: "Vende escaneando sacos, latas y accesorios. Si algo no trae código, te creamos uno." },
+      { title: "Agenda de peluquería", text: "Baño, corte o uñas con su precio y duración. Tus clientes reservan su hora por internet.", pro: true },
+      { title: "Tarjeta de sellos", text: "Por ejemplo, 10 compras y un premio. El cliente la lleva en su celular y se marca sola al venderle.", pro: true },
+      { title: "Historial de cada cliente", text: "Qué te compró cada persona y cuánto te debe, si le fías." },
+      { title: "Pedidos por WhatsApp", text: "Un catálogo con fotos donde piden el saco de siempre, con retiro o despacho.", pro: true },
+      { title: "Proveedores", text: "Lo que le debes a cada proveedor y cuándo vence el pago.", pro: true },
+    ],
+    faq: [
+      { q: "¿Puedo vender el mismo alimento por saco y por kilo?", a: "Sí, como dos productos: el saco cerrado por unidad y el granel por kilo. Cuando abres un saco, lo descuentas del primero y sumas sus kilos al segundo." },
+      { q: "¿Sirve para una veterinaria?", a: "Para la venta, la caja y la agenda de horas, sí. OrdenSimple no lleva fichas clínicas ni recetas de los pacientes." },
+      { q: "¿La agenda está en el plan Gratis?", a: "No, la agenda y las reservas por internet son del plan Pro. En Gratis tienes ventas, inventario, avisos de vencimiento, clientes y fiado, con hasta 20 productos." },
+    ],
+    related: [
+      { href: "/guias/como-controlar-el-inventario", label: "Cómo controlar el inventario de tu negocio" },
+      { href: "/calculadoras/precio-de-venta", label: "Calculadora de precio de venta" },
+      { href: "/calculadoras/meta-de-ganancia", label: "Calculadora de meta de ganancia" },
+    ],
+    finderId: "almacen",
+  },
 ]
 
 export const rubroBySlug = (slug: string) => RUBROS.find((r) => r.slug === slug)
+
+/** Rubros a los que les sirve una guía o calculadora (los que la tienen en "related"), para enlazarlos desde ahí. */
+export const rubrosFor = (href: string) => RUBROS.filter((r) => r.related.some((l) => l.href === href))

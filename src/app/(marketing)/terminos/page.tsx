@@ -5,7 +5,7 @@ import { LegalPage, LegalSection } from "@/components/landing/legal"
 
 export const metadata: Metadata = {
   title: "Términos y condiciones",
-  description: "Condiciones de uso de OrdenSimple.",
+  description: "Condiciones de uso de OrdenSimple: tu cuenta, los planes, los pagos y las responsabilidades de cada parte.",
   alternates: { canonical: "/terminos" },
 }
 

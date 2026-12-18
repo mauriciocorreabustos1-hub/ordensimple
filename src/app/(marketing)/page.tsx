@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import Image from "next/image"
+import Image, { getImageProps } from "next/image"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { PriceTag } from "@/components/landing/price-tag"
@@ -30,12 +30,22 @@ import { SignupLink } from "@/components/landing/signup-link"
 import { PhoneFrame } from "@/components/landing/phone-frame"
 import { cn } from "@/lib/utils"
 
-export const metadata: Metadata = { alternates: { canonical: "/" } }
+export const metadata: Metadata = {
+  title: { absolute: "Sistema de ventas e inventario para pymes · OrdenSimple" },
+  description: "Punto de venta, caja, inventario y fiado para almacenes, restaurantes y pymes de Chile. Úsalo desde el celular o el computador. Empieza gratis.",
+  alternates: { canonical: "/" },
+}
 
 // Se regenera cada 10 minutos para que el contador de cuentas esté al día (cuenta registros, no uso).
 export const revalidate = 600
 
 const TOP_FAQ = FAQ_GROUPS.flatMap((g) => g.items).slice(0, 4)
+
+/** Adelanta la imagen principal de la portada, solo la que se ve en esa pantalla (celular o computador). */
+function HeroPreload({ src, width, height, sizes, media }: { src: string; width: number; height: number; sizes: string; media: string }) {
+  const { props } = getImageProps({ src, width, height, sizes, alt: "" })
+  return <link rel="preload" as="image" href={props.src} imageSrcSet={props.srcSet} imageSizes={sizes} media={media} fetchPriority="high" />
+}
 
 /** Tres cifras que responden lo primero que se pregunta. Solo cosas que la app cumple. */
 function HeroFacts({ className }: { className?: string }) {
@@ -60,6 +70,8 @@ export default async function LandingPage() {
   const users = await getUserCount()
   return (
     <>
+      <HeroPreload src="/producto/movil-inicio.jpg" width={975} height={1130} sizes="304px" media="(max-width: 639.98px)" />
+      <HeroPreload src="/producto/caja.jpg" width={1840} height={1400} sizes="(min-width: 1024px) 600px, 100vw" media="(min-width: 640px)" />
       <StructuredData />
       <LegacyHashRedirect />
 
@@ -95,7 +107,7 @@ export default async function LandingPage() {
 
           {/* El producto real como protagonista: la pantalla del cierre de caja, con la boleta (la marca) encima. */}
           {/* En el celular se ve la app como se ve en el celular: la pantalla de Inicio, con la etiqueta colgando. */}
-          <div data-hero-item className="relative -mb-[calc(var(--line)*2)] [--d:0.5s] sm:hidden">
+          <div data-hero-phone className="relative -mb-[calc(var(--line)*2)] sm:hidden">
             <PhoneFrame
               cut
               fetchPriority="high"

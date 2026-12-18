@@ -11,7 +11,7 @@ import { BILLING_ENABLED, checkoutPath, parsePlanChoice } from "@/lib/plans"
 import { ROLE_LABEL } from "@/lib/roles"
 import { getActiveMembership, requireUser } from "@/server/session"
 
-export const metadata: Metadata = { title: "Configura tu negocio" }
+export const metadata: Metadata = { title: "Configura tu negocio", robots: { index: false, follow: false } }
 
 export default async function OnboardingPage({ searchParams }: PageProps<"/onboarding">) {
   const user = await requireUser()

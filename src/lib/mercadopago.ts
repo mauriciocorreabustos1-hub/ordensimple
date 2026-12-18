@@ -41,7 +41,7 @@ export type Preapproval = {
   init_point?: string | null
   next_payment_date?: string | null
   auto_recurring?: { transaction_amount?: number; currency_id?: string }
-  summarized?: { last_charged_date?: string | null; charged_quantity?: number | null } | null
+  summarized?: { last_charged_date?: string | null; last_charged_amount?: number | null; charged_quantity?: number | null } | null
 }
 
 export function createPreapproval(input: {
@@ -121,11 +121,18 @@ export function validWebhookSignature(headers: Headers, dataId: string) {
 }
 
 /** Cuenta conectada (para revisar desde el admin que el token sea de producción y de Chile). */
-export async function mercadoPagoAccount() {
+type AccountStatus = { ok: true; site: string; test: boolean } | { ok: false; reason: string }
+let accountCache: { at: number; value: AccountStatus } | null = null
+
+export async function mercadoPagoAccount(): Promise<AccountStatus> {
   if (!mercadoPagoConfigured()) return { ok: false as const, reason: "Falta MERCADOPAGO_ACCESS_TOKEN." }
+  // El panel lo pregunta en cada visita: una respuesta buena sirve por 5 minutos. Un error se vuelve a revisar siempre.
+  if (accountCache && Date.now() - accountCache.at < 5 * 60_000) return accountCache.value
   try {
     const me = await mp<{ site_id?: string; tags?: string[] }>("/users/me")
-    return { ok: true as const, site: me.site_id ?? "?", test: Boolean(me.tags?.includes("test_user")) }
+    const value: AccountStatus = { ok: true, site: me.site_id ?? "?", test: Boolean(me.tags?.includes("test_user")) }
+    accountCache = { at: Date.now(), value }
+    return value
   } catch (error) {
     return { ok: false as const, reason: error instanceof Error ? error.message : "No responde." }
   }

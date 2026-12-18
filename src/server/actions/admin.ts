@@ -5,12 +5,14 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { Prisma } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
-import { sendEmail, sendEmailBatch } from "@/lib/email"
+import { sendEmail } from "@/lib/email"
 import { directEmail, planGiftEmail, promoEmail } from "@/lib/email-templates"
+import { maskEmail } from "@/lib/mask"
 import { unsubscribeUrl } from "@/lib/unsubscribe"
 import { PLANS } from "@/lib/plans"
 import { isAdmin, isAdminEmail, requireAdmin, requireOwnerAdmin } from "@/server/admin"
 import { audited } from "@/server/audit"
+import { sendCampaignEmails } from "@/server/campaign-mail"
 import { cancelSubscriptionsOf, syncSubscription } from "@/server/billing"
 import { audienceWhere, CAMPAIGN_RUBROS, countAudience } from "@/server/queries/campaigns"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
@@ -19,7 +21,7 @@ import { toActionError, validationError, type ActionResult } from "@/server/acti
 export async function clearErrorLog(): Promise<ActionResult> {
   await requireAdmin()
   const { count } = await db.errorLog.deleteMany({})
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   return audited("Limpió los errores", { ok: true, message: count ? `Se limpiaron ${count} errores` : "No había errores" })
 }
 
@@ -60,7 +62,7 @@ export async function setBusinessPlan(input: z.input<typeof setPlanSchema>): Pro
       await sendEmail({ to: owner.email, ...email }).catch((e) => console.error("[admin] correo de plan", e))
     }
 
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Cambió un plan", {
       ok: true,
       message:
@@ -82,7 +84,7 @@ export async function refreshSubscription(id: string): Promise<ActionResult> {
     if (!sub) return { ok: false, message: "Suscripción no encontrada." }
     const fresh = await syncSubscription(sub.externalId)
     if (!fresh) return { ok: false, message: "Esa suscripción no corresponde a este negocio en Mercado Pago." }
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Actualizó una suscripción", { ok: true, message: fresh.status === sub.status ? "Está al día con Mercado Pago" : "Suscripción actualizada" }, sub.business.name)
   } catch (error) {
     console.error("[admin] no se pudo consultar la suscripción", error)
@@ -138,7 +140,7 @@ export async function createCoupon(input: CouponInput): Promise<ActionResult> {
         createdBy: admin.email,
       },
     })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Creó un código", { ok: true, message: `Código ${d.code} creado` })
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -153,7 +155,7 @@ export async function toggleCoupon(id: string, active: boolean): Promise<ActionR
   await requireAdmin()
   try {
     const coupon = await db.coupon.update({ where: { id }, data: { active }, select: { code: true } })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Cambió un código", { ok: true, message: active ? "Código activado" : "Código pausado" }, `${coupon.code}: ${active ? "activado" : "pausado"}`)
   } catch (error) {
     return toActionError(error)
@@ -166,7 +168,7 @@ export async function deleteCoupon(id: string): Promise<ActionResult> {
   try {
     // Borrar el código no quita lo que ya ganaron quienes lo usaron.
     const coupon = await db.coupon.delete({ where: { id }, select: { code: true } })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Eliminó un código", { ok: true, message: "Código eliminado" }, coupon.code)
   } catch (error) {
     return toActionError(error)
@@ -267,13 +269,9 @@ export async function sendCampaign(input: CampaignInput): Promise<ActionResult> 
       },
     })
 
-    const { sent, failed } = await sendEmailBatch(users.map((u) => buildPromo(d, u)))
-    await db.emailCampaign.update({
-      where: { id: campaign.id },
-      data: { sentCount: sent, failedCount: failed, sentAt: new Date() },
-    })
+    const { sent, failed } = await sendCampaignEmails(campaign.id, users.map((u) => ({ userId: u.id, url: d.buttonUrl || null, build: (url) => buildPromo({ ...d, buttonUrl: url ?? undefined }, u) })))
 
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     if (sent === 0) return { ok: false, message: "No se pudo enviar ningún correo. Revisa la configuración de Resend." }
     return audited("Envió una promoción", {
       ok: true,
@@ -312,7 +310,7 @@ export async function setBusinessExtras(input: z.input<typeof extrasSchema>): Pr
   const { businessId, extraProducts, extraMembers } = parsed.data
   try {
     const b = await db.business.update({ where: { id: businessId }, data: { extraProducts, extraMembers }, select: { name: true } })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     const parts = [
       extraProducts ? `+${extraProducts} productos` : null,
       extraMembers ? `+${extraMembers} trabajador${extraMembers === 1 ? "" : "es"}` : null,
@@ -332,12 +330,13 @@ export async function searchUsersForEmail(q: string) {
     .trim()
     .slice(0, 80)
   if (term.length < 2) return []
-  return db.user.findMany({
+  const rows = await db.user.findMany({
     where: { OR: [{ name: { contains: term, mode: "insensitive" } }, { email: { contains: term, mode: "insensitive" } }] },
     select: { id: true, name: true, email: true, marketingOptIn: true },
     orderBy: { createdAt: "desc" },
     take: 8,
   })
+  return rows.map((u) => ({ ...u, email: maskEmail(u.email) }))
 }
 
 const directSchema = z.object({
@@ -423,13 +422,9 @@ export async function sendDirectEmail(input: DirectEmailInput): Promise<ActionRe
         createdBy: admin.email,
       },
     })
-    const { sent, failed } = await sendEmailBatch(users.map((u) => buildDirect(d, u)))
-    await db.emailCampaign.update({
-      where: { id: campaign.id },
-      data: { sentCount: sent, failedCount: failed, sentAt: new Date() },
-    })
+    const { sent, failed } = await sendCampaignEmails(campaign.id, users.map((u) => ({ userId: u.id, url: d.buttonUrl || null, build: (url) => buildDirect({ ...d, buttonUrl: url ?? undefined }, u) })))
 
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     if (sent === 0) return { ok: false, message: "No se pudo enviar el correo. Revisa la configuración de Resend." }
     const parts = [`¡Listo! Se envi${sent === 1 ? "ó 1 correo" : `aron ${sent} correos`}`]
     if (failed) parts.push(`${failed} fallaron`)
@@ -484,7 +479,7 @@ export async function deleteUserAccount(input: z.input<typeof deleteUserSchema>)
     if (ownedIds.length) await db.user.updateMany({ where: { activeBusinessId: { in: ownedIds } }, data: { activeBusinessId: null } })
 
     console.info(`[admin] ${admin.email} eliminó la cuenta ${user.email} y ${ownedIds.length} negocio(s)`)
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Eliminó una cuenta", { ok: true, message: `Se eliminó la cuenta ${user.email}` })
   } catch (error) {
     return toActionError(error)
@@ -505,7 +500,7 @@ export async function addAdminNote(input: z.input<typeof noteSchema>): Promise<A
     return toActionError(error)
   }
   revalidatePath(`/admin/usuarios/${parsed.data.userId}`)
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   return audited("Escribió una nota", { ok: true, message: "Nota guardada" })
 }
 
@@ -515,7 +510,7 @@ export async function deleteAdminNote(id: string): Promise<ActionResult> {
   try {
     const note = await db.adminNote.delete({ where: { id: z.string().min(1).max(60).parse(id) }, select: { userId: true } })
     revalidatePath(`/admin/usuarios/${note.userId}`)
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
   } catch (error) {
     return toActionError(error)
   }
@@ -528,7 +523,7 @@ export async function sendVerifyLinks(): Promise<ActionResult> {
   try {
     const { sendVerifyLinksToUnverified } = await import("@/server/verify-reminders")
     const r = await sendVerifyLinksToUnverified(80)
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Envió enlaces para confirmar", {
       ok: true,
       message: r.remaining
@@ -563,7 +558,7 @@ export async function saveReferralProgram(input: ReferralProgramInput): Promise<
   } catch (error) {
     return toActionError(error)
   }
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   revalidatePath("/dashboard/invitar")
   return audited("Cambió las invitaciones", { ok: true, message: parsed.data.enabled ? "Reglas guardadas" : "Programa pausado" })
 }
@@ -606,7 +601,7 @@ export async function createSpecialLink(input: SpecialLinkInput): Promise<Action
     }
     return toActionError(error)
   }
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   return audited("Creó un enlace", { ok: true, message: "Enlace creado" }, `${d.name} (${d.code})`)
 }
 
@@ -614,7 +609,7 @@ export async function toggleSpecialLink(id: string, active: boolean): Promise<Ac
   if (!idSchema.safeParse(id).success) return { ok: false, message: "Enlace no encontrado." }
   await requireAdmin()
   const link = await db.specialLink.update({ where: { id }, data: { active }, select: { name: true } })
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   return audited("Cambió un enlace", { ok: true, message: active ? "Enlace activado" : "Enlace pausado" }, `${link.name}: ${active ? "activado" : "pausado"}`)
 }
 
@@ -622,7 +617,7 @@ export async function deleteSpecialLink(id: string): Promise<ActionResult> {
   if (!idSchema.safeParse(id).success) return { ok: false, message: "Enlace no encontrado." }
   await requireAdmin()
   const link = await db.specialLink.delete({ where: { id }, select: { name: true } })
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   return audited("Eliminó un enlace", { ok: true, message: "Enlace eliminado" }, link.name)
 }
 
@@ -642,7 +637,7 @@ export async function addAdmin(email: string): Promise<ActionResult> {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return { ok: false, message: "Ese correo ya es administrador." }
     return toActionError(error)
   }
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   return audited("Agregó un administrador", { ok: true, message: `${parsed.data} ahora es administrador` })
 }
 
@@ -653,6 +648,6 @@ export async function removeAdmin(email: string): Promise<ActionResult> {
   if (!parsed.success) return { ok: false, message: "Correo no válido." }
   if (isAdminEmail(parsed.data)) return { ok: false, message: "Los dueños no se pueden quitar desde aquí." }
   await db.adminUser.deleteMany({ where: { email: parsed.data } })
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   return audited("Quitó un administrador", { ok: true, message: `${parsed.data} ya no es administrador` })
 }

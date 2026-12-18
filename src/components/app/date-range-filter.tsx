@@ -8,7 +8,7 @@ import { addDays, startOfMonth, toDateKey } from "@/lib/dates"
 import { cn } from "@/lib/utils"
 
 /** Filtro de fechas con atajos. Guarda el rango en la URL (?desde=&hasta=). */
-export function DateRangeFilter({ desde, hasta, timezone }: { desde: string; hasta: string; timezone: string }) {
+export function DateRangeFilter({ desde, hasta, timezone, lastDays }: { desde: string; hasta: string; timezone: string; /** Panel de administración: atajos “últimos N días” en vez de Hoy y 7 días. */ lastDays?: number[] }) {
   const router = useRouter()
   const pathname = usePathname()
   const [pending, startTransition] = React.useTransition()
@@ -16,8 +16,12 @@ export function DateRangeFilter({ desde, hasta, timezone }: { desde: string; has
   const now = new Date()
   const today = toDateKey(now, timezone)
   const presets = [
-    { label: "Hoy", desde: today, hasta: today },
-    { label: "7 días", desde: toDateKey(addDays(now, -6, timezone), timezone), hasta: today },
+    ...(lastDays
+      ? lastDays.map((n) => ({ label: `${n} días`, desde: toDateKey(addDays(now, 1 - n, timezone), timezone), hasta: today }))
+      : [
+          { label: "Hoy", desde: today, hasta: today },
+          { label: "7 días", desde: toDateKey(addDays(now, -6, timezone), timezone), hasta: today },
+        ]),
     { label: "Este mes", desde: toDateKey(startOfMonth(now, timezone), timezone), hasta: today },
     {
       label: "Mes pasado",
@@ -28,6 +32,14 @@ export function DateRangeFilter({ desde, hasta, timezone }: { desde: string; has
 
   function go(d: string, h: string) {
     if (!d || !h) return
+    if (lastDays) {
+      // En el panel se conservan los demás filtros; solo las páginas vuelven a la primera.
+      const q = new URLSearchParams(window.location.search)
+      for (const k of [...q.keys()]) if (k.startsWith("pagina")) q.delete(k)
+      q.set("desde", d)
+      q.set("hasta", h)
+      return startTransition(() => router.replace(`${pathname}?${q}`, { scroll: false }))
+    }
     // Al cambiar las fechas se mantiene con qué se compara (Reportes).
     const compare = new URLSearchParams(window.location.search).get("comparar") === "anio" ? "&comparar=anio" : ""
     startTransition(() => router.replace(`${pathname}?desde=${d}&hasta=${h}${compare}`, { scroll: false }))

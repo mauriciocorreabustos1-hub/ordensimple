@@ -1,63 +1,70 @@
 import "server-only"
+import { cache } from "react"
 import { Prisma } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
+import type { AdminRange } from "@/lib/admin-range"
 import { addDays, startOfDay, toDateKey } from "@/lib/dates"
+import { realBusiness } from "@/server/queries/income"
 
 const TZ = "America/Santiago"
-export const ADMIN_PAGE_SIZE = 50
+export const ADMIN_PAGE_SIZE = 25
 
-export async function getAdminStats(now = new Date()) {
+/** La foto de hoy y lo que pasó en el período, sin las cuentas de prueba. */
+export const getAdminStats = cache(async (range: AdminRange) => {
+  const now = new Date()
   const today = startOfDay(now, TZ)
   const d7 = addDays(today, -6, TZ)
   const d30 = addDays(today, -29, TZ)
-  const d14 = addDays(today, -13, TZ)
-
-  const [users, users7, users30, businesses, sales, expenses, products, active7, active30, recentSignups, usedToday, used7, used30] =
-    await Promise.all([
-      db.user.count(),
-      db.user.count({ where: { createdAt: { gte: d7 } } }),
-      db.user.count({ where: { createdAt: { gte: d30 } } }),
-      db.business.count({ where: { onboardingCompleted: true } }),
-      db.sale.count(),
-      db.expense.count(),
-      db.product.count(),
-      db.sale.groupBy({ by: ["businessId"], where: { createdAt: { gte: d7 } } }),
-      db.sale.groupBy({ by: ["businessId"], where: { createdAt: { gte: d30 } } }),
-      db.user.findMany({ where: { createdAt: { gte: d14 } }, select: { createdAt: true } }),
-      db.user.count({ where: { lastActiveAt: { gte: today } } }),
-      db.user.count({ where: { lastActiveAt: { gte: d7 } } }),
-      db.user.count({ where: { lastActiveAt: { gte: d30 } } }),
-    ])
-
-  // Registros por día (últimos 14 días)
-  const counts = new Map<string, number>()
-  for (const u of recentSignups) {
-    const key = toDateKey(u.createdAt, TZ)
-    counts.set(key, (counts.get(key) ?? 0) + 1)
+  const real = { isTest: false }
+  const inRange = { gte: range.from, lt: range.to }
+  const [users, tests, usedToday, used7, used30, businesses, selling, newBusinesses, previousSignups, activity, days] = await Promise.all([
+    db.user.count({ where: real }),
+    db.user.count({ where: { isTest: true } }),
+    db.user.count({ where: { ...real, lastActiveAt: { gte: today } } }),
+    db.user.count({ where: { ...real, lastActiveAt: { gte: d7 } } }),
+    db.user.count({ where: { ...real, lastActiveAt: { gte: d30 } } }),
+    db.business.count({ where: { ...realBusiness, onboardingCompleted: true } }),
+    db.business.count({ where: { ...realBusiness, sales: { some: { createdAt: { gte: d30 } } } } }),
+    db.business.count({ where: { ...realBusiness, onboardingCompleted: true, createdAt: inRange } }),
+    db.user.count({ where: { ...real, createdAt: { gte: range.previous.from, lt: range.previous.to } } }),
+    Promise.all([
+      db.sale.count({ where: { business: realBusiness, createdAt: inRange } }),
+      db.expense.count({ where: { business: realBusiness, createdAt: inRange } }),
+    ]),
+    db.$queryRaw<{ day: string; count: bigint }[]>`
+      SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${TZ}, 'YYYY-MM-DD') AS day, COUNT(*) AS count
+      FROM "user" WHERE NOT "isTest" AND "createdAt" >= ${range.from} AND "createdAt" < ${range.to} GROUP BY 1`,
+  ])
+  const byDay = new Map(days.map((d) => [d.day, Number(d.count)]))
+  // Períodos largos: una barra por semana, para que se lea.
+  const size = range.days > 45 ? (range.days > 210 ? 30 : 7) : 1
+  const bars: { key: string; from: Date; to: Date; count: number }[] = []
+  for (let i = 0; i < range.days; i += size) {
+    const from = addDays(range.from, i, TZ)
+    const last = Math.min(i + size, range.days) - 1
+    let count = 0
+    for (let k = i; k <= last; k++) count += byDay.get(toDateKey(addDays(range.from, k, TZ), TZ)) ?? 0
+    bars.push({ key: toDateKey(from, TZ), from, to: addDays(range.from, last, TZ), count })
   }
-  const signupsByDay = Array.from({ length: 14 }, (_, i) => {
-    const day = addDays(d14, i, TZ)
-    const key = toDateKey(day, TZ)
-    return { key, day, count: counts.get(key) ?? 0 }
-  })
+  return { users, tests, usedToday, used7, used30, businesses, selling, newBusinesses, signups: bars.reduce((n, b) => n + b.count, 0), previousSignups, sales: activity[0], expenses: activity[1], bars, barDays: size }
+})
 
-  return {
-    users,
-    users7,
-    users30,
-    businesses,
-    sales,
-    expenses,
-    products,
-    active7: active7.length,
-    active30: active30.length,
-    /** Personas que entraron a la app hoy, en 7 y en 30 días. */
-    usedToday,
-    used7,
-    used30,
-    signupsByDay,
-  }
-}
+/** Contadores del menú lateral: pocos y livianos, porque acompañan a todas las vistas. */
+export const getNavCounts = cache(async () => {
+  const now = new Date()
+  const [tickets, errors, expired, unverified, sellers, review, waiting, unsent] = await Promise.all([
+    db.supportTicket.count({ where: { status: "OPEN" } }),
+    db.errorLog.count({ where: { createdAt: { gte: new Date(now.getTime() - 86_400_000) } } }),
+    db.business.count({ where: { ...realBusiness, plan: { not: "FREE" }, planExpiresAt: { lte: now } } }),
+    db.user.count({ where: { emailVerified: false, verifyRemindedAt: null } }),
+    db.seller.count({ where: { commissions: { some: { status: "PENDING", availableAt: { lte: now } } } } }),
+    db.mlOrder.count({ where: { reviewReason: { not: null }, reviewedAt: null } }),
+    db.mlOrder.count({ where: { pendingUnits: { gt: 0 }, reviewReason: null } }),
+    db.activationCode.count({ where: { status: "RESERVED", sentAt: null, mlOrderId: { not: null } } }),
+  ])
+  return { tickets, errors, expired, unverified, sellers, licenses: review + waiting + unsent }
+})
+export type NavCounts = Awaited<ReturnType<typeof getNavCounts>>
 
 export const ACTIVITY_FILTERS = [
   { value: "todos", label: "Todos" },
@@ -65,6 +72,7 @@ export const ACTIVITY_FILTERS = [
   { value: "semana", label: "Activos 7 días" },
   { value: "inactivos", label: "Sin entrar hace 14+ días" },
   { value: "sin-confirmar", label: "Correo sin confirmar" },
+  { value: "prueba", label: "Cuentas de prueba" },
 ] as const
 export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number]["value"]
 
@@ -111,7 +119,9 @@ export async function listAdminUsers({
           ? { OR: [{ lastActiveAt: null }, { lastActiveAt: { lt: addDays(today, -13, TZ) } }] }
           : activity === "sin-confirmar"
             ? { emailVerified: false }
-            : {}
+            : activity === "prueba"
+              ? { isTest: true }
+              : {}
   const where = {
     AND: [
       q
@@ -131,7 +141,7 @@ export async function listAdminUsers({
     db.user.count({ where }),
     db.user.findMany({
       where,
-      orderBy: activity === "todos" ? { createdAt: "desc" } : { lastActiveAt: { sort: "desc", nulls: "last" } },
+      orderBy: [activity === "todos" ? { createdAt: "desc" } : { lastActiveAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],
       skip: all ? 0 : (page - 1) * ADMIN_PAGE_SIZE,
       take: all ? 10_000 : ADMIN_PAGE_SIZE,
       select: {
@@ -139,6 +149,7 @@ export async function listAdminUsers({
         name: true,
         email: true,
         emailVerified: true,
+        isTest: true,
         createdAt: true,
         marketingOptIn: true,
         signupSource: true,
@@ -212,36 +223,25 @@ export async function getBusinessActivity(businessIds: string[]) {
   return out
 }
 
-export async function getRecentErrors() {
-  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
-  const [rows, last24, total] = await Promise.all([
-    db.errorLog.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
-    db.errorLog.count({ where: { createdAt: { gte: dayAgo } } }),
+export const ERRORS_PAGE_SIZE = 20
+
+export async function listErrors(page: number) {
+  const [rows, total] = await Promise.all([
+    db.errorLog.findMany({ orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (page - 1) * ERRORS_PAGE_SIZE, take: ERRORS_PAGE_SIZE, select: { id: true, source: true, message: true, digest: true, path: true, method: true, createdAt: true } }),
     db.errorLog.count(),
   ])
-  return { rows, last24, total }
+  return { rows, total, pages: Math.max(1, Math.ceil(total / ERRORS_PAGE_SIZE)) }
 }
 
 export async function listCoupons() {
-  const [coupons, redemptions] = await Promise.all([
+  const [coupons, paid] = await Promise.all([
     db.coupon.findMany({ orderBy: { createdAt: "desc" }, include: { _count: { select: { redemptions: true } } } }),
-    db.couponRedemption.findMany({ select: { couponId: true, createdAt: true, business: { select: { planPayments: { select: { amount: true, chargedAt: true } } } } } }),
+    // Lo que pagaron los negocios después de usar cada código.
+    db.$queryRaw<{ couponId: string; paid: bigint }[]>`
+      SELECT r."couponId", SUM(p."amount") AS paid FROM "coupon_redemption" r
+      JOIN "subscription_payment" p ON p."businessId" = r."businessId" AND p."chargedAt" >= r."createdAt" AND p."currency" = 'CLP'
+      GROUP BY r."couponId"`,
   ])
-  // Lo que pagaron los negocios después de usar cada código.
-  const paid = new Map<string, number>()
-  for (const r of redemptions) {
-    const sum = r.business.planPayments.reduce((n, p) => (p.chargedAt >= r.createdAt ? n + p.amount : n), 0)
-    paid.set(r.couponId, (paid.get(r.couponId) ?? 0) + sum)
-  }
-  return coupons.map((c) => ({ ...c, paid: paid.get(c.id) ?? 0 }))
-}
-
-/** Negocios con plan Pro o Empresa (vigente o vencido), para el resumen de suscripciones. */
-export async function getPlanCounts(now = new Date()) {
-  const [pro, business, expired] = await Promise.all([
-    db.business.count({ where: { plan: "PRO", OR: [{ planExpiresAt: null }, { planExpiresAt: { gt: now } }] } }),
-    db.business.count({ where: { plan: "BUSINESS", OR: [{ planExpiresAt: null }, { planExpiresAt: { gt: now } }] } }),
-    db.business.count({ where: { plan: { not: "FREE" }, planExpiresAt: { lte: now } } }),
-  ])
-  return { pro, business, expired }
+  const byId = new Map(paid.map((p) => [p.couponId, Number(p.paid)]))
+  return coupons.map((c) => ({ ...c, paid: byId.get(c.id) ?? 0 }))
 }

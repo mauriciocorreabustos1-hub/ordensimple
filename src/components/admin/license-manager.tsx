@@ -18,6 +18,7 @@ import {
   retryActivationCodeMessage,
   voidActivationCode,
 } from "@/server/actions/licenses"
+import { revealSensitive } from "@/server/actions/admin-customers"
 import { cn } from "@/lib/utils"
 
 export type LicenseStatus = "AVAILABLE" | "RESERVED" | "USED" | "VOID"
@@ -107,12 +108,25 @@ function StatusTag({ status }: { status: LicenseStatus }) {
 }
 
 /** El código como una etiqueta: letra de máquina y botón para copiarlo. */
-function CodeTag({ code, muted }: { code: string; muted?: boolean }) {
+function CodeTag({ code: initial, id, muted }: { code: string; /** Si viene, el código está tapado: se pide completo al copiarlo. */ id?: string; muted?: boolean }) {
+  const [shown, setShown] = React.useState<string | null>(null)
+  const [pending, start] = React.useTransition()
+  const code = shown ?? initial
+  const onClick = () => {
+    if (!id || shown) return void copy(code)
+    start(async () => {
+      const r = await revealSensitive({ kind: "codigo", id })
+      if (!r.ok || !r.data) return void toast.error(r.message ?? "No se pudo mostrar")
+      setShown(r.data.value)
+      await copy(r.data.value)
+    })
+  }
   return (
     <button
       type="button"
-      onClick={() => copy(code)}
-      title="Copiar código"
+      disabled={pending}
+      onClick={onClick}
+      title={id && !shown ? "Ver y copiar el código. Queda anotado en el registro." : "Copiar código"}
       className={cn(
         "group inline-flex items-center gap-1.5 rounded-md border border-dashed bg-background px-2 py-1 font-mono text-sm tracking-wider transition-colors hover:border-primary hover:text-primary",
         muted && "text-muted-foreground",
@@ -273,7 +287,7 @@ function CodeLine({ row, onVoid, onDeliver }: { row: LicenseCodeRow; onVoid: (r:
   return (
     <li className="grid gap-2 border-b px-3 py-3 last:border-b-0 @3xl:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto] @3xl:items-center">
       <div className="flex flex-wrap items-center gap-2">
-        <CodeTag code={row.code} muted={row.status === "VOID"} />
+        <CodeTag code={row.code} id={row.id} muted={row.status === "VOID"} />
         <StatusTag status={row.status} />
       </div>
       <div className="min-w-0 space-y-0.5 text-xs text-muted-foreground">
@@ -347,12 +361,12 @@ function RecheckOrder() {
   )
 }
 
-export function LicenseManager({ data }: { data: LicenseAdminData }) {
+export function LicenseManager({ data, pager }: { data: LicenseAdminData; pager?: React.ReactNode }) {
   const [voiding, setVoiding] = React.useState<LicenseCodeRow | null>(null)
   const [delivering, setDelivering] = React.useState<LicenseCodeRow | null>(null)
   const { pending, run } = useAction()
   const { counts, ml } = data
-  const href = (filter: string) => `/admin?${new URLSearchParams({ ...(filter !== "todos" ? { codigos: filter } : {}), ...(data.q ? { codigo: data.q } : {}) })}#licencias`
+  const href = (filter: string) => `/admin/codigos?${new URLSearchParams({ ...(filter !== "todos" ? { codigos: filter } : {}), ...(data.q ? { codigo: data.q } : {}) })}`
   const flash = data.flash ? FLASH[data.flash] : null
   const attention = data.review.length + data.waiting.length + data.unsent.length
 
@@ -392,7 +406,7 @@ export function LicenseManager({ data }: { data: LicenseAdminData }) {
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {o.codes.map((c) => (
                         <span key={c.id} className="inline-flex items-center gap-1.5">
-                          <CodeTag code={c.code} />
+                          <CodeTag code={c.code} id={c.id} />
                           <StatusTag status={c.status} />
                         </span>
                       ))}
@@ -439,7 +453,7 @@ export function LicenseManager({ data }: { data: LicenseAdminData }) {
                   <p className="font-medium">
                     Código sin enviar de la venta <span className="font-mono">{row.mlOrderId}</span>
                   </p>
-                  <CodeTag code={row.code} />
+                  <CodeTag code={row.code} id={row.id} />
                   {row.lastError ? <p className="text-xs text-destructive">{row.lastError}</p> : <p className="text-xs text-muted-foreground">Enviándose…</p>}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -525,7 +539,7 @@ export function LicenseManager({ data }: { data: LicenseAdminData }) {
           <h4 className="text-sm font-semibold">
             Códigos <span className="font-normal text-muted-foreground">({data.matching.toLocaleString("es-CL")})</span>
           </h4>
-          <form action="/admin#licencias" className="flex gap-2">
+          <form action="/admin/codigos" className="flex gap-2">
             {data.filter !== "todos" ? <input type="hidden" name="codigos" value={data.filter} /> : null}
             <Input name="codigo" defaultValue={data.q} placeholder="Código, venta o correo" aria-label="Buscar código" className="h-9 w-56 max-w-full" />
             <Button type="submit" variant="outline" size="sm" className="h-9">
@@ -559,11 +573,11 @@ export function LicenseManager({ data }: { data: LicenseAdminData }) {
                 <CodeLine key={row.id} row={row} onVoid={setVoiding} onDeliver={setDelivering} />
               ))}
             </ul>
-            {data.matching > data.codes.length ? <p className="border-t px-3 py-2 text-xs text-muted-foreground">Se muestran los 100 más recientes. Busca para encontrar otros.</p> : null}
           </div>
         ) : (
           <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{data.q || data.filter !== "todos" ? "No hay códigos con ese filtro." : "Todavía no hay códigos. Genera los primeros arriba."}</p>
         )}
+        {pager}
       </section>
 
       <section className="space-y-3">

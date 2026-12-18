@@ -5,6 +5,7 @@ import Link from "next/link"
 import { BellRing, FlaskConical, Loader2, Mail, Send, TicketPercent } from "lucide-react"
 import { toast } from "sonner"
 import { PlanDialog } from "@/components/admin/plan-dialog"
+import { Reveal } from "@/components/admin/reveal"
 import { Field } from "@/components/app/field"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -113,9 +114,12 @@ export function ExpiredPlans({ rows, coupons, autoOpen }: { rows: ExpiredRow[]; 
               </p>
               <p className="truncate text-xs text-muted-foreground">
                 {r.owner ? (
-                  <Link href={`/admin/usuarios/${r.owner.id}`} className="hover:text-foreground hover:underline">
-                    {r.owner.name} · {r.owner.email}
-                  </Link>
+                  <>
+                    <Link href={`/admin/usuarios/${r.owner.id}`} className="hover:text-foreground hover:underline">
+                      {r.owner.name}
+                    </Link>
+                    , <Reveal kind="correo" id={r.owner.id} masked={r.owner.email} label={`Ver el correo de ${r.owner.name}`} />
+                  </>
                 ) : (
                   "Sin dueño"
                 )}
@@ -140,7 +144,7 @@ export function ExpiredPlans({ rows, coupons, autoOpen }: { rows: ExpiredRow[]; 
               <PlanDialog businessId={r.id} businessName={r.name} currentPlan="FREE" expiresLabel={null} />
               {r.owner ? (
                 <Button variant="ghost" size="sm" asChild>
-                  <Link href={`/admin?para=${r.owner.id}#correo-directo`} aria-label={`Escribirle a ${r.owner.name}`}>
+                  <Link href={`/admin/correos?para=${r.owner.id}#correo-directo`} aria-label={`Escribirle a ${r.owner.name}`}>
                     <Mail /> Escribirle
                   </Link>
                 </Button>

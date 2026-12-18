@@ -5,12 +5,13 @@ import { z } from "zod"
 import { db } from "@/lib/db"
 import { getAppUrl } from "@/lib/app-url"
 import { formatDate } from "@/lib/dates"
-import { sendEmail, sendEmailBatch } from "@/lib/email"
+import { sendEmail } from "@/lib/email"
 import { directEmail, promoEmail } from "@/lib/email-templates"
 import { checkoutPath, PLANS } from "@/lib/plans"
 import { unsubscribeUrl } from "@/lib/unsubscribe"
 import { requireAdmin } from "@/server/admin"
 import { audited } from "@/server/audit"
+import { sendCampaignEmails } from "@/server/campaign-mail"
 import { EXPIRED_COOLDOWN_DAYS, EXPIRED_KINDS, listExpiredPlans, type ExpiredPlanRow } from "@/server/queries/expired-plans"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -30,9 +31,13 @@ export type ExpiredEmailInput = z.input<typeof schema>
 
 const TZ = "America/Santiago"
 
+const planUrl = (plan: ExpiredPlanRow["plan"]) => `${getAppUrl()}${checkoutPath(plan === "BUSINESS" ? "empresa" : "pro")}`
+/** Adónde va el botón: a canjear el código ofrecido o a contratar de nuevo el plan que tenía. */
+const destination = (d: z.output<typeof schema>, b: ExpiredPlanRow) =>
+  d.kind === "oferta" ? `${getAppUrl()}/dashboard/plan?codigo=${encodeURIComponent(d.couponCode ?? "")}#canjear` : planUrl(b.plan)
+
 /** Arma el correo de un negocio: reemplaza {negocio}, {plan}, {fecha} y {codigo} ({nombre} lo pone la plantilla). */
-function build(d: z.output<typeof schema>, b: ExpiredPlanRow, to: { id: string; name: string; email: string }) {
-  const app = getAppUrl()
+function build(d: z.output<typeof schema>, b: ExpiredPlanRow, to: { id: string; name: string; email: string }, url = destination(d, b)) {
   const fill = (s: string) =>
     s
       .replaceAll("{negocio}", b.name)
@@ -51,7 +56,7 @@ function build(d: z.output<typeof schema>, b: ExpiredPlanRow, to: { id: string; 
         body,
         couponCode: d.couponCode,
         buttonLabel: fill(d.buttonLabel),
-        buttonUrl: `${app}/dashboard/plan?codigo=${encodeURIComponent(d.couponCode ?? "")}#canjear`,
+        buttonUrl: url,
         unsubscribeUrl: unsub,
       }),
       headers: {
@@ -62,7 +67,7 @@ function build(d: z.output<typeof schema>, b: ExpiredPlanRow, to: { id: string; 
   }
   return {
     to: to.email,
-    ...directEmail({ name: to.name, subject, body, buttonLabel: fill(d.buttonLabel), buttonUrl: `${app}${checkoutPath(b.plan === "BUSINESS" ? "empresa" : "pro")}` }),
+    ...directEmail({ name: to.name, subject, body, buttonLabel: fill(d.buttonLabel), buttonUrl: url }),
   }
 }
 
@@ -139,9 +144,8 @@ export async function sendExpiredPlanEmails(input: ExpiredEmailInput): Promise<A
         createdBy: admin.email,
       },
     })
-    const { sent, failed } = await sendEmailBatch(unique.map((t) => build(d, t.row, t.owner)))
-    await db.emailCampaign.update({ where: { id: campaign.id }, data: { sentCount: sent, failedCount: failed, sentAt: new Date() } })
-    revalidatePath("/admin")
+    const { sent, failed } = await sendCampaignEmails(campaign.id, unique.map((t) => ({ userId: t.owner.id, url: destination(d, t.row), build: (url) => build(d, t.row, t.owner, url ?? undefined) })))
+    revalidatePath("/admin", "layout")
     if (sent === 0) return { ok: false, message: "No se pudo enviar el correo. Revisa la configuración de Resend." }
     const head = d.kind === "oferta" ? `Oferta enviada a ${sent} ${sent === 1 ? "persona" : "personas"}` : `Recordatorio enviado a ${sent} ${sent === 1 ? "persona" : "personas"}`
     return audited("Escribió a planes vencidos", { ok: true, message: [head, failed ? `${failed} fallaron` : null, ...notes].filter(Boolean).join(" · ") })

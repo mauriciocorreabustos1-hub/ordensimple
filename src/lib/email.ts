@@ -38,13 +38,15 @@ export async function sendEmail({ to, subject, text, html, replyTo }: EmailInput
 }
 
 /**
- * Envío masivo: Resend acepta hasta 100 correos por llamada. Devuelve cuántos salieron y cuántos fallaron.
+ * Envío masivo: Resend acepta hasta 100 correos por llamada. Devuelve cuántos salieron y cuántos fallaron,
+ * y en `ids`, en el mismo orden: el id de Resend, null si salió sin id, o false si no salió.
  * Sin RESEND_API_KEY (desarrollo) solo los muestra en la consola.
  */
 export async function sendEmailBatch(emails: EmailInput[]) {
   const apiKey = process.env.RESEND_API_KEY
   let sent = 0
   let failed = 0
+  const ids: (string | null | false)[] = []
 
   for (let i = 0; i < emails.length; i += 100) {
     const chunk = emails.slice(i, i + 100)
@@ -52,10 +54,12 @@ export async function sendEmailBatch(emails: EmailInput[]) {
       if (process.env.NODE_ENV === "production") {
         console.error("[email] RESEND_API_KEY no está configurado; no se envió el lote.")
         failed += chunk.length
+        ids.push(...chunk.map(() => false as const))
         continue
       }
       for (const e of chunk) console.info(`\n[email] Para: ${e.to}\n[email] Asunto: ${e.subject}\n${e.text}\n`)
       sent += chunk.length
+      ids.push(...chunk.map(() => null))
       continue
     }
 
@@ -74,13 +78,17 @@ export async function sendEmailBatch(emails: EmailInput[]) {
         })),
       ),
     })
-    if (res.ok) sent += chunk.length
-    else {
+    if (res.ok) {
+      sent += chunk.length
+      const body = (await res.json().catch(() => null)) as { data?: { id?: string }[] } | null
+      ids.push(...chunk.map((_, k) => body?.data?.[k]?.id ?? null))
+    } else {
       failed += chunk.length
+      ids.push(...chunk.map(() => false as const))
       console.error("[email] Error en envío masivo:", res.status, await res.text())
     }
     // Resend permite pocas llamadas por segundo.
     if (i + 100 < emails.length) await new Promise((r) => setTimeout(r, 600))
   }
-  return { sent, failed }
+  return { sent, failed, ids }
 }

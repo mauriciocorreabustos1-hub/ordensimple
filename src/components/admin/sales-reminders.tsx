@@ -8,9 +8,10 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { REMINDER_TEMPLATES, type ReminderKey } from "@/lib/reminder-templates"
 import { sendSalesReminders, sendSalesReminderTest } from "@/server/actions/sales-reminders"
 
-export type Segment = "configurar" | "primera" | "volver"
+export type Segment = ReminderKey
 
 export type SegmentCard = {
   key: Segment
@@ -19,28 +20,6 @@ export type SegmentCard = {
   count: number
   sample: string[]
   skipped: { cooling: number; noTips: number; series: number }
-}
-
-/** Texto sugerido de cada grupo: se puede cambiar antes de enviar. */
-const TEMPLATES: Record<Segment, { subject: string; body: string; button: string; where: string }> = {
-  configurar: {
-    subject: "{nombre}, te falta un paso para ordenar tu negocio",
-    body: "Hola, {nombre}:\n\nCreaste tu cuenta en OrdenSimple, pero todavía no configuras tu negocio. Son 2 minutos: el nombre, el rubro y listo.\n\nDespués anotas tus ventas y gastos desde el celular y ves cuánto te queda cada día.",
-    button: "Configurar mi negocio",
-    where: "Lleva a configurar el negocio.",
-  },
-  primera: {
-    subject: "{nombre}, anota tu primera venta en 10 segundos",
-    body: "Hola, {nombre}:\n\n{negocio} ya está listo en OrdenSimple. Falta lo más importante: anotar tu primera venta.\n\nToca el botón, escribe el monto y elige cómo te pagaron. No necesitas cargar productos antes.",
-    button: "Anotar mi primera venta",
-    where: "Abre directo Registrar venta.",
-  },
-  volver: {
-    subject: "{nombre}, ¿cómo van las ventas de {negocio}?",
-    body: "Hola, {nombre}:\n\nHace {dias} días que no anotas ventas en {negocio}. Si vendiste, anótalas ahora: puedes registrar el total del día como una sola venta.\n\nAsí tus números quedan al día y sabes cuánto te quedó este mes.",
-    button: "Anotar una venta",
-    where: "Abre directo Registrar venta.",
-  },
 }
 
 /** Recordatorios para que anoten ventas, por grupo. `autoOpen` abre el de un grupo al llegar (desde "Qué revisar"). */
@@ -112,17 +91,17 @@ export function RemindUserButton({ userId, name, segment }: { userId: string; na
 
 function ReminderComposer({ segment, count, userIds, who, onClose }: { segment: Segment | null; count: number; userIds?: string[]; who?: string; onClose: () => void }) {
   const k = segment ?? "primera"
-  const [subject, setSubject] = React.useState(TEMPLATES[k].subject)
-  const [body, setBody] = React.useState(TEMPLATES[k].body)
-  const [button, setButton] = React.useState(TEMPLATES[k].button)
+  const [subject, setSubject] = React.useState(REMINDER_TEMPLATES[k].subject)
+  const [body, setBody] = React.useState(REMINDER_TEMPLATES[k].body)
+  const [button, setButton] = React.useState(REMINDER_TEMPLATES[k].button)
   const [pending, setPending] = React.useState<"test" | "send" | null>(null)
   // Al abrir otro grupo, vuelve su texto sugerido.
   const [shown, setShown] = React.useState(k)
   if (shown !== k) {
     setShown(k)
-    setSubject(TEMPLATES[k].subject)
-    setBody(TEMPLATES[k].body)
-    setButton(TEMPLATES[k].button)
+    setSubject(REMINDER_TEMPLATES[k].subject)
+    setBody(REMINDER_TEMPLATES[k].body)
+    setButton(REMINDER_TEMPLATES[k].button)
   }
   const input = { segment: k, subject, body, buttonLabel: button, userIds }
   const run = async (mode: "test" | "send") => {
@@ -160,7 +139,7 @@ function ReminderComposer({ segment, count, userIds, who, onClose }: { segment: 
           <Field label="Mensaje" htmlFor="rec-body" hint="Deja una línea en blanco entre párrafos.">
             <Textarea id="rec-body" value={body} onChange={(e) => setBody(e.target.value)} rows={7} maxLength={5000} />
           </Field>
-          <Field label="Texto del botón" htmlFor="rec-button" hint={TEMPLATES[k].where}>
+          <Field label="Texto del botón" htmlFor="rec-button" hint={REMINDER_TEMPLATES[k].where}>
             <Input id="rec-button" value={button} onChange={(e) => setButton(e.target.value)} maxLength={40} />
           </Field>
         </div>

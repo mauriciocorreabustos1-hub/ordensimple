@@ -48,7 +48,7 @@ export async function saveSellerProgram(input: z.input<typeof programSchema>): P
   } catch (error) {
     return toActionError(error)
   }
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   return audited("Cambió el programa de vendedores", { ok: true, message: "Programa de vendedores guardado. Rige para los próximos pagos." })
 }
 
@@ -83,7 +83,7 @@ export async function createSeller(input: z.input<typeof sellerSchema>): Promise
       code = `${code}-${n}`
     }
     await db.seller.create({ data: { name: d.name, email: d.email, phone: d.phone || null, note: d.note || null, code } })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Creó un vendedor", { ok: true, message: `Vendedor creado. Su enlace: ordensimple.cl/v/${code}`, data: { code } })
   } catch (error) {
     return toActionError(error)
@@ -99,7 +99,7 @@ export async function setSellerActive(id: string, active: boolean): Promise<Acti
   } catch (error) {
     return toActionError(error)
   }
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   return audited("Cambió un vendedor", { ok: true, message: active ? "Vendedor activado" : "Vendedor desactivado: su enlace deja de funcionar, pero sus comisiones ganadas se mantienen." }, `${name}: ${active ? "activado" : "desactivado"}`)
 }
 
@@ -110,7 +110,7 @@ export async function markSellerPaid(sellerId: string): Promise<ActionResult> {
   try {
     const r = await db.sellerCommission.updateMany({ where: { sellerId, status: "PENDING", availableAt: { lte: new Date() } }, data: { status: "PAID", paidAt: new Date() } })
     if (!r.count) return { ok: false, message: "No hay comisiones por pagar a este vendedor." }
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Marcó comisiones pagadas", { ok: true, message: `${r.count} ${r.count === 1 ? "comisión marcada" : "comisiones marcadas"} como pagadas.` }, `${(await db.seller.findUnique({ where: { id: sellerId }, select: { name: true } }))?.name ?? "Vendedor"}: ${r.count}`)
   } catch (error) {
     return toActionError(error)
@@ -127,6 +127,6 @@ export async function voidCommission(id: string, note: string): Promise<ActionRe
   } catch (error) {
     return toActionError(error)
   }
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   return audited("Anuló una comisión", { ok: true, message: "Comisión anulada" }, note.trim() || null)
 }

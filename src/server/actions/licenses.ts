@@ -21,7 +21,7 @@ const generateSchema = z.object({
 const orderIdSchema = z.string().regex(/^\d{1,20}$/, "Número de venta inválido")
 
 function done(message: string, action: string, detail?: string) {
-  revalidatePath("/admin")
+  revalidatePath("/admin", "layout")
   return audited(action, { ok: true, message } as ActionResult, detail)
 }
 
@@ -47,7 +47,7 @@ export async function generateActivationCodes(input: z.input<typeof generateSche
         await logLicense(db, { kind: "error", mlOrderId: o.id, detail: `No se pudo entregar la venta pendiente ${o.id}: ${error instanceof Error ? error.message : String(error)}` })
       }
     }
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Generó códigos Pro permanente", {
       ok: true,
       message: `${codes.length} ${codes.length === 1 ? "código creado" : "códigos creados"}${delivered ? `. Se entregaron ${delivered} a ventas que esperaban` : ""}`,
@@ -89,8 +89,9 @@ export async function retryActivationCodeMessage(id: string): Promise<ActionResu
     const code = await db.activationCode.findUnique({ where: { id }, select: { mlOrderId: true, status: true, sentAt: true } })
     if (!code?.mlOrderId || code.status !== "RESERVED" || code.sentAt) return { ok: false, message: "Ese código no tiene un mensaje pendiente." }
     const r = await sendOrderCodes(code.mlOrderId, mercadoLibre, { retryDelaysMs: [0] })
-    revalidatePath("/admin")
-    return r.sent ? { ok: true, message: "Mensaje enviado al comprador" } : { ok: false, message: "Mercado Libre no aceptó el mensaje. Revisa el detalle del error en la lista." }
+    if (r.sent) return done("Mensaje enviado al comprador", "Reenvió un código Pro permanente", `Venta ${code.mlOrderId}`)
+    revalidatePath("/admin", "layout")
+    return { ok: false, message: "Mercado Libre no aceptó el mensaje. Revisa el detalle del error en la lista." }
   } catch (error) {
     return failed(error)
   }
@@ -104,9 +105,9 @@ export async function recheckMlOrder(orderId: string): Promise<ActionResult> {
   try {
     const r = await processMlOrder(parsed.data, mercadoLibre, { retryDelaysMs: [0, 1_000] })
     await logLicense(db, { kind: "notificacion", mlOrderId: parsed.data, detail: `Revisada a mano desde el panel: ${r.result === "procesada" ? `${r.assigned} asignados, ${r.sent} enviados` : r.reason}` })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     if (r.result === "procesada") {
-      return { ok: true, message: r.pendingUnits ? `Faltan ${r.pendingUnits} códigos: genera más` : r.failed ? "Códigos asignados, pero el mensaje falló" : "Venta al día" }
+      return audited("Revisó una venta de Mercado Libre", { ok: true, message: r.pendingUnits ? `Faltan ${r.pendingUnits} códigos: genera más` : r.failed ? "Códigos asignados, pero el mensaje falló" : "Venta al día" }, `Venta ${parsed.data}`)
     }
     return { ok: r.result !== "ignorada", message: r.reason }
   } catch (error) {
@@ -119,10 +120,10 @@ export async function checkMlSalesNow(): Promise<ActionResult> {
   await requireAdmin()
   try {
     const r = await retryMlDeliveries(mercadoLibre, { days: 30, retryDelaysMs: [0, 1_000] })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     if ("skipped" in r) return { ok: false, message: r.skipped }
     if ("error" in r) return { ok: false, message: `Mercado Libre no respondió: ${r.error}` }
-    return { ok: true, message: `${r.revisadas} ${r.revisadas === 1 ? "venta revisada" : "ventas revisadas"}${r.recuperadas ? `, ${r.recuperadas} recuperadas` : ""}${r.sent ? `, ${r.sent} mensajes enviados` : ""}${r.errores ? `, ${r.errores} con error` : ""}` }
+    return audited("Buscó ventas en Mercado Libre", { ok: true, message: `${r.revisadas} ${r.revisadas === 1 ? "venta revisada" : "ventas revisadas"}${r.recuperadas ? `, ${r.recuperadas} recuperadas` : ""}${r.sent ? `, ${r.sent} mensajes enviados` : ""}${r.errores ? `, ${r.errores} con error` : ""}` })
   } catch (error) {
     return failed(error)
   }

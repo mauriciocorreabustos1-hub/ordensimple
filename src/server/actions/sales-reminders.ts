@@ -2,14 +2,11 @@
 
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
-import { db } from "@/lib/db"
-import { getAppUrl } from "@/lib/app-url"
-import { sendEmail, sendEmailBatch } from "@/lib/email"
-import { reminderEmail } from "@/lib/email-templates"
-import { unsubscribeUrl } from "@/lib/unsubscribe"
+import { sendEmail } from "@/lib/email"
 import { requireAdmin } from "@/server/admin"
 import { audited } from "@/server/audit"
-import { getReminderSegments, REMINDER_COOLDOWN_DAYS, REMINDER_SEGMENTS, type ReminderPerson, type ReminderSegment } from "@/server/queries/sales-reminders"
+import { buildReminder, sendReminderCampaign } from "@/server/reminders"
+import { getReminderSegments, REMINDER_COOLDOWN_DAYS } from "@/server/queries/sales-reminders"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
 /** Máximo por envío, para no pasar el límite diario de correos (los demás quedan para otro día). */
@@ -24,24 +21,6 @@ const schema = z.object({
   userIds: z.array(z.string().min(1)).max(MAX_PER_SEND).optional(),
 })
 export type SalesReminderInput = z.input<typeof schema>
-
-const buttonUrl = (segment: ReminderSegment) => `${getAppUrl()}${segment === "configurar" ? "/onboarding" : "/dashboard?registrar=venta"}`
-
-function build(d: z.output<typeof schema>, person: Pick<ReminderPerson, "id" | "name" | "email" | "businessName" | "days">) {
-  const fill = (s: string) =>
-    s
-      .replaceAll("{negocio}", person.businessName ?? "tu negocio")
-      .replaceAll("{dias}", person.days !== null ? String(person.days) : "varios")
-  const unsub = unsubscribeUrl(person.id)
-  return {
-    to: person.email,
-    ...reminderEmail({ name: person.name, subject: fill(d.subject), body: fill(d.body), buttonLabel: fill(d.buttonLabel), buttonUrl: buttonUrl(d.segment), unsubscribeUrl: unsub }),
-    headers: {
-      "List-Unsubscribe": `<${unsub.replace("/baja?", "/api/baja?")}>, <mailto:contacto@ordensimple.cl?subject=baja>`,
-      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-    },
-  }
-}
 
 async function prepare(input: SalesReminderInput) {
   const parsed = schema.safeParse(input)
@@ -60,7 +39,7 @@ export async function sendSalesReminderTest(input: SalesReminderInput): Promise<
   if (r.error) return r.error
   const sample = r.people[0] ?? { id: admin.id, name: admin.name, email: admin.email, businessName: "Tu negocio", days: 20 }
   try {
-    const email = build(r.data, { ...sample, id: admin.id, email: admin.email })
+    const email = buildReminder(r.data, { ...sample, id: admin.id, email: admin.email })
     await sendEmail({ ...email, to: admin.email, subject: `[Prueba] ${email.subject}` })
     return { ok: true, message: `Te enviamos una prueba a ${admin.email}${r.people[0] ? ` (con los datos de ${r.people[0].name})` : ""}` }
   } catch (error) {
@@ -84,21 +63,8 @@ export async function sendSalesReminders(input: SalesReminderInput): Promise<Act
   }
   const batch = r.people.slice(0, MAX_PER_SEND)
   try {
-    const campaign = await db.emailCampaign.create({
-      data: {
-        subject: d.subject,
-        body: d.body,
-        buttonLabel: d.buttonLabel,
-        buttonUrl: buttonUrl(d.segment),
-        audience: REMINDER_SEGMENTS[d.segment].audience,
-        recipients: batch.length,
-        toEmails: batch.map((p) => p.email).join(", "),
-        createdBy: admin.email,
-      },
-    })
-    const { sent, failed } = await sendEmailBatch(batch.map((p) => build(d, p)))
-    await db.emailCampaign.update({ where: { id: campaign.id }, data: { sentCount: sent, failedCount: failed, sentAt: new Date() } })
-    revalidatePath("/admin")
+    const { sent, failed } = await sendReminderCampaign(d, batch, admin.email)
+    revalidatePath("/admin", "layout")
     if (sent === 0) return { ok: false, message: "No se pudo enviar el correo. Revisa la configuración de Resend." }
     const rest = r.people.length - batch.length
     return audited("Envió recordatorios", {

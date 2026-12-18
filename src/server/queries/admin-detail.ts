@@ -1,5 +1,6 @@
 import "server-only"
 import { db } from "@/lib/db"
+import type { AdminRange } from "@/lib/admin-range"
 import { addDays, formatDate, startOfDay, toDateKey } from "@/lib/dates"
 import { TRACKED_FEATURES } from "@/server/feature-usage"
 
@@ -76,6 +77,7 @@ export async function getAdminUserDetail(userId: string, businessId?: string) {
       name: true,
       email: true,
       emailVerified: true,
+      isTest: true,
       marketingOptIn: true,
       createdAt: true,
       lastActiveAt: true,
@@ -96,6 +98,7 @@ export async function getAdminUserDetail(userId: string, businessId?: string) {
               type: true,
               plan: true,
               planExpiresAt: true,
+              licenseCodeId: true,
               discountPercent: true,
               extraProducts: true,
               extraMembers: true,
@@ -186,13 +189,12 @@ async function getBusinessUsage(businessId: string, timezone: string, now = new 
 export type AdminUserDetail = NonNullable<Awaited<ReturnType<typeof getAdminUserDetail>>>
 
 /**
- * De dónde llegan las personas nuevas (últimos 90 días), y cuántas de cada origen avanzan:
+ * De dónde llegaron las personas nuevas del período, y cuántas de cada origen avanzan:
  * crearon su negocio, registraron una venta y pagan una suscripción.
  */
-export async function getOriginStats(now = new Date()) {
-  const since = addDays(startOfDay(now, TZ), -89, TZ)
+export async function getOriginStats(range: Pick<AdminRange, "from" | "to">) {
   const users = await db.user.findMany({
-    where: { createdAt: { gte: since } },
+    where: { isTest: false, createdAt: { gte: range.from, lt: range.to } },
     select: {
       signupSource: true,
       signupCampaign: true,
@@ -202,8 +204,7 @@ export async function getOriginStats(now = new Date()) {
           business: {
             select: {
               onboardingCompleted: true,
-              _count: { select: { sales: true } },
-              subscriptions: { where: { status: "authorized" }, select: { id: true }, take: 1 },
+              _count: { select: { sales: true, subscriptions: { where: { lastChargedAt: { not: null } } } } },
             },
           },
         },
@@ -218,7 +219,7 @@ export async function getOriginStats(now = new Date()) {
     r.users++
     if (b.some((x) => x.onboardingCompleted)) r.business++
     if (b.some((x) => x._count.sales > 0)) r.selling++
-    if (b.some((x) => x.subscriptions.length > 0)) r.paying++
+    if (b.some((x) => x._count.subscriptions > 0)) r.paying++
     rows.set(key, r)
   }
   return [...rows.values()].sort((a, b) => b.users - a.users)

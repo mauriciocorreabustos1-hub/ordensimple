@@ -60,7 +60,7 @@ export async function sendAnnouncement(input: AnnouncementInput): Promise<Action
     const a = await db.announcement.create({ data: { title, body, url, push, plan, activity, rubros, recipients: people.length, createdBy: admin.email } })
     await db.notification.createMany({ data: people.map((p) => ({ businessId: p.businessId, userId: p.userId, type: "SYSTEM" as const, title, body, url, announcementId: a.id })) })
     if (push) await sendPush(people.map((p) => p.userId), { title, body, url: url ?? "/dashboard", tag: `aviso-${a.id}` })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     const who = `${people.length} ${people.length === 1 ? "persona" : "personas"}`
     return audited("Envió un aviso", { ok: true, message: `Aviso enviado a ${who}` }, `“${title}” a ${who}`)
   } catch (error) {
@@ -75,7 +75,7 @@ export async function removeAnnouncement(id: string): Promise<ActionResult> {
   if (!parsed.success) return { ok: false, message: "Aviso no encontrado." }
   try {
     const a = await db.announcement.delete({ where: { id: parsed.data }, select: { title: true } })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Retiró un aviso", { ok: true, message: "Aviso retirado" }, `“${a.title}”`)
   } catch (error) {
     return toActionError(error)

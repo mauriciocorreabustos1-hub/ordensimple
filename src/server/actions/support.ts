@@ -30,7 +30,7 @@ const allowed = (userId: string) => allowAttempt(`soporte:${userId}`, 10, 60 * 6
 
 /** Le avisa al equipo por correo. Si el correo falla no se frena a la persona: la consulta ya quedó en el panel. */
 async function notifyTeam(subject: string, businessName: string, body: string) {
-  const text = `${businessName} escribió por Soporte.\n\n${subject}\n\n${body}\n\nResponde en: ${getAppUrl()}/admin#soporte`
+  const text = `${businessName} escribió por Soporte.\n\n${subject}\n\n${body}\n\nResponde en: ${getAppUrl()}/admin/soporte`
   await Promise.all(ownerEmails().map((to) => sendEmail({ to, subject: `Soporte: ${subject}`, text }).catch((e) => console.error("[soporte] correo al equipo", e))))
 }
 
@@ -96,7 +96,7 @@ export async function answerTicket(id: string, body: string): Promise<ActionResu
         console.error("[soporte] correo de respuesta", e)
       })
     }
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Respondió una consulta", { ok: true, message: mailed ? "Respuesta enviada" : "Respuesta guardada, pero el correo no salió" }, `${ticket.business.name}: ${ticket.subject}`)
   } catch (error) {
     return toActionError(error)
@@ -109,7 +109,7 @@ export async function closeTicket(id: string): Promise<ActionResult> {
   if (!parsed.success) return { ok: false, message: "Esa consulta ya no existe." }
   try {
     const t = await db.supportTicket.update({ where: { id: parsed.data }, data: { status: "CLOSED" }, select: { subject: true, business: { select: { name: true } } } })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return audited("Cerró una consulta", { ok: true, message: "Consulta cerrada" }, `${t.business.name}: ${t.subject}`)
   } catch (error) {
     return toActionError(error)

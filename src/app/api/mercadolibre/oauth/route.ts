@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url)
   const code = url.searchParams.get("code")
   const state = readMlState(url.searchParams.get("state") ?? "", admin.email)
-  if (!code || !state) redirect("/admin?ml=error#licencias")
+  if (!code || !state) redirect("/admin/codigos?ml=error")
   let ok = true
   try {
     const account = await connectMercadoLibre(code, state.verifier, admin.email)
@@ -19,5 +19,5 @@ export async function GET(request: Request) {
     console.error("[mercadolibre] no se pudo conectar", error)
     ok = false
   }
-  redirect(ok ? "/admin?ml=conectado#licencias" : "/admin?ml=error#licencias")
+  redirect(ok ? "/admin/codigos?ml=conectado" : "/admin/codigos?ml=error")
 }

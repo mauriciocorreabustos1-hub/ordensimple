@@ -22,7 +22,18 @@ const STATUS_OF: Record<Exclude<LicenseFilter, "todos">, ActivationCodeStatus> =
 }
 
 /** Todo lo de la sección Códigos del panel. */
-export async function getLicenseAdmin({ filter, q }: { filter: LicenseFilter; q: string }) {
+/** Conexión con Mercado Libre y códigos disponibles, para el resumen y el estado del sistema. */
+export async function getLicenseHealth() {
+  const [account, available] = await Promise.all([mercadoLibreAccount(), db.activationCode.count({ where: { status: "AVAILABLE" } })])
+  return { connected: Boolean(account), failing: account ? await connectionFailure(account.updatedAt) : null, available }
+}
+
+/** Sigue cortada si el último error es posterior a la última renovación de la sesión. */
+const connectionFailure = (since: Date) => db.licenseLog.findFirst({ where: { kind: "conexion_error", createdAt: { gt: since } }, orderBy: { createdAt: "desc" } })
+
+export const LICENSES_PAGE_SIZE = 25
+
+export async function getLicenseAdmin({ filter, q, page }: { filter: LicenseFilter; q: string; page: number }) {
   const search = q.trim().toUpperCase()
   const where: Prisma.ActivationCodeWhereInput = {
     ...(filter !== "todos" ? { status: STATUS_OF[filter] } : {}),
@@ -39,7 +50,7 @@ export async function getLicenseAdmin({ filter, q }: { filter: LicenseFilter; q:
   }
   const [counts, codes, matching, review, waiting, unsent, logs, account] = await Promise.all([
     db.activationCode.groupBy({ by: ["status"], _count: true }),
-    db.activationCode.findMany({ where, orderBy: { createdAt: "desc" }, take: 100 }),
+    db.activationCode.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (page - 1) * LICENSES_PAGE_SIZE, take: LICENSES_PAGE_SIZE }),
     db.activationCode.count({ where }),
     db.mlOrder.findMany({ where: { reviewReason: { not: null }, reviewedAt: null }, orderBy: { updatedAt: "desc" }, take: 30 }),
     db.mlOrder.findMany({ where: { pendingUnits: { gt: 0 }, reviewReason: null }, orderBy: { updatedAt: "desc" }, take: 30 }),
@@ -50,13 +61,13 @@ export async function getLicenseAdmin({ filter, q }: { filter: LicenseFilter; q:
   const reviewCodes = review.length
     ? await db.activationCode.findMany({ where: { mlOrderId: { in: review.map((o) => o.id) }, status: { not: "VOID" } }, select: { id: true, code: true, status: true, mlOrderId: true } })
     : []
-  // Sigue cortada si el último error es posterior a la última renovación de la sesión.
-  const lastFailure = account ? await db.licenseLog.findFirst({ where: { kind: "conexion_error", createdAt: { gt: account.updatedAt } }, orderBy: { createdAt: "desc" } }) : null
+  const lastFailure = account ? await connectionFailure(account.updatedAt) : null
   const count = (s: ActivationCodeStatus) => counts.find((c) => c.status === s)?._count ?? 0
   return {
     counts: { available: count("AVAILABLE"), reserved: count("RESERVED"), used: count("USED"), void: count("VOID") },
     codes,
     matching,
+    pages: Math.max(1, Math.ceil(matching / LICENSES_PAGE_SIZE)),
     review: review.map((o) => ({ ...o, codes: reviewCodes.filter((c) => c.mlOrderId === o.id) })),
     waiting,
     unsent,

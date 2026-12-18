@@ -3,16 +3,16 @@ import { db } from "@/lib/db"
 import { commissionState } from "@/lib/sellers"
 import { getSellerProgram } from "@/server/sellers"
 
-/** Clientes de un vendedor con su estado: se registró, usa la app o paga el plan. */
-async function clientsOf(sellerId: string) {
+/** Clientes de cada vendedor con su estado: se registró, usa la app o paga el plan. En una consulta para todos. */
+async function clientsBySeller(sellerIds: string[]) {
   const rows = await db.business.findMany({
-    where: { sellerId },
+    where: { sellerId: { in: sellerIds } },
     orderBy: { sellerAssignedAt: "desc" },
-    take: 300,
+    take: 2000,
     select: {
       id: true,
+      sellerId: true,
       name: true,
-      plan: true,
       sellerAssignedAt: true,
       _count: { select: { sales: true } },
       subscriptions: { where: { status: { in: ["authorized", "paused"] } }, select: { plan: true, amount: true }, take: 1 },
@@ -20,6 +20,7 @@ async function clientsOf(sellerId: string) {
   })
   return rows.map((b) => ({
     id: b.id,
+    sellerId: b.sellerId,
     name: b.name,
     since: b.sellerAssignedAt,
     status: b.subscriptions.length ? ("paga" as const) : b._count.sales > 0 ? ("usa" as const) : ("registrado" as const),
@@ -49,9 +50,9 @@ export async function getSellersAdmin(now = new Date()) {
       },
     }),
   ])
-  const rows = await Promise.all(
-    sellers.map(async (s) => {
-      const clients = await clientsOf(s.id)
+  const allClients = await clientsBySeller(sellers.map((s) => s.id))
+  const rows = sellers.map((s) => {
+      const clients = allClients.filter((c) => c.sellerId === s.id)
       return {
         id: s.id,
         name: s.name,
@@ -75,8 +76,7 @@ export async function getSellersAdmin(now = new Date()) {
           note: c.note,
         })),
       }
-    }),
-  )
+    })
   return { program, sellers: rows }
 }
 

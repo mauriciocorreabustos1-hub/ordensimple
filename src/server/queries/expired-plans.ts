@@ -1,5 +1,6 @@
 import "server-only"
 import { db } from "@/lib/db"
+import { realBusiness } from "@/server/queries/income"
 
 /** Tipos de correo a planes vencidos (se guardan en el historial de correos con este "público"). */
 export const EXPIRED_KINDS = { aviso: "VENCIDO_AVISO", oferta: "VENCIDO_OFERTA" } as const
@@ -15,7 +16,7 @@ export const EXPIRED_COOLDOWN_DAYS = 7
 export async function listExpiredPlans(now = new Date()) {
   const [rows, notices] = await Promise.all([
     db.business.findMany({
-      where: { plan: { not: "FREE" }, planExpiresAt: { lte: now } },
+      where: { plan: { not: "FREE" }, planExpiresAt: { lte: now }, ...realBusiness },
       orderBy: { planExpiresAt: "desc" },
       take: 200,
       select: {
@@ -23,8 +24,6 @@ export async function listExpiredPlans(now = new Date()) {
         name: true,
         plan: true,
         planExpiresAt: true,
-        _count: { select: { sales: true } },
-        sales: { orderBy: { date: "desc" }, take: 1, select: { date: true } },
         members: {
           where: { role: "OWNER" },
           take: 1,
@@ -38,6 +37,10 @@ export async function listExpiredPlans(now = new Date()) {
       select: { audience: true, toEmails: true, createdAt: true, couponCode: true },
     }),
   ])
+
+  const sales = new Map(
+    (await db.sale.groupBy({ by: ["businessId"], where: { businessId: { in: rows.map((b) => b.id) } }, _count: true, _max: { date: true } })).map((s) => [s.businessId, s]),
+  )
 
   // Último aviso por correo (el historial guarda los destinatarios separados por coma).
   const last = new Map<string, { at: Date; kind: ExpiredKind; coupon: string | null }>()
@@ -54,8 +57,8 @@ export async function listExpiredPlans(now = new Date()) {
       name: b.name,
       plan: b.plan,
       expiredAt: b.planExpiresAt!,
-      sales: b._count.sales,
-      lastSaleAt: b.sales[0]?.date ?? null,
+      sales: sales.get(b.id)?._count ?? 0,
+      lastSaleAt: sales.get(b.id)?._max.date ?? null,
       owner,
       lastNotice: owner ? (last.get(owner.email.toLowerCase()) ?? null) : null,
     }

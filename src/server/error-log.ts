@@ -60,7 +60,7 @@ async function alertAdmins(report: ErrorReport) {
     .map((e) => e.trim())
     .filter(Boolean)
   if (!admins.length || process.env.NODE_ENV !== "production") return
-  const url = `${getAppUrl()}/admin#errores`
+  const url = `${getAppUrl()}/admin/sistema#errores`
   await Promise.all(
     admins.map((to) =>
       sendEmail({

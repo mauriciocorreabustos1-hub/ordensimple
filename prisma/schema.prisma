@@ -78,6 +78,8 @@ model User {
   /// Verificación en dos pasos (Better Auth): activada y con qué método ("email" o "app").
   twoFactorEnabled Boolean   @default(false)
   twoFactorMethod  String?
+  /// Cuenta de prueba del equipo: ella y sus negocios quedan fuera de las métricas y de los correos automáticos.
+  isTest           Boolean   @default(false)
   /// Cuándo vio el tutorial de bienvenida (null = todavía no; se muestra al entrar a la app).
   welcomeTourAt    DateTime?
   createdAt        DateTime  @default(now())
@@ -97,9 +99,11 @@ model User {
   notifications        Notification[]
   supportTickets       SupportTicket[]
   adminNotes           AdminNote[]
+  emailSends           EmailSend[]
   photo                UserPhoto?
   contactCard          ContactCard?
 
+  @@index([createdAt])
   @@map("user")
 }
 
@@ -462,6 +466,7 @@ model Sale {
   promotions        SalePromotion[]
 
   @@unique([businessId, clientId])
+  @@index([businessId, createdAt])
   @@index([businessId, date])
   @@index([customerId])
   @@index([businessId, updatedAt])
@@ -1204,7 +1209,53 @@ model EmailCampaign {
   createdAt   DateTime  @default(now())
   sentAt      DateTime?
 
+  sends EmailSend[]
+
+  @@index([createdAt])
   @@map("email_campaign")
+}
+
+/// Un correo de una campaña a una persona: si se entregó, si rebotó y si tocó el botón.
+model EmailSend {
+  id           String        @id
+  campaignId   String
+  campaign     EmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  userId       String?
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// Adónde lleva el botón. El correo trae un enlace propio que cuenta el clic y redirige aquí.
+  url          String?
+  /// Id del correo en Resend, para reconocer sus avisos de entrega.
+  messageId    String?       @unique
+  /// No salió (Resend lo rechazó).
+  failed       Boolean       @default(false)
+  deliveredAt  DateTime?
+  bouncedAt    DateTime?
+  complainedAt DateTime?
+  clickedAt    DateTime?
+  clicks       Int           @default(0)
+  createdAt    DateTime      @default(now())
+
+  @@index([campaignId])
+  @@index([userId, createdAt])
+  @@map("email_send")
+}
+
+/// Recordatorios automáticos de reactivación (una sola fila, "default"). Parten apagados.
+model ReactivationSettings {
+  id           String   @id @default("default")
+  enabled      Boolean  @default(false)
+  /// Grupos a los que se les escribe: configurar, primera, volver.
+  segments     String[] @default(["configurar", "primera", "volver"])
+  /// Días sin ningún correo de campaña antes de escribirle a la misma persona.
+  gapDays      Int      @default(14)
+  /// Máximo de recordatorios por persona cada 90 días.
+  maxPerPerson Int      @default(3)
+  /// Máximo de correos automáticos por día.
+  dailyLimit   Int      @default(30)
+  updatedBy    String?
+  updatedAt    DateTime @updatedAt
+
+  @@map("reactivation_settings")
 }
 
 // ─── Invitaciones al equipo de un negocio ───────────────────────────────────

@@ -93,6 +93,12 @@ export async function syncSubscription(externalId: string, opts: { chargedAt?: D
     await onSubscriptionCharge(sub.id, lastChargedAt).catch((e) => console.error("[vendedores] comisión no registrada", e))
   }
 
+  // Un cobro anterior al historial, o cuyo aviso se perdió: se anota con el monto que informa Mercado Pago.
+  const charged = pre.summarized?.last_charged_amount
+  if (lastChargedAt && summaryCharge?.getTime() === lastChargedAt.getTime() && sub.currency === "CLP" && charged && charged > 0) {
+    await recordPayment({ ...sub, amount: Math.round(charged) }, lastChargedAt).catch((e) => console.error("[billing] cobro no anotado", e))
+  }
+
   let until: Date | null = null
   if (lastChargedAt) until = new Date(addMonth(lastChargedAt).getTime() + GRACE_DAYS * DAY)
   if (pre.status === "authorized" && !lastChargedAt) until = new Date(Date.now() + GRACE_DAYS * DAY)

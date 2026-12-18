@@ -3,6 +3,7 @@ import { effectivePlan, PLANS } from "@/lib/plans"
 import { ROLE_LABEL } from "@/lib/roles"
 import { device } from "@/lib/activity-format"
 import { requireAdmin } from "@/server/admin"
+import { audited } from "@/server/audit"
 import { ACTIVITY_FILTERS, getBusinessActivity, listAdminUsers, ROLE_FILTERS, type ActivityFilter, type RoleFilter } from "@/server/queries/admin"
 
 // Lista de usuarios en CSV para Excel (separador ";" y BOM para los acentos), con los filtros del panel.
@@ -84,6 +85,7 @@ export async function GET(request: Request) {
     ])
   }
 
+  await audited("Descargó la lista de usuarios", { ok: true }, `${rows.length} ${rows.length === 1 ? "cuenta" : "cuentas"} con su correo`)
   const csv = "﻿" + lines.map((l) => l.map(cell).join(";")).join("\r\n")
   const date = formatDate(now, TZ, { year: "numeric", month: "2-digit", day: "2-digit" }).split("-").reverse().join("-")
   return new Response(csv, {

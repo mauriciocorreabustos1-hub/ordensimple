@@ -51,6 +51,9 @@ export async function audienceWhere(audience: Audience, rubros: string[] = [], n
         : {}
   return {
     marketingOptIn: true,
+    isTest: false,
+    // Un correo que rebotó no existe: insistir daña la reputación del dominio.
+    emailSends: { none: { bouncedAt: { not: null } } },
     AND: [byPlan, ...(rubros.length ? [{ memberships: { some: { business: await rubroWhere(rubros) } } }] : [])],
   }
 }
@@ -73,8 +76,4 @@ export async function getAudienceCounts() {
 /** Cuántas personas recibirían un envío con ese plan y esos rubros. */
 export async function countAudience(audience: Audience, rubros: string[]) {
   return db.user.count({ where: await audienceWhere(audience, rubros) })
-}
-
-export async function listCampaigns() {
-  return db.emailCampaign.findMany({ orderBy: { createdAt: "desc" }, take: 20 })
 }

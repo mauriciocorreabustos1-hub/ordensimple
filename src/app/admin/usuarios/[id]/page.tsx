@@ -10,10 +10,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { AdminNotes } from "@/components/admin/admin-notes"
 import { ExtrasDialog } from "@/components/admin/extras-dialog"
 import { PlanDialog } from "@/components/admin/plan-dialog"
+import { Reveal } from "@/components/admin/reveal"
+import { TestAccountButton } from "@/components/admin/test-account-button"
 import { StatCard } from "@/components/app/stat-card"
 import { ago, device } from "@/lib/activity-format"
 import { originLabel } from "@/lib/signup-source"
 import { formatMoney, formatNumber } from "@/lib/currency"
+import { CUSTOMER_KINDS, customerKind } from "@/lib/customer-kind"
+import { maskEmail } from "@/lib/mask"
+import { requireAdmin } from "@/server/admin"
 import { formatDate, formatDateTime } from "@/lib/dates"
 import { effectivePlan, PLANS } from "@/lib/plans"
 import { ROLE_LABEL } from "@/lib/roles"
@@ -25,6 +30,7 @@ export const metadata: Metadata = { title: "Ficha de usuario" }
 
 const TZ = "America/Santiago"
 export default async function AdminUserPage({ params, searchParams }: PageProps<"/admin/usuarios/[id]">) {
+  await requireAdmin()
   const { id } = await params
   const sp = await searchParams
   const detail = await getAdminUserDetail(id, typeof sp.negocio === "string" ? sp.negocio : undefined)
@@ -36,12 +42,13 @@ export default async function AdminUserPage({ params, searchParams }: PageProps<
   const longDate = (d: Date) => formatDate(d, TZ, { day: "numeric", month: "long", year: "numeric" })
   const seenAt = u.lastActiveAt ?? u.sessions[0]?.updatedAt ?? null
   const plan = b ? effectivePlan(b, now) : null
+  const kind = b && m?.role === "OWNER" ? customerKind({ ...b, isTest: u.isTest }, now) : null
   const maxDay = Math.max(1, ...(a?.last30.map((d) => d.sales) ?? [0]))
   const maxWeek = Math.max(1, ...(a?.weeks.map((w) => w.total) ?? [0]))
 
   return (
     <div className="space-y-6">
-      <Link href="/admin#usuarios" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      <Link href="/admin/usuarios" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" />
         Volver a usuarios
       </Link>
@@ -49,20 +56,22 @@ export default async function AdminUserPage({ params, searchParams }: PageProps<
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">{u.name}</h1>
-          <p className="text-muted-foreground">{u.email}</p>
+          <Reveal kind="correo" id={u.id} masked={maskEmail(u.email)} label={`Ver el correo de ${u.name}`} className="text-muted-foreground" />
           <div className="flex flex-wrap gap-1.5 pt-1">
             {u.memberships.map((x) => (
               <Badge key={x.business.id} variant="outline">
-                {ROLE_LABEL[x.role]} · {x.business.name}
+                {ROLE_LABEL[x.role]} en {x.business.name}
               </Badge>
             ))}
+            {kind ? <Badge title={CUSTOMER_KINDS[kind].hint}>{CUSTOMER_KINDS[kind].label}</Badge> : u.isTest ? <Badge>Prueba</Badge> : null}
             {u.marketingOptIn ? <Badge variant="secondary">Acepta promociones</Badge> : null}
             {!u.emailVerified ? <Badge variant="outline" className="text-warning">Correo sin verificar</Badge> : null}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <TestAccountButton userId={u.id} isTest={u.isTest} />
           <Button variant="outline" size="sm" asChild>
-            <Link href={`/admin?para=${u.id}#correo-directo`}>
+            <Link href={`/admin/correos?para=${u.id}#correo-directo`}>
               <Mail />
               Escribirle
             </Link>
@@ -238,7 +247,8 @@ export default async function AdminUserPage({ params, searchParams }: PageProps<
                         <span className="tabular text-muted-foreground">{clp(s.amount)}/mes</span>
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Desde {formatDate(s.createdAt, TZ, { day: "numeric", month: "short", year: "numeric" })} · paga {s.payerEmail}
+                        Desde {formatDate(s.createdAt, TZ, { day: "numeric", month: "short", year: "numeric" })}{", paga "}
+                        <Reveal kind="pagador" id={s.id} masked={maskEmail(s.payerEmail)} label="Ver el correo de quien paga" />
                         {s.lastChargedAt ? ` · último cobro ${formatDate(s.lastChargedAt, TZ, { day: "numeric", month: "short" })}` : " · aún sin cobros"}
                         {s.nextPaymentAt && s.status === "authorized" ? ` · próximo ${formatDate(s.nextPaymentAt, TZ, { day: "numeric", month: "short" })}` : ""}
                         {s.cancelledAt && s.status === "cancelled" ? ` · cancelada el ${formatDate(s.cancelledAt, TZ, { day: "numeric", month: "short" })}` : ""}

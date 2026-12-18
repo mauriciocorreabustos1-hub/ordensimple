@@ -1,54 +1,9 @@
 import "server-only"
 import { db } from "@/lib/db"
-import { startOfMonth } from "@/lib/dates"
-import { saasMetrics } from "@/lib/saas-metrics"
+import type { AdminRange } from "@/lib/admin-range"
 import { pushConfigured } from "@/server/push"
 
-// Datos del panel de administración: ingresos, sistema, auditoría, soporte y avisos. Siempre detrás de requireAdmin().
-
-const TZ = "America/Santiago"
-const DAY = 86_400_000
-
-/** Ingresos por suscripciones, bajas y conversión, con los cobros reales de Mercado Pago. */
-export async function getSaasOverview(now = new Date()) {
-  const monthStart = startOfMonth(now, TZ)
-  const [subs, owners, thisMonth, lastMonth, payments, recent] = await Promise.all([
-    db.subscription.findMany({ select: { businessId: true, status: true, amount: true, fullAmount: true, currency: true, createdAt: true, lastChargedAt: true, cancelledAt: true } }),
-    // Conversión por persona: quien tiene tres sucursales cuenta una vez.
-    db.user.findMany({
-      where: { memberships: { some: { role: "OWNER" } } },
-      select: {
-        createdAt: true,
-        memberships: { where: { role: "OWNER" }, select: { business: { select: { subscriptions: { where: { lastChargedAt: { not: null } }, select: { id: true }, take: 1 } } } } },
-      },
-    }),
-    db.subscriptionPayment.aggregate({ where: { chargedAt: { gte: monthStart }, currency: "CLP" }, _sum: { amount: true }, _count: true }),
-    db.subscriptionPayment.aggregate({ where: { chargedAt: { gte: startOfMonth(now, TZ, -1), lt: monthStart }, currency: "CLP" }, _sum: { amount: true } }),
-    db.subscriptionPayment.findMany({ orderBy: { chargedAt: "desc" }, take: 15, include: { business: { select: { name: true } } } }),
-    db.subscription.findMany({
-      // Las que nunca se pagaron y se cancelaron solo estorban.
-      where: { OR: [{ lastChargedAt: { not: null } }, { status: { not: "cancelled" } }] },
-      orderBy: { updatedAt: "desc" },
-      take: 50,
-      include: { business: { select: { name: true, members: { where: { role: "OWNER" }, select: { userId: true }, take: 1 } } } },
-    }),
-  ])
-  const paidOnce = (o: (typeof owners)[number]) => o.memberships.some((m) => m.business.subscriptions.length > 0)
-  const cohort = owners.filter((o) => o.createdAt.getTime() >= now.getTime() - 90 * DAY)
-  const converted = owners.filter(paidOnce).length
-  return {
-    ...saasMetrics(subs, now),
-    owners: owners.length,
-    converted,
-    conversion: owners.length ? converted / owners.length : null,
-    cohort: { owners: cohort.length, converted: cohort.filter(paidOnce).length },
-    income: { month: thisMonth._sum.amount ?? 0, monthCount: thisMonth._count, previous: lastMonth._sum.amount ?? 0 },
-    payments,
-    subscriptions: recent,
-  }
-}
-
-export type SaasOverview = Awaited<ReturnType<typeof getSaasOverview>>
+// Datos del panel de administración: sistema, auditoría, soporte y avisos. Siempre detrás de requireAdmin().
 
 /** Salud de la plataforma: base de datos, tarea diaria e integraciones. */
 export async function getSystemHealth(now = new Date()) {
@@ -68,6 +23,7 @@ export async function getSystemHealth(now = new Date()) {
     /** Corre una vez al día: con más de 26 horas, algo pasó. */
     cronLate: Boolean(last && now.getTime() - last.createdAt.getTime() > 26 * 3_600_000),
     email: Boolean(process.env.RESEND_API_KEY),
+    emailEvents: Boolean(process.env.RESEND_WEBHOOK_SECRET),
     push: pushConfigured(),
     photos: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
     webhooks,
@@ -78,22 +34,36 @@ export async function getSystemHealth(now = new Date()) {
 
 export type SystemHealth = Awaited<ReturnType<typeof getSystemHealth>>
 
-export async function listAudit() {
-  return db.adminAudit.findMany({ orderBy: { createdAt: "desc" }, take: 60 })
+export const AUDIT_PAGE_SIZE = 40
+
+/** Cambios del equipo, por fecha y persona. */
+export async function listAudit({ range, actor, page }: { range: Pick<AdminRange, "from" | "to">; actor?: string; page: number }) {
+  const dates = { createdAt: { gte: range.from, lt: range.to } }
+  const where = { ...dates, ...(actor ? { actor } : {}) }
+  const [rows, total, actors] = await Promise.all([
+    db.adminAudit.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (page - 1) * AUDIT_PAGE_SIZE, take: AUDIT_PAGE_SIZE }),
+    db.adminAudit.count({ where }),
+    db.adminAudit.groupBy({ by: ["actor"], where: dates, _count: true, orderBy: { actor: "asc" } }),
+  ])
+  return { rows, total, pages: Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE)), actors: actors.map((a) => ({ actor: a.actor, count: a._count })) }
 }
 
-export async function listTickets() {
+const TICKETS_PAGE_SIZE = 20
+
+export async function listTickets(page = 1) {
   const include = {
     business: { select: { name: true } },
     user: { select: { id: true, name: true, email: true } },
     messages: { orderBy: { createdAt: "asc" as const } },
   }
-  const [open, rest] = await Promise.all([
+  const closed = { status: { not: "OPEN" as const } }
+  const [open, rest, total] = await Promise.all([
     // Las que esperan respuesta van todas, de la más antigua a la más nueva.
     db.supportTicket.findMany({ where: { status: "OPEN" }, orderBy: { lastMessageAt: "asc" }, include }),
-    db.supportTicket.findMany({ where: { status: { not: "OPEN" } }, orderBy: { lastMessageAt: "desc" }, take: 30, include }),
+    db.supportTicket.findMany({ where: closed, orderBy: [{ lastMessageAt: "desc" }, { id: "asc" }], skip: (page - 1) * TICKETS_PAGE_SIZE, take: TICKETS_PAGE_SIZE, include }),
+    db.supportTicket.count({ where: closed }),
   ])
-  return { open, rest }
+  return { open, rest, total, pages: Math.max(1, Math.ceil(total / TICKETS_PAGE_SIZE)) }
 }
 
 export async function listAnnouncements() {

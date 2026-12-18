@@ -28,9 +28,9 @@ export type ReminderPerson = { id: string; name: string; email: string; business
  * todavía recibe la serie de bienvenida y a quien ya recibió un recordatorio hace menos de 7 días.
  */
 export async function getReminderSegments(now = new Date()) {
-  const [users, recent] = await Promise.all([
+  const [users, lastSales, recent] = await Promise.all([
     db.user.findMany({
-      where: { createdAt: { lt: new Date(now.getTime() - 2 * DAY) } },
+      where: { createdAt: { lt: new Date(now.getTime() - 2 * DAY) }, isTest: false },
       take: 5000,
       select: {
         id: true,
@@ -41,16 +41,19 @@ export async function getReminderSegments(now = new Date()) {
         memberships: {
           select: {
             role: true,
-            business: { select: { name: true, onboardingCompleted: true, _count: { select: { sales: true } }, sales: { orderBy: { date: "desc" }, take: 1, select: { date: true } } } },
+            business: { select: { id: true, name: true, onboardingCompleted: true } },
           },
         },
       },
     }),
+    // Una fila por negocio, en vez de buscar la última venta de cada uno por separado.
+    db.sale.groupBy({ by: ["businessId"], _max: { date: true } }),
     db.emailCampaign.findMany({
       where: { audience: { in: Object.values(REMINDER_SEGMENTS).map((s) => s.audience) }, createdAt: { gte: new Date(now.getTime() - REMINDER_COOLDOWN_DAYS * DAY) } },
       select: { toEmails: true },
     }),
   ])
+  const lastSale = new Map(lastSales.map((s) => [s.businessId, s._max.date?.getTime() ?? 0]))
   const cooling = new Set(recent.flatMap((c) => (c.toEmails ?? "").split(",").map((e) => e.trim().toLowerCase())).filter(Boolean))
 
   const result = Object.fromEntries(
@@ -65,9 +68,9 @@ export async function getReminderSegments(now = new Date()) {
     if (!ready.length) segment = "configurar"
     else {
       // El negocio que más vendió es el que cuenta (alguien puede estar en varios).
-      const withSales = ready.filter((m) => m.business._count.sales > 0)
+      const withSales = ready.filter((m) => lastSale.has(m.business.id))
       if (withSales.length) {
-        const last = Math.max(...withSales.map((m) => m.business.sales[0]?.date.getTime() ?? 0))
+        const last = Math.max(...withSales.map((m) => lastSale.get(m.business.id) ?? 0))
         const ago = Math.floor((now.getTime() - last) / DAY)
         const owner = withSales.find((m) => m.role === "OWNER")
         if (owner && ago >= STOPPED_MIN_DAYS && ago <= STOPPED_MAX_DAYS) {

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { TicketThread, type ThreadMessage } from "@/components/app/ticket-thread"
+import { Reveal } from "@/components/admin/reveal"
 import { TICKET_STATUS } from "@/lib/support"
 import { answerTicket, closeTicket } from "@/server/actions/support"
 
@@ -26,12 +27,12 @@ export function SupportAdmin({ open, rest }: { open: AdminTicket[]; rest: AdminT
   return (
     <div className="space-y-8">
       <div className="space-y-3">
-        <h3 className="text-base font-semibold">Por responder</h3>
+        <h2 className="text-base font-semibold">Por responder</h2>
         {open.length ? <TicketList tickets={open} expandFirst /> : <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">No hay consultas esperando respuesta.</p>}
       </div>
       {rest.length ? (
         <div className="space-y-3">
-          <h3 className="text-base font-semibold">Respondidas y cerradas</h3>
+          <h2 className="text-base font-semibold">Respondidas y cerradas</h2>
           <TicketList tickets={rest} />
         </div>
       ) : null}
@@ -58,7 +59,7 @@ function TicketList({ tickets, expandFirst }: { tickets: AdminTicket[]; expandFi
                   <Link href={`/admin/usuarios/${t.user.id}`} className="font-medium text-primary hover:underline">
                     {t.user.name}
                   </Link>{" "}
-                  <span className="text-muted-foreground">({t.user.email})</span>
+                  <Reveal kind="correo" id={t.user.id} masked={t.user.email} label={`Ver el correo de ${t.user.name}`} className="text-muted-foreground" />
                 </p>
               ) : (
                 <p className="text-sm text-muted-foreground">La cuenta de quien escribió ya no existe.</p>

@@ -223,10 +223,17 @@ export async function getRecentErrors() {
 }
 
 export async function listCoupons() {
-  return db.coupon.findMany({
-    orderBy: { createdAt: "desc" },
-    include: { _count: { select: { redemptions: true } } },
-  })
+  const [coupons, redemptions] = await Promise.all([
+    db.coupon.findMany({ orderBy: { createdAt: "desc" }, include: { _count: { select: { redemptions: true } } } }),
+    db.couponRedemption.findMany({ select: { couponId: true, createdAt: true, business: { select: { planPayments: { select: { amount: true, chargedAt: true } } } } } }),
+  ])
+  // Lo que pagaron los negocios después de usar cada código.
+  const paid = new Map<string, number>()
+  for (const r of redemptions) {
+    const sum = r.business.planPayments.reduce((n, p) => (p.chargedAt >= r.createdAt ? n + p.amount : n), 0)
+    paid.set(r.couponId, (paid.get(r.couponId) ?? 0) + sum)
+  }
+  return coupons.map((c) => ({ ...c, paid: paid.get(c.id) ?? 0 }))
 }
 
 /** Negocios con plan Pro o Empresa (vigente o vencido), para el resumen de suscripciones. */

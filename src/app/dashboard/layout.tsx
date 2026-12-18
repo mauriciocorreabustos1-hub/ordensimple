@@ -20,6 +20,8 @@ import { isAdmin as checkAdmin } from "@/server/admin"
 import { requireBusiness } from "@/server/session"
 import { can } from "@/lib/roles"
 import { planBannerFor } from "@/server/plan-reminders"
+import { unreadNotices } from "@/server/support"
+import { Notices } from "@/components/app/notices"
 import { PlanEndingBanner } from "@/components/app/plan-ending-banner"
 
 export const metadata: Metadata = { robots: { index: false, follow: false } }
@@ -30,7 +32,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
   // El plan está por vencer o venció hace poco: lo ve quien puede contratar.
   const planBanner = can(ctx.role, "settings:manage") ? await planBannerFor(ctx.businessId, ctx.timezone) : null
 
-  const [products, categories, customers, memberships, suppliers, teamSize, promotions] = await Promise.all([
+  const [products, categories, customers, memberships, suppliers, teamSize, promotions, notices] = await Promise.all([
     db.product.findMany({
       where: { businessId: ctx.businessId, active: true },
       select: { id: true, name: true, price: true, stock: true, trackStock: true, saleUnit: true, categoryId: true, sku: true, barcodes: { select: { code: true } } },
@@ -64,6 +66,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
     canApproveDiscounts(ctx.role) ? db.businessMember.count({ where: { businessId: ctx.businessId } }) : Promise.resolve(0),
     // Promociones vigentes: se muestran al vender (el servidor las vuelve a calcular al guardar).
     activePromotions(ctx.businessId, ctx.business.plan),
+    unreadNotices(ctx.user.id, ctx.businessId),
   ])
   // Servicios y Agenda: por el rubro, o porque el negocio ya tiene servicios creados.
   const kind = businessProfile(ctx.business.type)
@@ -120,6 +123,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
             <EmailConfirmedToast />
             <OfflineSalesBar businessId={ctx.businessId} currency={ctx.currency} />
             {planBanner ? <PlanEndingBanner {...planBanner} /> : null}
+            <Notices notices={notices} />
             {/* data-page: cada pantalla entra suave al abrirla (ver globals.css). */}
             <div data-page>{children}</div>
           </main>

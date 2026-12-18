@@ -5,6 +5,7 @@ import { z } from "zod"
 import { db } from "@/lib/db"
 import { idSchema } from "@/lib/validations"
 import { requireAdmin } from "@/server/admin"
+import { audited } from "@/server/audit"
 import { generateCodes, LicenseError, logLicense, markDelivered, voidCode } from "@/server/licenses"
 import { mercadoLibre } from "@/server/mercadolibre"
 import { processMlOrder, retryMlDeliveries, sendOrderCodes } from "@/server/ml-sales"
@@ -19,9 +20,9 @@ const generateSchema = z.object({
 
 const orderIdSchema = z.string().regex(/^\d{1,20}$/, "Número de venta inválido")
 
-function done(message: string): ActionResult {
+function done(message: string, action: string, detail?: string) {
   revalidatePath("/admin")
-  return { ok: true, message }
+  return audited(action, { ok: true, message } as ActionResult, detail)
 }
 
 function failed(error: unknown): ActionResult {
@@ -47,11 +48,11 @@ export async function generateActivationCodes(input: z.input<typeof generateSche
       }
     }
     revalidatePath("/admin")
-    return {
+    return audited("Generó códigos Pro permanente", {
       ok: true,
       message: `${codes.length} ${codes.length === 1 ? "código creado" : "códigos creados"}${delivered ? `. Se entregaron ${delivered} a ventas que esperaban` : ""}`,
       data: { codes },
-    }
+    })
   } catch (error) {
     return failed(error) as ActionResult<{ codes: string[] }>
   }
@@ -62,7 +63,7 @@ export async function voidActivationCode(id: string, reason?: string): Promise<A
   if (!idSchema.safeParse(id).success) return { ok: false, message: "No encontramos ese código." }
   try {
     const r = await voidCode(id, { by: admin.email, reason: reason?.slice(0, 200) })
-    return done(r.downgraded ? `Código anulado. ${r.downgraded === 1 ? "El negocio volvió" : `${r.downgraded} negocios volvieron`} al plan Gratis` : "Código anulado")
+    return done(r.downgraded ? `Código anulado. ${r.downgraded === 1 ? "El negocio volvió" : `${r.downgraded} negocios volvieron`} al plan Gratis` : "Código anulado", "Anuló un código Pro permanente")
   } catch (error) {
     return failed(error)
   }
@@ -75,7 +76,7 @@ export async function markActivationCodeSent(id: string, orderId?: string): Prom
   if (order && !order.success) return { ok: false, message: "El número de venta solo lleva números." }
   try {
     await markDelivered(id, { by: admin.email, orderId: order?.success ? order.data : null })
-    return done("Marcado como entregado")
+    return done("Marcado como entregado", "Entregó un código Pro permanente", order?.success ? `Venta ${order.data}` : undefined)
   } catch (error) {
     return failed(error)
   }
@@ -135,7 +136,7 @@ export async function dismissMlOrderReview(orderId: string): Promise<ActionResul
   try {
     await db.mlOrder.update({ where: { id: parsed.data }, data: { reviewedAt: new Date() } })
     await logLicense(db, { kind: "revisar", mlOrderId: parsed.data, detail: `Aviso revisado por ${admin.email}` })
-    return done("Aviso marcado como revisado")
+    return done("Aviso marcado como revisado", "Revisó una venta de Mercado Libre", `Venta ${parsed.data}`)
   } catch (error) {
     return failed(error)
   }
@@ -146,7 +147,7 @@ export async function disconnectMercadoLibre(): Promise<ActionResult> {
   try {
     await db.mercadoLibreAccount.deleteMany({})
     await logLicense(db, { kind: "conexion", detail: `Cuenta de Mercado Libre desconectada por ${admin.email}` })
-    return done("Mercado Libre desconectado")
+    return done("Mercado Libre desconectado", "Desconectó Mercado Libre")
   } catch (error) {
     return failed(error)
   }

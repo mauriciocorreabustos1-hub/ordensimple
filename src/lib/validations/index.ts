@@ -108,6 +108,7 @@ export const preferencesSchema = z.object({
   fiadoDays: z.number().int().min(1).max(120).optional(),
   noSalesReminder: z.boolean().optional(),
   weeklySummary: z.boolean().optional(),
+  monthlyReport: z.boolean().optional(),
   chargesVat: z.boolean().optional(),
   vatDueDay: z.number().int().min(1).max(28).optional(),
   ppmRate: z.number().min(0).max(0.05).optional(),

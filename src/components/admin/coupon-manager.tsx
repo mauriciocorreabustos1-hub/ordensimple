@@ -17,6 +17,8 @@ export type CouponRow = {
   summary: string
   maxRedemptions: number | null
   uses: number
+  /** Lo pagado por quienes lo usaron, después de usarlo. */
+  paidLabel: string | null
   expiresLabel: string | null
   expired: boolean
   active: boolean
@@ -275,6 +277,7 @@ export function CouponManager({ coupons }: { coupons: CouponRow[] }) {
                   <p className="text-sm">{c.summary}</p>
                   <p className="text-xs text-muted-foreground">
                     {c.uses} uso{c.uses === 1 ? "" : "s"}
+                    {c.paidLabel ? `, han pagado ${c.paidLabel}` : ""}
                     {c.maxRedemptions !== null ? ` de ${c.maxRedemptions}` : ""}
                     {c.expiresLabel ? ` · válido hasta el ${c.expiresLabel}` : " · sin fecha de término"}
                     {c.note ? ` · ${c.note}` : ""}

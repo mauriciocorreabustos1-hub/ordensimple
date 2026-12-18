@@ -70,6 +70,12 @@ export function startOfMonth(date: Date, timeZone: string, monthOffset = 0) {
   return zonedTimeToUtc(p.year, p.month + monthOffset, 1, timeZone)
 }
 
+/** La misma fecha del año anterior (el 29 de febrero pasa al 1 de marzo). */
+export function yearBefore(date: Date, timeZone: string) {
+  const p = getParts(date, timeZone)
+  return zonedTimeToUtc(p.year - 1, p.month, p.day, timeZone, p.hour, p.minute)
+}
+
 /** Lunes de la semana en curso. */
 export function startOfWeek(date: Date, timeZone: string) {
   const p = getParts(date, timeZone)

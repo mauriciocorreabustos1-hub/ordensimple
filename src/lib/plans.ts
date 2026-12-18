@@ -121,6 +121,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
       "Resumen de todas tus sucursales y equipo por sucursal",
       "Cierre de caja diario",
       "Reportes de cualquier fecha y consejos",
+      "OrdenRadar completo: pronóstico del mes y alertas de ventas, márgenes y pagos",
       "Flujo de caja con lo que viene: pagos y fiado por cobrar",
       "Balance: cuánto vale tu negocio, retiros del dueño y préstamos",
       "Proveedores y pagos pendientes con recordatorio",

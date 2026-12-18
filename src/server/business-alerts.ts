@@ -1,14 +1,15 @@
 import "server-only"
 import { canUseFeature, effectivePlan } from "@/lib/plans"
 import { db } from "@/lib/db"
-import { addDays, formatDate, formatTime, startOfDay, startOfWeek, zonedParts } from "@/lib/dates"
+import { addDays, formatDate, formatTime, monthName, startOfDay, startOfMonth, startOfWeek, toDateKey, zonedParts } from "@/lib/dates"
 import { sendEmailBatch } from "@/lib/email"
-import { expiringEmail, fiadoOverdueEmail, lowStockEmail, noSalesEmail, payablesEmail, weeklyEmptyEmail, weeklySummaryEmail } from "@/lib/email-templates"
+import { expiringEmail, fiadoOverdueEmail, lowStockEmail, monthlyReportEmail, noSalesEmail, payablesEmail, weeklyEmptyEmail, weeklySummaryEmail } from "@/lib/email-templates"
 import { formatMoney } from "@/lib/currency"
 import { payablesDueBefore } from "@/server/queries/payables"
 import { totalsBetween } from "@/server/queries/aggregates"
 import { getDebtors, getOverdueDebtors } from "@/server/queries/fiado"
 import { productStats } from "@/server/queries/reports"
+import { getRadar } from "@/server/queries/radar"
 import { sendPush, type PushMessage } from "@/server/push"
 import { isServiceBusiness } from "@/lib/business-kind"
 
@@ -67,7 +68,7 @@ export async function sendBusinessAlerts(now = new Date()) {
   const pushes: { userIds: string[]; message: PushMessage }[] = []
   /** Lista corta para el texto del aviso: "A, B y 3 más". */
   const shortList = (names: string[]) => (names.length > 2 ? `${names.slice(0, 2).join(", ")} y ${names.length - 2} más` : names.join(" y "))
-  const counts = { weekly: 0, lowStock: 0, noSales: 0, payables: 0, expiring: 0, fiado: 0 }
+  const counts = { weekly: 0, monthly: 0, lowStock: 0, noSales: 0, payables: 0, expiring: 0, fiado: 0 }
 
   for (const b of businesses) {
     const s = b.settings!
@@ -126,6 +127,43 @@ export async function sendBusinessAlerts(now = new Date()) {
           })
         }
         counts.weekly++
+      }
+    }
+
+    // ─── Informe del mes: los primeros 3 días (por si un día la tarea no corrió), solo si el mes tuvo movimiento ──
+    const monthStart = startOfMonth(now, tz)
+    if (s.monthlyReport && p.day <= 3 && (!s.lastMonthlyReportAt || s.lastMonthlyReportAt < monthStart)) {
+      const from = startOfMonth(now, tz, -1)
+      const month = await totalsBetween(b.id, from, monthStart)
+      await db.businessSettings.update({ where: { id: s.id }, data: { lastMonthlyReportAt: now } })
+      if (month.sales > 0 || month.expenses > 0) {
+        const plan = effectivePlan(b)
+        const [prev, stats, radar] = await Promise.all([
+          totalsBetween(b.id, startOfMonth(now, tz, -2), from),
+          productStats(b.id, from, monthStart),
+          getRadar({ businessId: b.id, timezone: tz, currency: b.currency, plan, fiadoDays: s.fiadoDays }, now),
+        ])
+        for (const r of recipients) {
+          emails.push({
+            to: r.email,
+            ...monthlyReportEmail({
+              name: r.name,
+              businessName: b.name,
+              month: monthName(from, tz),
+              previousMonth: monthName(startOfMonth(now, tz, -2), tz),
+              currency: b.currency,
+              sales: month.sales,
+              salesCount: month.salesCount,
+              expenses: month.expenses,
+              profit: month.profit,
+              prevSales: prev.sales,
+              topProducts: [...stats].sort((a, c) => c.qty - a.qty).slice(0, 3).map((x) => ({ name: x.name, qty: x.qty })),
+              alerts: radar.alerts.slice(0, 3),
+              reportPath: `/dashboard/reportes?desde=${toDateKey(from, tz)}&hasta=${toDateKey(addDays(monthStart, -1, tz), tz)}`,
+            }),
+          })
+        }
+        counts.monthly++
       }
     }
 

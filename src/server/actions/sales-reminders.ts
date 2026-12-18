@@ -8,6 +8,7 @@ import { sendEmail, sendEmailBatch } from "@/lib/email"
 import { reminderEmail } from "@/lib/email-templates"
 import { unsubscribeUrl } from "@/lib/unsubscribe"
 import { requireAdmin } from "@/server/admin"
+import { audited } from "@/server/audit"
 import { getReminderSegments, REMINDER_COOLDOWN_DAYS, REMINDER_SEGMENTS, type ReminderPerson, type ReminderSegment } from "@/server/queries/sales-reminders"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -100,7 +101,7 @@ export async function sendSalesReminders(input: SalesReminderInput): Promise<Act
     revalidatePath("/admin")
     if (sent === 0) return { ok: false, message: "No se pudo enviar el correo. Revisa la configuración de Resend." }
     const rest = r.people.length - batch.length
-    return {
+    return audited("Envió recordatorios", {
       ok: true,
       message: [
         `Recordatorio enviado a ${sent} ${sent === 1 ? "persona" : "personas"}`,
@@ -109,7 +110,7 @@ export async function sendSalesReminders(input: SalesReminderInput): Promise<Act
       ]
         .filter(Boolean)
         .join(" · "),
-    }
+    })
   } catch (error) {
     return toActionError(error)
   }

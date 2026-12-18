@@ -1,0 +1,207 @@
+import { percentChange, priceForMargin } from "@/lib/calculations"
+import { formatMoney, formatPercent } from "@/lib/currency"
+
+// OrdenRadar: convierte los números del negocio en avisos con algo concreto que hacer. Solo reglas, sin base de datos.
+
+export type RadarAlert = {
+  id: string
+  kind: "ventas" | "stock" | "pagos" | "fiado" | "margen" | "resultado" | "vence"
+  /** urgente: ya está costando plata. atento: conviene verlo pronto. */
+  level: "urgente" | "atento"
+  title: string
+  detail: string
+  /** Plata en juego, para ordenar (en la unidad mínima de la moneda). */
+  amount: number
+  href: string
+  action: string
+}
+
+/** Margen bajo el cual avisamos (0,15 = 15 %), y el que se propone al sugerir un precio (en %). */
+export const LOW_MARGIN = 0.15
+export const TARGET_MARGIN = 30
+/** Con menos de estos días de stock al ritmo actual, hay que pedir. */
+export const STOCK_DAYS = 7
+/** Caída de ventas para avisar, y mínimo de ventas para que la comparación signifique algo. */
+export const SALES_DROP = 0.2
+export const MIN_PREVIOUS_SALES = 20
+
+const days = (n: number) => `${n} ${n === 1 ? "día" : "días"}`
+const names = (list: string[]) => (list.length > 3 ? `${list.slice(0, 3).join(", ")} y ${list.length - 3} más` : list.length > 1 ? `${list.slice(0, -1).join(", ")} y ${list.at(-1)}` : (list[0] ?? ""))
+const sum = (list: number[]) => list.reduce((s, n) => s + n, 0)
+
+/** Últimos 7 días completos contra el promedio semanal de las 4 semanas anteriores. */
+export function salesDropAlert(week: number, previousWeeks: number, previousCount: number, currency: string): RadarAlert | null {
+  const average = Math.round(previousWeeks / 4)
+  const change = percentChange(week, average)
+  // Sin ninguna venta en la semana lo más probable es que no las hayan anotado: de eso ya avisa "Días sin ventas".
+  if (week <= 0 || previousCount < MIN_PREVIOUS_SALES || change === null || change > -SALES_DROP) return null
+  return {
+    id: "ventas-bajan",
+    kind: "ventas",
+    level: change <= -0.4 ? "urgente" : "atento",
+    title: `Tus ventas bajaron ${formatPercent(-change, 0)} esta semana`,
+    detail: `En los últimos 7 días vendiste ${formatMoney(week, currency)}. Lo normal en tu negocio son unos ${formatMoney(average, currency)}. Revisa qué productos dejaron de salir o arma una promoción.`,
+    amount: average - week,
+    href: "/dashboard/reportes",
+    action: "Ver qué cambió",
+  }
+}
+
+export type StockItem = { name: string; stock: number; minStock: number; sold30: number; price: number }
+
+/** Solo avisa de lo que se vende: agotado con ventas recientes, o que no alcanza para la semana. */
+export function stockAlerts(items: StockItem[], currency: string): RadarAlert[] {
+  const selling = items.filter((i) => i.sold30 > 0)
+  const weekly = (i: StockItem) => Math.round((i.sold30 / 30) * 7 * i.price)
+  const out = selling.filter((i) => i.stock <= 0).sort((a, b) => weekly(b) - weekly(a))
+  const low = selling
+    .filter((i) => i.stock > 0 && (i.stock / (i.sold30 / 30) < STOCK_DAYS || i.stock <= i.minStock))
+    .map((i) => ({ ...i, left: Math.max(1, Math.floor(i.stock / (i.sold30 / 30))) }))
+    .sort((a, b) => a.left - b.left || weekly(b) - weekly(a))
+  const alerts: RadarAlert[] = []
+  if (out.length)
+    alerts.push({
+      id: "agotados",
+      kind: "stock",
+      level: "urgente",
+      title: out.length === 1 ? `Se agotó ${out[0].name}, y se vende` : `Se agotaron ${out.length} productos que se venden`,
+      detail: `${out.length > 1 ? `${names(out.map((i) => i.name))}. ` : ""}Al ritmo del último mes, son unos ${formatMoney(sum(out.map(weekly)), currency)} en ventas por semana que puedes perder.`,
+      amount: sum(out.map(weekly)),
+      href: "/dashboard/inventario?filtro=low",
+      action: "Reponer",
+    })
+  if (low.length)
+    alerts.push({
+      id: "por-agotarse",
+      kind: "stock",
+      level: "atento",
+      title: low.length === 1 ? `${low[0].name} alcanza para ${days(low[0].left)}` : `${low.length} productos están por agotarse`,
+      detail:
+        low.length === 1
+          ? `Te quedan ${low[0].stock} y vendes ${Math.round(low[0].sold30)} al mes. Pídelo antes de quedarte sin stock.`
+          : `${names(low.map((i) => `${i.name} (${days(i.left)})`))}, según lo que vendiste el último mes.`,
+      amount: sum(low.map(weekly)),
+      href: "/dashboard/inventario?filtro=low",
+      action: "Ver inventario",
+    })
+  return alerts
+}
+
+/** Pagos a proveedores atrasados, o que vencen en los próximos 3 días. */
+export function payableAlerts(overdue: { name: string; amount: number; days: number }[], soon: { name: string; amount: number }[], currency: string): RadarAlert[] {
+  const alerts: RadarAlert[] = []
+  if (overdue.length) {
+    const total = sum(overdue.map((p) => p.amount))
+    alerts.push({
+      id: "pagos-atrasados",
+      kind: "pagos",
+      level: "urgente",
+      title: overdue.length === 1 ? `Debes ${formatMoney(total, currency)} a ${overdue[0].name}` : `Tienes ${overdue.length} pagos atrasados por ${formatMoney(total, currency)}`,
+      detail: overdue.length === 1 ? `El pago venció hace ${days(overdue[0].days)}.` : `${names(overdue.map((p) => p.name))}. El más antiguo venció hace ${days(Math.max(...overdue.map((p) => p.days)))}.`,
+      amount: total,
+      href: "/dashboard/proveedores#pagos",
+      action: "Ver pagos",
+    })
+  }
+  if (soon.length) {
+    const total = sum(soon.map((p) => p.amount))
+    alerts.push({
+      id: "pagos-por-vencer",
+      kind: "pagos",
+      level: "atento",
+      title: `En los próximos 3 días vence${soon.length === 1 ? "" : "n"} ${formatMoney(total, currency)} a proveedores`,
+      detail: `${names(soon.map((p) => p.name))}. Aparta la plata antes de gastarla en otra cosa.`,
+      amount: total,
+      href: "/dashboard/proveedores#pagos",
+      action: "Ver pagos",
+    })
+  }
+  return alerts
+}
+
+export function debtAlert(debtors: { name: string; balance: number; days: number }[], limitDays: number, currency: string): RadarAlert | null {
+  if (!debtors.length) return null
+  const total = sum(debtors.map((d) => d.balance))
+  return {
+    id: "fiado-vencido",
+    kind: "fiado",
+    level: debtors.some((d) => d.days >= limitDays * 2) ? "urgente" : "atento",
+    title: debtors.length === 1 ? `${debtors[0].name} te debe ${formatMoney(total, currency)}` : `${debtors.length} clientes te deben ${formatMoney(total, currency)} fuera de plazo`,
+    detail: debtors.length === 1 ? `Debe hace ${days(debtors[0].days)} y tu plazo es de ${days(limitDays)}.` : `${names(debtors.map((d) => d.name))}. Se pasaron de tu plazo de ${days(limitDays)}.`,
+    amount: total,
+    href: "/dashboard/clientes?segmento=deben",
+    action: "Cobrar por WhatsApp",
+  }
+}
+
+export type PricedProduct = { name: string; price: number; cost: number; sold30: number }
+
+/** Productos que se venden bajo el costo o con muy poco margen, con el precio que dejaría un 30 %. */
+export function marginAlerts(products: PricedProduct[], currency: string): RadarAlert[] {
+  const sold = products.filter((p) => p.sold30 > 0 && p.price > 0 && p.cost > 0)
+  const margin = (p: PricedProduct) => (p.price - p.cost) / p.price
+  const suggestion = (p: PricedProduct) => `${p.name}: lo vendes a ${formatMoney(p.price, currency)} y te cuesta ${formatMoney(p.cost, currency)}. Para ganar un 30 %, véndelo a ${formatMoney(Math.ceil(priceForMargin(p.cost, TARGET_MARGIN) ?? p.price), currency)}.`
+  const losing = sold.filter((p) => p.price <= p.cost).sort((a, b) => (b.cost - b.price) * b.sold30 - (a.cost - a.price) * a.sold30)
+  const low = sold.filter((p) => p.price > p.cost && margin(p) < LOW_MARGIN).sort((a, b) => b.price * b.sold30 - a.price * a.sold30)
+  const alerts: RadarAlert[] = []
+  if (losing.length)
+    alerts.push({
+      id: "bajo-costo",
+      kind: "margen",
+      level: "urgente",
+      title: losing.length === 1 ? `Vendes ${losing[0].name} sin ganar` : `Vendes ${losing.length} productos sin ganar`,
+      detail: suggestion(losing[0]),
+      amount: Math.round(sum(losing.map((p) => (p.cost - p.price) * p.sold30))),
+      href: "/dashboard/productos",
+      action: "Corregir precios",
+    })
+  if (low.length)
+    alerts.push({
+      id: "margen-bajo",
+      kind: "margen",
+      level: "atento",
+      title: low.length === 1 ? `${low[0].name} te deja solo ${formatPercent(margin(low[0]), 0)}` : `${low.length} productos te dejan menos de ${formatPercent(LOW_MARGIN, 0)}`,
+      detail: suggestion(low[0]),
+      amount: Math.round(sum(low.map((p) => (Math.ceil(priceForMargin(p.cost, TARGET_MARGIN) ?? p.price) - p.price) * p.sold30))),
+      href: "/dashboard/productos",
+      action: "Revisar precios",
+    })
+  return alerts
+}
+
+/** El mes va camino a cerrar en pérdida. */
+export function lossAlert(projectedSales: number, projectedExpenses: number, currency: string): RadarAlert | null {
+  const loss = projectedExpenses - projectedSales
+  if (projectedExpenses <= 0 || loss <= 0) return null
+  return {
+    id: "mes-en-perdida",
+    kind: "resultado",
+    level: "urgente",
+    title: `Este mes podrías gastar ${formatMoney(loss, currency)} más de lo que vendes`,
+    detail: `Al ritmo actual venderías ${formatMoney(projectedSales, currency)} y gastarías ${formatMoney(projectedExpenses, currency)}. Mira qué gasto puedes mover o bajar.`,
+    amount: loss,
+    href: "/dashboard/gastos",
+    action: "Revisar gastos",
+  }
+}
+
+export function expiryAlert(items: { name: string; days: number; value: number }[], currency: string): RadarAlert | null {
+  if (!items.length) return null
+  const value = sum(items.map((i) => i.value))
+  const when = (d: number) => (d < 0 ? "vencido" : d === 0 ? "hoy" : d === 1 ? "mañana" : `en ${d} días`)
+  return {
+    id: "por-vencer",
+    kind: "vence",
+    level: items.some((i) => i.days <= 1) ? "urgente" : "atento",
+    title: items.length === 1 ? `${items[0].name} vence ${when(items[0].days).replace("vencido", "ya")}`.replace("vence ya", "ya venció") : `${items.length} productos vencidos o por vencer`,
+    detail: `${items.length > 1 ? `${names(items.map((i) => `${i.name} (${when(i.days)})`))}. ` : ""}${value > 0 ? `Son ${formatMoney(value, currency)} a costo. ` : ""}Rebájalos para venderlos a tiempo y retira lo vencido.`,
+    amount: value,
+    href: "/dashboard/inventario",
+    action: "Ver inventario",
+  }
+}
+
+/** Lo urgente primero y, dentro de cada nivel, donde hay más plata en juego. */
+export function sortAlerts(alerts: (RadarAlert | null)[]) {
+  return alerts.filter((a): a is RadarAlert => a !== null).sort((a, b) => Number(b.level === "urgente") - Number(a.level === "urgente") || b.amount - a.amount)
+}

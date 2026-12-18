@@ -8,6 +8,11 @@ import { ExtrasDialog } from "@/components/admin/extras-dialog"
 import { db } from "@/lib/db"
 import { mercadoPagoAccount } from "@/lib/mercadopago"
 import { BILLING_ENABLED, PLANS_ENFORCED } from "@/lib/plans"
+import { AnnouncementsAdmin, type AnnouncementRow } from "@/components/admin/announcements-admin"
+import { AuditList, SaasPanel, SubscriptionsPanel, SystemPanel } from "@/components/admin/control-panels"
+import { SupportAdmin, type AdminTicket } from "@/components/admin/support-admin"
+import { ANNOUNCEMENT_ACTIVITY, ANNOUNCEMENT_PLANS, topicLabel, type AnnouncementActivity, type AnnouncementPlan } from "@/lib/support"
+import { getSaasOverview, getSystemHealth, listAnnouncements, listAudit, listTickets } from "@/server/queries/control"
 import { CouponManager, type CouponRow } from "@/components/admin/coupon-manager"
 import { DeleteUserDialog } from "@/components/admin/delete-user-dialog"
 import { PlanDialog } from "@/components/admin/plan-dialog"
@@ -48,7 +53,7 @@ import {
   listCoupons,
   type AdminUserRow,
 } from "@/server/queries/admin"
-import { AUDIENCES, getAudienceCounts, listCampaigns, type Audience } from "@/server/queries/campaigns"
+import { AUDIENCES, CAMPAIGN_RUBROS, getAudienceCounts, listCampaigns, type Audience } from "@/server/queries/campaigns"
 import { EXPIRED_COOLDOWN_DAYS, listExpiredPlans } from "@/server/queries/expired-plans"
 import { ExpiredPlans, type ExpiredRow } from "@/components/admin/expired-plans"
 import { SellersAdmin } from "@/components/admin/sellers-admin"
@@ -127,6 +132,27 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     sample: reminders[key].people.slice(0, 3).map((x) => x.name),
     skipped: reminders[key].skipped,
   }))
+  const [saas, health, audit, tickets, announcements] = await Promise.all([getSaasOverview(), getSystemHealth(), listAudit(), listTickets(), listAnnouncements()])
+  const ticketRow = (t: (typeof tickets.open)[number]): AdminTicket => ({
+    id: t.id,
+    subject: t.subject,
+    topic: topicLabel(t.topic),
+    status: t.status,
+    at: formatDateTime(t.lastMessageAt, TZ),
+    business: t.business.name,
+    user: t.user,
+    messages: t.messages.map((m) => ({ id: m.id, body: m.body, author: m.authorName, fromTeam: m.fromTeam, at: formatDateTime(m.createdAt, TZ) })),
+  })
+  const announcementRows: AnnouncementRow[] = announcements.map((a) => ({
+    id: a.id,
+    title: a.title,
+    body: a.body,
+    segment: [ANNOUNCEMENT_PLANS[a.plan as AnnouncementPlan] ?? a.plan, a.activity === "ALL" ? null : (ANNOUNCEMENT_ACTIVITY[a.activity as AnnouncementActivity] ?? a.activity), a.rubros.join(", ") || null].filter(Boolean).join(", "),
+    recipients: a.recipients,
+    read: a.read,
+    push: a.push,
+    at: formatDateTime(a.createdAt, TZ),
+  }))
   const lic = await getLicenseAdmin({ filter: licenseFilter, q: licenseQ })
   const when = (d: Date | null) => (d ? formatDateTime(d, TZ) : null)
   const licenseRow = (c: (typeof lic.codes)[number]): LicenseCodeRow => ({
@@ -174,6 +200,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     summary: couponSummary(cp),
     maxRedemptions: cp.maxRedemptions,
     uses: cp._count.redemptions,
+    paidLabel: cp.paid ? clp(cp.paid) : null,
     expiresLabel: cp.expiresAt ? longDate(cp.expiresAt) : null,
     expired: Boolean(cp.expiresAt && cp.expiresAt <= now),
     active: cp.active,
@@ -221,6 +248,12 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
 
   // Lo que conviene mirar primero, arriba del panel.
   const alerts: { href: string; tone: "danger" | "warning"; text: string; hint?: string; actions?: { href: string; label: string }[] }[] = []
+  if (tickets.open.length)
+    alerts.push({ href: "#soporte", tone: "danger", text: `${formatNumber(tickets.open.length)} ${tickets.open.length === 1 ? "consulta espera" : "consultas esperan"} tu respuesta` })
+  if (health.cronLate || (health.runs[0] && !health.runs[0].ok))
+    alerts.push({ href: "#sistema", tone: "danger", text: health.cronLate ? "La tarea diaria no corrió: pueden faltar correos y cobros por reanudar" : `La tarea diaria tuvo fallas: ${health.runs[0].failed.join(", ")}` })
+  if (saas.late)
+    alerts.push({ href: "#suscripciones", tone: "warning", text: `${formatNumber(saas.late)} ${saas.late === 1 ? "suscripción activa lleva" : "suscripciones activas llevan"} más de 35 días sin cobro`, hint: "Actualízala con Mercado Pago para ver qué pasó" })
   if (errors.last24)
     alerts.push({ href: "#errores", tone: "danger", text: `${formatNumber(errors.last24)} ${errors.last24 === 1 ? "error" : "errores"} en las últimas 24 horas` })
   if (!mpAccount.ok) alerts.push({ href: "#cobros", tone: "danger", text: `Mercado Pago no está conectado: ${mpAccount.reason}` })
@@ -294,6 +327,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                     <Line label="Gastos anotados" value={stats.expenses} />
                     <Line label="Productos" value={stats.products} />
                     <Rule />
+                    <Line label="Negocios que pagan" value={saas.paying} strong />
                     <Line label="Con Pro" value={planCounts.pro} />
                     <Line label="Con Empresa" value={planCounts.business} />
                     <Line label="Planes vencidos" value={planCounts.expired} />
@@ -750,6 +784,20 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
               </div>
               <ExpiredPlans key={expiredOpen ?? "lista"} rows={expiredRows} coupons={activeCoupons} autoOpen={expiredOpen} />
             </div>
+            <div id="ingresos" className="scroll-mt-32 lg:scroll-mt-24 space-y-4">
+              <h3 className="flex items-center gap-2 text-base font-semibold">
+                <BarChart3 className="size-5 text-muted-foreground" />
+                Ingresos y clientes que pagan
+              </h3>
+              <SaasPanel data={saas} active30={stats.used30} />
+            </div>
+            <div id="suscripciones" className="scroll-mt-32 lg:scroll-mt-24 space-y-4">
+              <h3 className="flex items-center gap-2 text-base font-semibold">
+                <Crown className="size-5 text-muted-foreground" />
+                Suscripciones y pagos
+              </h3>
+              <SubscriptionsPanel data={saas} />
+            </div>
             <div id="cobros" className="scroll-mt-32 lg:scroll-mt-24 space-y-3">
               <h3 className="flex items-center gap-2 text-base font-semibold">
                 <Crown className="size-5 text-muted-foreground" />
@@ -903,6 +951,29 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
             content: <LicenseManager key="licencias" data={licenseData} />,
           },
           {
+            id: "soporte",
+            label: "Soporte",
+            title: "Soporte y avisos",
+            description: "Lo que te escriben los clientes desde Soporte, y los avisos que ven dentro de la app.",
+            count: tickets.open.length || undefined,
+            tone: "danger",
+            content: (
+              <div key="soporte" className="space-y-10">
+                <SupportAdmin open={tickets.open.map(ticketRow)} rest={tickets.rest.map(ticketRow)} />
+                <div id="avisos" className="scroll-mt-32 lg:scroll-mt-24 space-y-4">
+                  <div className="space-y-1">
+                    <h3 className="flex items-center gap-2 text-base font-semibold">
+                      <Megaphone className="size-5 text-muted-foreground" />
+                      Avisos dentro de la app
+                    </h3>
+                    <p className="text-sm text-muted-foreground">Aparecen arriba de la pantalla del dueño y los administradores de cada negocio, hasta que los cierran.</p>
+                  </div>
+                  <AnnouncementsAdmin rubros={[...CAMPAIGN_RUBROS]} rows={announcementRows} canPush={health.push} />
+                </div>
+              </div>
+            ),
+          },
+          {
             id: "correos",
             label: "Correos",
             title: "Correos",
@@ -1011,9 +1082,9 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           },
           {
             id: "equipo",
-            label: "Equipo y errores",
-            title: "Equipo y errores",
-            description: "Quién entra a este panel y qué falló en la app.",
+            label: "Equipo y sistema",
+            title: "Equipo y sistema",
+            description: "Quién entra a este panel, qué cambió cada uno y cómo está funcionando la plataforma.",
             count: errors.last24 || undefined,
             tone: "danger",
             content: (
@@ -1027,6 +1098,30 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                 <p className="text-sm text-muted-foreground">Quién puede entrar a este panel.</p>
               </div>
               <AdminsManager admins={adminRows} canManage={isAdminEmail(me.email)} />
+            </div>
+            <div id="sistema" className="scroll-mt-32 pt-4 lg:scroll-mt-24 space-y-4">
+              <h3 className="text-base font-semibold">Estado del sistema</h3>
+              <SystemPanel
+                health={health}
+                errors24={errors.last24}
+                mercadoPago={{
+                  name: "Mercado Pago",
+                  state: mpAccount.ok && !mpAccount.test ? "ok" : "bad",
+                  text: mpAccount.ok ? (mpAccount.test ? "Conectado a una cuenta de prueba" : "Conectado") : mpAccount.reason,
+                }}
+                mercadoLibre={{
+                  name: "Mercado Libre",
+                  state: lic.ml.lastFailure ? "bad" : lic.ml.account ? "ok" : "off",
+                  text: lic.ml.lastFailure ? "No responde: revisa Códigos Pro permanente" : lic.ml.account ? "Conectado" : "Sin conectar",
+                }}
+              />
+            </div>
+            <div id="auditoria" className="scroll-mt-32 pt-4 lg:scroll-mt-24 space-y-4">
+              <div className="space-y-1">
+                <h3 className="text-base font-semibold">Qué se hizo en este panel</h3>
+                <p className="text-sm text-muted-foreground">Los últimos 60 cambios, con la persona que los hizo.</p>
+              </div>
+              <AuditList rows={audit} />
             </div>
             <div id="errores" className="scroll-mt-32 pt-4 lg:scroll-mt-24 space-y-4">
               <div className="flex items-center justify-between gap-3">

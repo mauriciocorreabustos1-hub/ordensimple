@@ -7,6 +7,7 @@ import { db } from "@/lib/db"
 import { idSchema } from "@/lib/validations"
 import { normalizeSellerCode, SELLER_CODE_RE, sellerCodeFrom } from "@/lib/sellers"
 import { requireAdmin } from "@/server/admin"
+import { audited } from "@/server/audit"
 import { allowAttempt } from "@/server/rate-limit"
 import { assignSeller } from "@/server/sellers"
 import { requireBusiness } from "@/server/session"
@@ -48,7 +49,7 @@ export async function saveSellerProgram(input: z.input<typeof programSchema>): P
     return toActionError(error)
   }
   revalidatePath("/admin")
-  return { ok: true, message: "Programa de vendedores guardado. Rige para los próximos pagos." }
+  return audited("Cambió el programa de vendedores", { ok: true, message: "Programa de vendedores guardado. Rige para los próximos pagos." })
 }
 
 const sellerSchema = z.object({
@@ -83,7 +84,7 @@ export async function createSeller(input: z.input<typeof sellerSchema>): Promise
     }
     await db.seller.create({ data: { name: d.name, email: d.email, phone: d.phone || null, note: d.note || null, code } })
     revalidatePath("/admin")
-    return { ok: true, message: `Vendedor creado. Su enlace: ordensimple.cl/v/${code}`, data: { code } }
+    return audited("Creó un vendedor", { ok: true, message: `Vendedor creado. Su enlace: ordensimple.cl/v/${code}`, data: { code } })
   } catch (error) {
     return toActionError(error)
   }
@@ -92,13 +93,14 @@ export async function createSeller(input: z.input<typeof sellerSchema>): Promise
 export async function setSellerActive(id: string, active: boolean): Promise<ActionResult> {
   await requireAdmin()
   if (!idSchema.safeParse(id).success) return { ok: false, message: "Vendedor no encontrado." }
+  let name = ""
   try {
-    await db.seller.update({ where: { id }, data: { active } })
+    name = (await db.seller.update({ where: { id }, data: { active }, select: { name: true } })).name
   } catch (error) {
     return toActionError(error)
   }
   revalidatePath("/admin")
-  return { ok: true, message: active ? "Vendedor activado" : "Vendedor desactivado: su enlace deja de funcionar, pero sus comisiones ganadas se mantienen." }
+  return audited("Cambió un vendedor", { ok: true, message: active ? "Vendedor activado" : "Vendedor desactivado: su enlace deja de funcionar, pero sus comisiones ganadas se mantienen." }, `${name}: ${active ? "activado" : "desactivado"}`)
 }
 
 /** Marca como pagadas todas las comisiones que ya se pueden pagar (pasó el tiempo de espera). */
@@ -109,7 +111,7 @@ export async function markSellerPaid(sellerId: string): Promise<ActionResult> {
     const r = await db.sellerCommission.updateMany({ where: { sellerId, status: "PENDING", availableAt: { lte: new Date() } }, data: { status: "PAID", paidAt: new Date() } })
     if (!r.count) return { ok: false, message: "No hay comisiones por pagar a este vendedor." }
     revalidatePath("/admin")
-    return { ok: true, message: `${r.count} ${r.count === 1 ? "comisión marcada" : "comisiones marcadas"} como pagadas.` }
+    return audited("Marcó comisiones pagadas", { ok: true, message: `${r.count} ${r.count === 1 ? "comisión marcada" : "comisiones marcadas"} como pagadas.` }, `${(await db.seller.findUnique({ where: { id: sellerId }, select: { name: true } }))?.name ?? "Vendedor"}: ${r.count}`)
   } catch (error) {
     return toActionError(error)
   }
@@ -126,5 +128,5 @@ export async function voidCommission(id: string, note: string): Promise<ActionRe
     return toActionError(error)
   }
   revalidatePath("/admin")
-  return { ok: true, message: "Comisión anulada" }
+  return audited("Anuló una comisión", { ok: true, message: "Comisión anulada" }, note.trim() || null)
 }

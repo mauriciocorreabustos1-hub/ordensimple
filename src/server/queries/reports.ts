@@ -25,13 +25,15 @@ export async function productStats(businessId: string, from: Date, to: Date) {
   return [...map.values()].map(({ hasCost, ...s }) => ({ ...s, profit: hasCost ? s.profit : null }))
 }
 
-export async function getReport(businessId: string, from: Date, to: Date, timezone: string) {
+/** `against`: el período con que se compara. Sin él, el anterior del mismo largo. */
+export async function getReport(businessId: string, from: Date, to: Date, timezone: string, against?: { from: Date; to: Date }) {
   const length = to.getTime() - from.getTime()
-  const prevFrom = new Date(from.getTime() - length)
+  const prevFrom = against?.from ?? new Date(from.getTime() - length)
+  const prevTo = against?.to ?? from
 
   const [current, previous, byDay, products, categories, payments, quickTotal] = await Promise.all([
     totalsBetween(businessId, from, to),
-    totalsBetween(businessId, prevFrom, from),
+    totalsBetween(businessId, prevFrom, prevTo),
     seriesBetween(businessId, from, to, timezone, "day"),
     productStats(businessId, from, to),
     expensesByCategory(businessId, from, to, { cardFees: true }),
@@ -72,6 +74,7 @@ export async function getReport(businessId: string, from: Date, to: Date, timezo
     current,
     previous,
     prevFrom,
+    prevTo,
     chart,
     weekly,
     topByQty: [...products].sort((a, b) => b.qty - a.qty).slice(0, 8),

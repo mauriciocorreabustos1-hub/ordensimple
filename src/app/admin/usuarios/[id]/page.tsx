@@ -3,6 +3,8 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ArrowLeft, CalendarDays, Crown, Mail, MonitorSmartphone, NotebookPen, ShoppingBag, Sparkles, Star } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { RefreshSubscription } from "@/components/admin/refresh-subscription"
+import { SUB_STATUS } from "@/lib/support"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { AdminNotes } from "@/components/admin/admin-notes"
@@ -22,8 +24,6 @@ import { getAdminUserDetail } from "@/server/queries/admin-detail"
 export const metadata: Metadata = { title: "Ficha de usuario" }
 
 const TZ = "America/Santiago"
-const SUB_STATUS: Record<string, string> = { authorized: "Activa", pending: "Pendiente de pago", paused: "Pausada", cancelled: "Cancelada" }
-
 export default async function AdminUserPage({ params, searchParams }: PageProps<"/admin/usuarios/[id]">) {
   const { id } = await params
   const sp = await searchParams
@@ -241,7 +241,14 @@ export default async function AdminUserPage({ params, searchParams }: PageProps<
                         Desde {formatDate(s.createdAt, TZ, { day: "numeric", month: "short", year: "numeric" })} · paga {s.payerEmail}
                         {s.lastChargedAt ? ` · último cobro ${formatDate(s.lastChargedAt, TZ, { day: "numeric", month: "short" })}` : " · aún sin cobros"}
                         {s.nextPaymentAt && s.status === "authorized" ? ` · próximo ${formatDate(s.nextPaymentAt, TZ, { day: "numeric", month: "short" })}` : ""}
+                        {s.cancelledAt && s.status === "cancelled" ? ` · cancelada el ${formatDate(s.cancelledAt, TZ, { day: "numeric", month: "short" })}` : ""}
                       </p>
+                      {s.payments.length ? (
+                        <p className="text-xs text-muted-foreground">
+                          Cobros: {s.payments.map((p) => `${formatDate(p.chargedAt, TZ, { day: "numeric", month: "short" })} (${clp(p.amount)})`).join(", ")}
+                        </p>
+                      ) : null}
+                      <RefreshSubscription id={s.id} name={b.name} />
                     </li>
                   ))}
                 </ul>

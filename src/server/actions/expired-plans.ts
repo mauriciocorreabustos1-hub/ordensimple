@@ -10,6 +10,7 @@ import { directEmail, promoEmail } from "@/lib/email-templates"
 import { checkoutPath, PLANS } from "@/lib/plans"
 import { unsubscribeUrl } from "@/lib/unsubscribe"
 import { requireAdmin } from "@/server/admin"
+import { audited } from "@/server/audit"
 import { EXPIRED_COOLDOWN_DAYS, EXPIRED_KINDS, listExpiredPlans, type ExpiredPlanRow } from "@/server/queries/expired-plans"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -143,7 +144,7 @@ export async function sendExpiredPlanEmails(input: ExpiredEmailInput): Promise<A
     revalidatePath("/admin")
     if (sent === 0) return { ok: false, message: "No se pudo enviar el correo. Revisa la configuración de Resend." }
     const head = d.kind === "oferta" ? `Oferta enviada a ${sent} ${sent === 1 ? "persona" : "personas"}` : `Recordatorio enviado a ${sent} ${sent === 1 ? "persona" : "personas"}`
-    return { ok: true, message: [head, failed ? `${failed} fallaron` : null, ...notes].filter(Boolean).join(" · ") }
+    return audited("Escribió a planes vencidos", { ok: true, message: [head, failed ? `${failed} fallaron` : null, ...notes].filter(Boolean).join(" · ") })
   } catch (error) {
     return toActionError(error)
   }

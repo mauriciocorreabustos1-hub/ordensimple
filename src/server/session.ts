@@ -77,6 +77,7 @@ export async function requireBusiness() {
     bookingMaxDays: 30,
     noSalesReminder: true,
     weeklySummary: false,
+    monthlyReport: true,
     defaultPayment: "CASH" as const,
     chargesVat: true,
     vatDueDay: 20,

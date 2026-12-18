@@ -535,11 +535,11 @@ function statRow(label: string, value: string, color = INK) {
 </tr>`
 }
 
-function change(current: number, previous: number) {
+function change(current: number, previous: number, than = "la semana anterior") {
   if (previous <= 0) return ""
   const pct = Math.round(((current - previous) / previous) * 100)
-  if (pct === 0) return "igual que la semana anterior"
-  return pct > 0 ? `${pct}% más que la semana anterior` : `${Math.abs(pct)}% menos que la semana anterior`
+  if (pct === 0) return `igual que ${than}`
+  return pct > 0 ? `${pct}% más que ${than}` : `${Math.abs(pct)}% menos que ${than}`
 }
 
 export function weeklySummaryEmail(d: {
@@ -597,6 +597,79 @@ ${statRow(profitLabel, money(Math.abs(d.profit)), d.profit >= 0 ? GREEN : "#c241
     .join("\n\n")
 
   return { subject: `Tu semana en ${d.businessName}: vendiste ${money(d.sales)}`, html, text }
+}
+
+/** Informe del mes que terminó: las cifras, la comparación con el mes anterior y lo que conviene atender. */
+export function monthlyReportEmail(d: {
+  name: string
+  businessName: string
+  month: string
+  previousMonth: string
+  currency: string
+  sales: number
+  salesCount: number
+  expenses: number
+  profit: number
+  prevSales: number
+  topProducts: { name: string; qty: number }[]
+  alerts: { title: string; detail: string }[]
+  /** Reporte del mes, con las fechas puestas. */
+  reportPath: string
+}) {
+  const appUrl = getAppUrl()
+  const money = (n: number) => formatMoney(n, d.currency)
+  const first = (d.name.split(" ")[0] || d.name).trim()
+  const salesChange = change(d.sales, d.prevSales, d.previousMonth)
+  const profitLabel = d.profit >= 0 ? "Te quedó (aprox.)" : "Perdiste (aprox.)"
+  const top = d.topProducts.length ? `Lo más vendido: ${d.topProducts.map((x) => `${x.name} (${x.qty})`).join(", ")}.` : ""
+  const html = layout({
+    preview: `En ${d.month} vendiste ${money(d.sales)}. ${salesChange}`,
+    body: [
+      h1(`Así cerró ${escapeHtml(d.month)} en ${escapeHtml(d.businessName)}`),
+      p(`Hola ${escapeHtml(first)}, este es tu informe del mes.`),
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 16px;">
+${statRow(`Ventas (${d.salesCount})`, money(d.sales), GREEN)}
+${statRow("Gastos", money(d.expenses))}
+${statRow(profitLabel, money(Math.abs(d.profit)), d.profit >= 0 ? GREEN : "#c2410c")}
+</table>`,
+      salesChange ? p(`Vendiste ${escapeHtml(salesChange)}.`) : "",
+      top ? p(escapeHtml(top)) : "",
+      d.alerts.length ? p("<strong>Para atender ahora, según OrdenRadar:</strong>") : "",
+      ...d.alerts.map((a) => p(`<strong>${escapeHtml(a.title)}.</strong> ${escapeHtml(a.detail)}`)),
+      button(`${appUrl}${d.reportPath}`, "Ver el informe completo"),
+    ].join(""),
+    footer: alertFooter(),
+  })
+  const text = [
+    `Hola ${first}, así cerró ${d.month} en ${d.businessName}:`,
+    `Ventas (${d.salesCount}): ${money(d.sales)}\nGastos: ${money(d.expenses)}\n${profitLabel}: ${money(Math.abs(d.profit))}`,
+    salesChange ? `Vendiste ${salesChange}.` : "",
+    top,
+    ...d.alerts.map((a) => `${a.title}. ${a.detail}`),
+    `Ver el informe completo: ${appUrl}${d.reportPath}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+  return { subject: `Tu informe de ${d.month}: ${d.businessName} vendió ${money(d.sales)}`, html, text }
+}
+
+/** El equipo respondió una consulta de Ayuda. */
+export function supportReplyEmail(d: { name: string; subject: string; body: string }) {
+  const first = (d.name.split(" ")[0] || d.name).trim()
+  const url = `${getAppUrl()}/dashboard/ayuda`
+  return {
+    subject: `Respondimos tu consulta: ${d.subject}`,
+    html: layout({
+      preview: d.body.slice(0, 120),
+      body: [
+        h1("Respondimos tu consulta"),
+        p(`Hola ${escapeHtml(first)}, sobre “${escapeHtml(d.subject)}”:`),
+        p(escapeHtml(d.body).replace(/\n/g, "<br>")),
+        button(url, "Ver la conversación"),
+      ].join(""),
+    }),
+    text: `Hola ${first}, sobre “${d.subject}”:\n\n${d.body}\n\nVer la conversación: ${url}`,
+  }
 }
 
 /** Resumen de los lunes cuando la semana no tuvo ventas ni gastos anotados: en vez de ceros, una invitación a anotar. */

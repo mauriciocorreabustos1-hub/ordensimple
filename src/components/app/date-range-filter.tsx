@@ -28,7 +28,9 @@ export function DateRangeFilter({ desde, hasta, timezone }: { desde: string; has
 
   function go(d: string, h: string) {
     if (!d || !h) return
-    startTransition(() => router.replace(`${pathname}?desde=${d}&hasta=${h}`, { scroll: false }))
+    // Al cambiar las fechas se mantiene con qué se compara (Reportes).
+    const compare = new URLSearchParams(window.location.search).get("comparar") === "anio" ? "&comparar=anio" : ""
+    startTransition(() => router.replace(`${pathname}?desde=${d}&hasta=${h}${compare}`, { scroll: false }))
   }
 
   return (

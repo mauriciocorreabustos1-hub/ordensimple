@@ -10,6 +10,7 @@ import {
   Landmark,
   NotebookPen,
   PiggyBank,
+  Radar,
   Receipt,
   ShoppingBag,
   TrendingDown,
@@ -33,9 +34,10 @@ import { getInsights } from "@/server/queries/insights"
 import { getDebtors } from "@/server/queries/fiado"
 import { getYearSummary } from "@/server/queries/results"
 import { payablesDueBefore } from "@/server/queries/payables"
+import { getRadar } from "@/server/queries/radar"
 import { addDays, startOfDay, startOfMonth } from "@/lib/dates"
 import { MyGoalCard } from "@/components/dashboard/my-goal-card"
-import { isServiceBusiness } from "@/lib/business-kind"
+import { businessProfile, isServiceBusiness } from "@/lib/business-kind"
 import { commissionOf, salesByMember } from "@/server/queries/team"
 import { InsightsCard } from "@/components/dashboard/insights-card"
 import { canUseFeature, memberLimit, PLANS, PLANS_ENFORCED, checkoutPath } from "@/lib/plans"
@@ -69,7 +71,7 @@ export default async function DashboardPage() {
   const showAgenda =
     canUseFeature(ctx.business.plan, "agenda") &&
     (isServiceBusiness(ctx.business.type) || (await db.product.count({ where: { businessId: ctx.businessId, isService: true } })) > 0)
-  const [data, insights, debts, year, payables, webOrders, mine, agendaToday] = await Promise.all([
+  const [data, insights, debts, year, payables, webOrders, mine, agendaToday, radar] = await Promise.all([
     getDashboardData(ctx.businessId, ctx.timezone, now),
     showTips ? getInsights(ctx.businessId, ctx.timezone, ctx.currency, now) : Promise.resolve([]),
     showFiado ? getDebtors(ctx.businessId) : Promise.resolve(null),
@@ -94,7 +96,14 @@ export default async function DashboardPage() {
           orderBy: { startAt: "asc" },
         })
       : Promise.resolve([]),
+    showFinances
+      ? getRadar({ businessId: ctx.businessId, timezone: ctx.timezone, currency: ctx.currency, plan: ctx.business.plan, fiadoDays: ctx.settings.fiadoDays }, now)
+      : Promise.resolve(null),
   ])
+  // Los pagos a proveedores ya tienen su línea en el mismo recuadro; y lo que dice el radar no se repite en los consejos.
+  const radarAlerts = (radar?.alerts ?? []).filter((a) => a.kind !== "pagos" || !payables.length)
+  const kinds = new Set(radarAlerts.map((a) => a.kind))
+  const tips = insights.filter((i) => !((i.id === "sales-down" && kinds.has("ventas")) || (i.id === "low-margin" && kinds.has("margen")) || (i.id === "reorder" && kinds.has("stock"))))
   // Agenda de hoy (negocios de servicios): cuántas citas quedan y cuál es la próxima.
   const pendingToday = agendaToday.filter((a) => a.status !== "DONE")
   const nextUp = pendingToday.find((a) => a.endAt > now)
@@ -163,7 +172,7 @@ export default async function DashboardPage() {
   const counts = showFinances
     ? await db.business.findUnique({
         where: { id: ctx.businessId },
-        select: { createdAt: true, _count: { select: { products: true, sales: true, expenses: true, cashClosings: true, members: true } } },
+        select: { createdAt: true, products: { where: { cost: { gt: 0 } }, select: { id: true }, take: 1 }, _count: { select: { products: true, sales: true, expenses: true, cashClosings: true, members: true } } },
       })
     : null
   const firstSteps: FirstStep[] | null = counts
@@ -179,8 +188,15 @@ export default async function DashboardPage() {
         {
           key: "producto",
           label: "Agrega tu primer producto o servicio",
-          hint: "Con su precio y cuánto te cuesta.",
+          hint: "Con su nombre y su precio.",
           done: counts._count.products > 0,
+          href: "/dashboard/productos",
+        },
+        {
+          key: "costo",
+          label: "Anota cuánto te cuesta lo que vendes",
+          hint: "Así ves tu ganancia real y te avisamos si vendes con poco margen.",
+          done: counts.products.length > 0,
           href: "/dashboard/productos",
         },
         {
@@ -208,6 +224,8 @@ export default async function DashboardPage() {
       ] as FirstStep[]
       ).filter(
         (s) =>
+          // Solo para negocios nuevos que venden productos: a los demás no les reabre la lista.
+          (s.key !== "costo" || (!businessProfile(ctx.business.type).servicesOnly && now.getTime() - counts.createdAt.getTime() < 30 * 86_400_000)) &&
           (s.key !== "caja" || canUseFeature(ctx.business.plan, "cashClose")) &&
           (s.key !== "equipo" || memberLimit(ctx.business.plan, ctx.business.extraMembers) > 1),
       )
@@ -317,6 +335,19 @@ export default async function DashboardPage() {
           </div>
         ) : null}
 
+        {radarAlerts.length ? (
+          <Link
+            href="/dashboard/radar"
+            className={`flex items-center gap-2.5 px-4 py-3 text-sm transition-colors hover:bg-accent/40 ${radarAlerts[0].level === "urgente" ? "bg-danger/5" : ""}`}
+          >
+            <Radar className={`size-4 shrink-0 ${radarAlerts[0].level === "urgente" ? "text-danger" : "text-warning"}`} />
+            <span className="flex-1">
+              <strong className="font-medium">{radarAlerts[0].title}.</strong>{" "}
+              {radarAlerts.length > 1 ? `OrdenRadar tiene ${radarAlerts.length - 1} ${radarAlerts.length === 2 ? "aviso más" : "avisos más"}.` : "Míralo en OrdenRadar."}
+            </span>
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+          </Link>
+        ) : null}
         {payables.length ? (
           <Link
             href="/dashboard/proveedores#pagos"
@@ -471,7 +502,7 @@ export default async function DashboardPage() {
           {showTips ? (
             <div>
               <div data-reveal>
-                <InsightsCard insights={insights} limit={4} />
+                <InsightsCard insights={tips} limit={4} />
               </div>
             </div>
           ) : null}

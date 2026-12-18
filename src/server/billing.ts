@@ -1,9 +1,11 @@
 import "server-only"
 import { onSubscriptionCharge } from "@/server/sellers"
 import { getAppUrl } from "@/lib/app-url"
+import type { Plan } from "@/generated/prisma/enums"
 import { db } from "@/lib/db"
 import { cancelPreapproval, getPreapproval, setPreapprovalStatus } from "@/lib/mercadopago"
 import { effectivePlan, PLAN_RANK } from "@/lib/plans"
+import { chargeKey } from "@/lib/sellers"
 
 /**
  * Antes de borrar negocios (cuenta eliminada): cancela en Mercado Pago sus suscripciones vivas, para que no se
@@ -42,6 +44,16 @@ export function subscriptionBackUrl() {
   return `${base}/dashboard/configuracion/suscripcion`
 }
 
+/** Deja anotado un cobro del plan. El mismo cobro puede llegar con horas distintas: uno por suscripción cada 20 días. */
+export async function recordPayment(sub: { id: string; businessId: string; plan: Plan; amount: number; currency: string }, chargedAt: Date) {
+  const near = { gt: new Date(chargedAt.getTime() - 20 * DAY), lt: new Date(chargedAt.getTime() + 20 * DAY) }
+  if (await db.subscriptionPayment.count({ where: { subscriptionId: sub.id, chargedAt: near } })) return
+  await db.subscriptionPayment.createMany({
+    data: [{ subscriptionId: sub.id, businessId: sub.businessId, chargeKey: chargeKey(sub.id, chargedAt), plan: sub.plan, amount: sub.amount, currency: sub.currency, chargedAt }],
+    skipDuplicates: true,
+  })
+}
+
 /**
  * Trae el estado real de una suscripción desde Mercado Pago y actualiza el plan del negocio.
  * - Cada cobro aprobado deja el plan vigente un mes más (+ días de gracia).
@@ -69,12 +81,15 @@ export async function syncSubscription(externalId: string, opts: { chargedAt?: D
       status: pre.status,
       lastChargedAt,
       nextPaymentAt,
+      ...(pre.status === "cancelled" && sub.status !== "cancelled" ? { cancelledAt: new Date() } : {}),
       checkoutUrl: pre.status === "pending" ? (pre.init_point ?? sub.checkoutUrl) : null,
     },
   })
 
   // Cobro nuevo: comisión del vendedor (si lo trajo uno) y, tras el primer mes con descuento, el precio normal.
   if (lastChargedAt && (!sub.lastChargedAt || lastChargedAt.getTime() > sub.lastChargedAt.getTime())) {
+    // Va antes de la comisión: ahí el monto del primer mes con descuento sube al normal.
+    await recordPayment(sub, lastChargedAt).catch((e) => console.error("[billing] cobro no anotado", e))
     await onSubscriptionCharge(sub.id, lastChargedAt).catch((e) => console.error("[vendedores] comisión no registrada", e))
   }
 

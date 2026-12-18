@@ -126,7 +126,7 @@ export async function redeemLicense(input: {
       await release()
       throw new LicenseError("No pudimos cancelar tu suscripción mensual en Mercado Pago, así que el código no se usó. Intenta de nuevo en unos minutos.")
     }
-    await db.subscription.update({ where: { id: s.id }, data: { status: "cancelled", giftPausedUntil: null } })
+    await db.subscription.update({ where: { id: s.id }, data: { status: "cancelled", giftPausedUntil: null, cancelledAt: new Date() } })
   }
 
   const now = new Date()

@@ -95,6 +95,7 @@ model User {
   expenses             Expense[]
   movements            InventoryMovement[]
   notifications        Notification[]
+  supportTickets       SupportTicket[]
   adminNotes           AdminNote[]
   photo                UserPhoto?
   contactCard          ContactCard?
@@ -152,41 +153,41 @@ model Verification {
 // ─── Negocio ────────────────────────────────────────────────────────────────
 
 model Business {
-  id                  String    @id @default(cuid())
-  name                String
-  type                String?
-  country             String    @default("CL")
-  currency            String    @default("CLP")
-  timezone            String    @default("America/Santiago")
-  plan                Plan      @default(FREE)
+  id                     String    @id @default(cuid())
+  name                   String
+  type                   String?
+  country                String    @default("CL")
+  currency               String    @default("CLP")
+  timezone               String    @default("America/Santiago")
+  plan                   Plan      @default(FREE)
   /// Hasta cuándo dura el plan pagado o regalado. null = no vence.
-  planExpiresAt       DateTime?
+  planExpiresAt          DateTime?
   /// Descuento ganado con un código, para aplicarlo cuando se cobre la suscripción.
   /// Cupos regalados por el admin, que se suman a los del plan.
-  extraProducts       Int       @default(0)
-  extraMembers        Int       @default(0)
+  extraProducts          Int       @default(0)
+  extraMembers           Int       @default(0)
   /// Código de activación que dejó este negocio en Pro permanente (si se anula el código, vuelve a Gratis).
-  licenseCodeId       String?
-  discountPercent     Int?
-  discountCode        String?
+  licenseCodeId          String?
+  discountPercent        Int?
+  discountCode           String?
   /// El descuento guardado es solo para el primer cobro (código de temporada). Se borra al cobrarse.
-  discountFirstMonthOnly Boolean @default(false)
-  hasProducts         Boolean?
-  hasEmployees        Boolean?
-  managesInventory    Boolean?
-  monthlyRevenueRange String?
-  onboardingCompleted Boolean   @default(false)
+  discountFirstMonthOnly Boolean   @default(false)
+  hasProducts            Boolean?
+  hasEmployees           Boolean?
+  managesInventory       Boolean?
+  monthlyRevenueRange    String?
+  onboardingCompleted    Boolean   @default(false)
   /// Tienda online: catálogo público en /tienda/<storeSlug> con pedidos por WhatsApp (plan Pro).
-  storeEnabled        Boolean   @default(false)
-  storeSlug           String?   @unique
+  storeEnabled           Boolean   @default(false)
+  storeSlug              String?   @unique
   /// Direcciones que tuvo antes: nadie más las puede tomar y los enlaces viejos llevan a la nueva.
-  storeOldSlugs       String[]  @default([])
-  storeWhatsapp       String?
+  storeOldSlugs          String[]  @default([])
+  storeWhatsapp          String?
   /// Título de la franja de bienvenida de la tienda (ej.: "Pide desde tu casa"). Null: el texto por defecto.
-  storeTitle          String?
-  storeMessage        String?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  storeTitle             String?
+  storeMessage           String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   members           BusinessMember[]
   settings          BusinessSettings?
@@ -245,9 +246,11 @@ model Business {
   webhooks          Webhook[]
   /// Vendedor que trajo este negocio (gana comisión por sus pagos del plan).
   sellerId          String?
-  seller            Seller?            @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+  seller            Seller?                  @relation(fields: [sellerId], references: [id], onDelete: SetNull)
   sellerAssignedAt  DateTime?
   sellerCommissions SellerCommission[]
+  planPayments      SubscriptionPayment[]
+  supportTickets    SupportTicket[]
 
   @@index([sellerId])
   @@map("business")
@@ -299,6 +302,9 @@ model BusinessSettings {
   openingCashAt         DateTime?
   /// Últimos avisos enviados por correo (para no repetirlos).
   lastWeeklySummaryAt   DateTime?
+  /// Informe del mes por correo, los primeros días del mes siguiente.
+  monthlyReport         Boolean       @default(true)
+  lastMonthlyReportAt   DateTime?
   lastNoSalesReminderAt DateTime?
   lastLowStockAlertAt   DateTime?
   /// Productos incluidos en el último aviso de stock bajo: si no cambian, no se repite el correo.
@@ -620,19 +626,25 @@ model Goal {
 }
 
 model Notification {
-  id         String           @id @default(cuid())
-  businessId String
-  business   Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  userId     String?
-  user       User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  type       NotificationType
-  title      String
-  body       String?
-  readAt     DateTime?
-  createdAt  DateTime         @default(now())
-  updatedAt  DateTime         @updatedAt
+  id             String           @id @default(cuid())
+  businessId     String
+  business       Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type           NotificationType
+  title          String
+  body           String?
+  /// A dónde lleva dentro de la app.
+  url            String?
+  announcementId String?
+  announcement   Announcement?    @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  readAt         DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 
   @@index([businessId, readAt])
+  @@index([userId, readAt])
+  @@index([announcementId])
   @@map("notification")
 }
 
@@ -1220,20 +1232,20 @@ model Invitation {
 // ─── Suscripciones pagadas (Mercado Pago) ──────────────────────────────────
 
 model Subscription {
-  id              String    @id @default(cuid())
+  id              String                @id @default(cuid())
   businessId      String
-  business        Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business        Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
   /// Quién se suscribió.
   userId          String?
-  plan            Plan      @default(PRO)
-  provider        String    @default("MERCADOPAGO")
+  plan            Plan                  @default(PRO)
+  provider        String                @default("MERCADOPAGO")
   /// Id de la suscripción en Mercado Pago (preapproval).
-  externalId      String    @unique
+  externalId      String                @unique
   /// pending, authorized, paused o cancelled (como los informa Mercado Pago).
   status          String
   /// Monto mensual, en la unidad mínima de la moneda.
   amount          Int
-  currency        String    @default("CLP")
+  currency        String                @default("CLP")
   payerEmail      String
   /// Enlace para completar el pago mientras está pendiente.
   checkoutUrl     String?
@@ -1244,11 +1256,123 @@ model Subscription {
   /// Primer mes con descuento (cliente de un vendedor): monto normal al que sube después del primer cobro. Null: ya subió o no aplica.
   fullAmount      Int?
   commissions     SellerCommission[]
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  payments        SubscriptionPayment[]
+  /// Cuándo supimos que se canceló (para medir las bajas). Null: sigue viva, o se canceló antes de que se anotara.
+  cancelledAt     DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
 
   @@index([businessId])
   @@map("subscription")
+}
+
+/// Cada cobro del plan que aprobó Mercado Pago. Se guarda aunque después se borre el negocio (solo el monto y la fecha).
+model SubscriptionPayment {
+  id             String        @id @default(cuid())
+  subscriptionId String?
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  businessId     String?
+  business       Business?     @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  /// Suscripción + día del cobro, para no contarlo dos veces.
+  chargeKey      String        @unique
+  plan           Plan
+  amount         Int
+  currency       String        @default("CLP")
+  chargedAt      DateTime
+  createdAt      DateTime      @default(now())
+
+  @@index([chargedAt])
+  @@index([businessId])
+  @@map("subscription_payment")
+}
+
+// ─── Soporte, avisos dentro de la app y control del panel ───────────────────
+
+enum TicketStatus {
+  /// Espera respuesta del equipo.
+  OPEN
+  /// El equipo respondió.
+  ANSWERED
+  CLOSED
+}
+
+model SupportTicket {
+  id            String           @id @default(cuid())
+  businessId    String
+  business      Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId        String?
+  user          User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  subject       String
+  /// Ver TICKET_TOPICS en src/lib/support.ts.
+  topic         String
+  status        TicketStatus     @default(OPEN)
+  lastMessageAt DateTime         @default(now())
+  createdAt     DateTime         @default(now())
+  messages      SupportMessage[]
+
+  @@index([businessId, lastMessageAt])
+  @@index([status, lastMessageAt])
+  @@map("support_ticket")
+}
+
+model SupportMessage {
+  id         String        @id @default(cuid())
+  ticketId   String
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  /// true: lo escribió el equipo de OrdenSimple.
+  fromTeam   Boolean       @default(false)
+  authorName String
+  body       String
+  createdAt  DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("support_message")
+}
+
+/// Aviso del equipo dentro de la app, para un grupo de negocios. Cada persona recibe su copia en Notification.
+model Announcement {
+  id            String         @id @default(cuid())
+  title         String
+  body          String
+  url           String?
+  /// ALL, FREE o PAID.
+  plan          String         @default("ALL")
+  /// ALL, SELLING, STOPPED o NEVER (según sus ventas).
+  activity      String         @default("ALL")
+  rubros        String[]       @default([])
+  recipients    Int            @default(0)
+  push          Boolean        @default(false)
+  createdBy     String?
+  createdAt     DateTime       @default(now())
+  notifications Notification[]
+
+  @@map("announcement")
+}
+
+/// Qué hizo cada administrador en el panel. No se puede editar ni borrar desde la app.
+model AdminAudit {
+  id        String   @id @default(cuid())
+  /// Correo del administrador.
+  actor     String
+  action    String
+  detail    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("admin_audit")
+}
+
+/// Cada vez que corre la tarea diaria, y qué partes fallaron.
+model CronRun {
+  id        String   @id @default(cuid())
+  ok        Boolean
+  ms        Int
+  /// Partes que fallaron.
+  failed    String[] @default([])
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("cron_run")
 }
 
 // ─── Pagos pendientes a proveedores (cuentas por pagar) ─────────────────────
@@ -1770,23 +1894,23 @@ model ActivationCode {
 /// Ventas de Mercado Libre del Pro permanente.
 model MlOrder {
   /// Id de la orden en Mercado Libre.
-  id           String   @id
+  id           String    @id
   /// Pack de la orden (para la mensajería); si no tiene, es el mismo id de la orden.
   packId       String
   buyerId      String?
   buyerNick    String?
   /// Estado de la orden en Mercado Libre (paid, cancelled...).
   status       String
-  paid         Boolean  @default(false)
+  paid         Boolean   @default(false)
   /// Unidades compradas del Pro permanente.
-  units        Int      @default(0)
+  units        Int       @default(0)
   /// Unidades pagadas que todavía no tienen código (no quedaban disponibles).
-  pendingUnits Int      @default(0)
+  pendingUnits Int       @default(0)
   /// Algo que revisar: venta cancelada, pago devuelto o reclamo.
   reviewReason String?
   reviewedAt   DateTime?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   @@map("ml_order")
 }
@@ -1865,21 +1989,21 @@ model ContactCard {
 /// pueden sumar bloques nuevos sin cambiar la base de datos. Los productos, reservas y la tienda no se copian:
 /// se leen en vivo al mostrar la página.
 model LinkPage {
-  id            String    @id @default(cuid())
-  businessId    String    @unique
-  business      Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  slug          String    @unique
+  id          String    @id @default(cuid())
+  businessId  String    @unique
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  slug        String    @unique
   /// Nombres que tuvo antes: nadie más los puede tomar y los enlaces y QR viejos llevan al nuevo.
-  oldSlugs      String[]  @default([])
+  oldSlugs    String[]  @default([])
   /// Publicada: se ve en internet. Apagada: la dirección responde como si no existiera.
-  published     Boolean   @default(false)
+  published   Boolean   @default(false)
   /// Lo que se está editando (se guarda solo mientras editas).
-  draft         Json
+  draft       Json
   /// Lo que ve el público: copia del borrador al publicar.
-  live          Json?
-  publishedAt   DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  live        Json?
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   images LinkImage[]
   events LinkEvent[]
@@ -1951,24 +2075,24 @@ model ApiKey {
 
 /// Aviso (webhook): cuando cambia un cliente o una orden, se envía un POST firmado a esta dirección.
 model Webhook {
-  id          String    @id @default(cuid())
-  businessId  String
-  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  url         String
+  id         String    @id @default(cuid())
+  businessId String
+  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  url        String
   /// cliente.creado, cliente.actualizado, orden.creada, orden.actualizada o "*" (todos).
-  events      String[]
+  events     String[]
   /// Secreto para firmar (cifrado con secret-box).
-  secret      String
-  active      Boolean   @default(true)
-  lastSentAt  DateTime?
+  secret     String
+  active     Boolean   @default(true)
+  lastSentAt DateTime?
   /// Código HTTP de la última entrega (0 = no se pudo conectar).
-  lastStatus  Int?
-  lastError   String?
+  lastStatus Int?
+  lastError  String?
   /// Entregas fallidas seguidas: a las 50 se pausa.
-  failCount   Int       @default(0)
+  failCount  Int       @default(0)
   /// Si lo creó una app con su clave (por la API): al revocar esa clave, el aviso se elimina. Null: lo creó el negocio.
-  apiKeyId    String?
-  createdAt   DateTime  @default(now())
+  apiKeyId   String?
+  createdAt  DateTime  @default(now())
 
   @@index([businessId])
   @@map("webhook")
@@ -1978,16 +2102,16 @@ model Webhook {
 
 /// Configuración del programa de vendedores (una sola fila).
 model SellerProgram {
-  id                    String   @id @default("default")
+  id                 String   @id @default("default")
   /// Porcentaje de cada pago del plan que gana el vendedor.
-  commissionPercent     Int      @default(30)
+  commissionPercent  Int      @default(30)
   /// Por cuántos pagos de cada cliente gana comisión.
-  commissionPayments    Int      @default(12)
+  commissionPayments Int      @default(12)
   /// Descuento del primer mes para el cliente que llega por un vendedor (0 = sin descuento).
-  firstMonthDiscount    Int      @default(50)
+  firstMonthDiscount Int      @default(50)
   /// Días que espera una comisión antes de poder pagarse (por si hay reembolso o contracargo).
-  holdDays              Int      @default(30)
-  updatedAt             DateTime @updatedAt
+  holdDays           Int      @default(30)
+  updatedAt          DateTime @updatedAt
 
   @@map("seller_program")
 }

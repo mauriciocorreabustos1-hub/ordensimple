@@ -11,6 +11,7 @@ export const TRACKED_FEATURES = {
   reportes: "Ver reportes",
   caja: "Abrir cierre de caja",
   escaneo: "Escanear al vender",
+  radar: "Ver OrdenRadar",
   consultar: "Consultar producto",
 } as const
 export type TrackedFeature = keyof typeof TRACKED_FEATURES

@@ -395,6 +395,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/dashboa
                   checked={ctx.settings.noSalesReminder}
                   disabled={!canManage}
                 />
+                <PreferenceSwitch
+                  name="monthlyReport"
+                  label="Informe del mes"
+                  description="Los primeros días de cada mes: cuánto vendiste, gastaste y te quedó, comparado con el mes anterior, y lo que conviene atender."
+                  checked={ctx.settings.monthlyReport}
+                  disabled={!canManage}
+                />
                 <div className="space-y-0.5 py-3">
                   <p className="text-sm font-medium">Resumen de los lunes</p>
                   <p className="text-xs text-muted-foreground">

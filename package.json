@@ -14,6 +14,7 @@
     "test:links": "node --conditions=react-server --import tsx --test tests/links.test.ts",
     "test:planes": "node --conditions=react-server --import tsx --test tests/planes.test.ts",
     "test:api": "node --conditions=react-server --import tsx --test tests/api.test.ts",
+    "test:radar": "node --env-file=.env --conditions=react-server --import tsx --test tests/radar.test.ts",
     "test:vendedores": "node --conditions=react-server --import tsx --test tests/vendedores.test.ts",
     "test:calculadoras": "node --conditions=react-server --import tsx --test tests/calculadoras.test.ts",
     "postinstall": "prisma generate && node scripts/copy-wasm.mjs",

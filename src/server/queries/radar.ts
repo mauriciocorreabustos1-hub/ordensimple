@@ -1,0 +1,99 @@
+import "server-only"
+import type { Plan } from "@/generated/prisma/enums"
+import { db } from "@/lib/db"
+import { addDays, startOfDay, startOfMonth, toDateKey, zonedParts } from "@/lib/dates"
+import { FORECAST_WEEKS, forecastMonth, type DaySales } from "@/lib/forecast"
+import { canUseFeature } from "@/lib/plans"
+import { debtAlert, expiryAlert, lossAlert, marginAlerts, payableAlerts, salesDropAlert, sortAlerts, stockAlerts, type RadarAlert } from "@/lib/radar"
+import { seriesBetween, totalsBetween } from "@/server/queries/aggregates"
+import { getOverdueDebtors } from "@/server/queries/fiado"
+import { payablesDueBefore } from "@/server/queries/payables"
+
+const DAY = 86_400_000
+
+/** Cómo viene el mes: lo que va, cuánto se espera vender y gastar, y el mes pasado para comparar. */
+export async function getForecast(businessId: string, timezone: string, now = new Date()) {
+  const today = startOfDay(now, timezone)
+  const tomorrow = addDays(today, 1, timezone)
+  const monthStart = startOfMonth(now, timezone)
+  const nextMonth = startOfMonth(now, timezone, 1)
+  const prevStart = startOfMonth(now, timezone, -1)
+  const first = await db.sale.findFirst({ where: { businessId }, orderBy: { date: "asc" }, select: { date: true } })
+  if (!first) return null
+  // Solo desde que el negocio empezó a anotar: los días anteriores no son días sin ventas.
+  const start = new Date(Math.max(addDays(today, -7 * FORECAST_WEEKS, timezone).getTime(), startOfDay(first.date, timezone).getTime()))
+  const [series, month, todayTotals, previous] = await Promise.all([
+    seriesBetween(businessId, start, today, timezone, "day"),
+    totalsBetween(businessId, monthStart, tomorrow),
+    totalsBetween(businessId, today, tomorrow),
+    totalsBetween(businessId, prevStart, monthStart),
+  ])
+  const weekdayOf = (d: Date) => {
+    const p = zonedParts(d, timezone)
+    return new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay()
+  }
+  const history: DaySales[] = []
+  for (let d = start; d < today; d = addDays(d, 1, timezone)) history.push({ weekday: weekdayOf(d), sales: series.sales.get(toDateKey(d, timezone)) ?? 0 })
+  const daysAfterToday = Math.max(0, Math.round((nextMonth.getTime() - tomorrow.getTime()) / DAY))
+  const sales = forecastMonth(history, month.sales, { weekday: weekdayOf(now), sales: todayTotals.sales }, daysAfterToday)
+  // Los gastos no siguen los días de la semana (arriendo, sueldos): se espera, al menos, lo del mes pasado si fue un mes completo.
+  const expenses = previous.expenses > 0 && first.date <= prevStart ? Math.max(month.expenses, previous.expenses) : null
+  return { sales, expenses, month, previous, daysAfterToday }
+}
+
+export type MonthForecast = NonNullable<Awaited<ReturnType<typeof getForecast>>>
+
+/**
+ * OrdenRadar de un negocio. Con el plan Gratis avisa de stock, vencimientos y fiado; las alertas de ventas, márgenes,
+ * resultado y proveedores son de Pro, igual que los consejos y las secciones de donde salen.
+ */
+export async function getRadar(
+  { businessId, timezone, currency, plan, fiadoDays }: { businessId: string; timezone: string; currency: string; plan: Plan; fiadoDays: number },
+  now = new Date(),
+): Promise<{ alerts: RadarAlert[]; forecast: MonthForecast | null }> {
+  const pro = canUseFeature(plan, "tips")
+  const today = startOfDay(now, timezone)
+  const weekAgo = addDays(today, -7, timezone)
+  const fiveWeeksAgo = addDays(today, -35, timezone)
+  const [products, sold, debtors, payables, week, weeks, firstSale, forecast] = await Promise.all([
+    db.product.findMany({
+      where: { businessId, active: true },
+      select: { id: true, name: true, stock: true, minStock: true, trackStock: true, isService: true, price: true, cost: true, expiresAt: true },
+    }),
+    db.saleItem.groupBy({
+      by: ["productId"],
+      where: { productId: { not: null }, sale: { businessId, date: { gte: addDays(today, -29, timezone) } } },
+      _sum: { quantity: true },
+    }),
+    canUseFeature(plan, "customers") ? getOverdueDebtors(businessId, fiadoDays, now) : Promise.resolve([]),
+    canUseFeature(plan, "suppliers") ? payablesDueBefore(businessId, addDays(today, 4, timezone)) : Promise.resolve([]),
+    pro ? totalsBetween(businessId, weekAgo, today) : Promise.resolve(null),
+    pro ? totalsBetween(businessId, fiveWeeksAgo, weekAgo) : Promise.resolve(null),
+    db.sale.findFirst({ where: { businessId }, orderBy: { date: "asc" }, select: { date: true } }),
+    pro ? getForecast(businessId, timezone, now) : Promise.resolve(null),
+  ])
+  const soldById = new Map(sold.map((s) => [s.productId!, s._sum.quantity ?? 0]))
+  const goods = products.map((p) => ({ ...p, sold30: soldById.get(p.id) ?? 0 }))
+  const daysTo = (d: Date) => Math.round((startOfDay(d, timezone).getTime() - today.getTime()) / DAY)
+  const toPay = (p: (typeof payables)[number]) => ({ name: p.supplier?.name ?? p.description, amount: p.amount, days: -daysTo(p.dueDate) })
+
+  const alerts = sortAlerts([
+    week && weeks && firstSale && firstSale.date <= fiveWeeksAgo ? salesDropAlert(week.sales, weeks.sales, weeks.salesCount, currency) : null,
+    forecast?.sales && forecast.expenses !== null ? lossAlert(forecast.sales.total, forecast.expenses, currency) : null,
+    ...stockAlerts(
+      goods.filter((p) => p.trackStock && !p.isService),
+      currency,
+    ),
+    ...payableAlerts(payables.filter((p) => p.dueDate < today).map(toPay), payables.filter((p) => p.dueDate >= today).map(toPay), currency),
+    debtAlert(debtors, fiadoDays, currency),
+    ...(pro ? marginAlerts(goods, currency) : []),
+    expiryAlert(
+      goods
+        .filter((p) => p.expiresAt && p.expiresAt < addDays(today, 8, timezone) && (!p.trackStock || p.stock > 0))
+        .map((p) => ({ name: p.name, days: daysTo(p.expiresAt!), value: p.trackStock ? Math.round(p.stock * p.cost) : 0 }))
+        .sort((a, b) => a.days - b.days),
+      currency,
+    ),
+  ])
+  return { alerts, forecast }
+}

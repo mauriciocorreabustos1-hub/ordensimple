@@ -32,7 +32,7 @@ async function customRubroBusinessIds() {
  * Negocios de alguno de esos rubros. Los rubros se guardan juntos en un texto ("Almacén o minimarket · Botillería"),
  * así que se busca cada uno dentro. "Otro": los que escribieron su rubro a mano.
  */
-async function rubroWhere(rubros: string[]): Promise<Prisma.BusinessWhereInput> {
+export async function rubroWhere(rubros: string[]): Promise<Prisma.BusinessWhereInput> {
   const custom = rubros.includes("Otro") ? await customRubroBusinessIds() : []
   return { OR: rubros.map((r) => (r === "Otro" ? { id: { in: custom } } : { type: { contains: r } })) }
 }

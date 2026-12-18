@@ -6,6 +6,7 @@ import { processReferralRewards } from "@/server/referrals"
 import { resumeGiftPauses } from "@/server/billing"
 import { retryFullAmounts } from "@/server/sellers"
 import { recordError } from "@/server/error-log"
+import { db } from "@/lib/db"
 import { mercadoLibre } from "@/server/mercadolibre"
 import { retryMlDeliveries } from "@/server/ml-sales"
 import { sendPlanReminders } from "@/server/plan-reminders"
@@ -14,10 +15,11 @@ import { sendPlanReminders } from "@/server/plan-reminders"
 export const maxDuration = 300
 
 /** Corre una parte de la tarea diaria; si falla, queda en el registro de errores (y te llega un correo) sin frenar las demás. */
-async function step<T>(name: string, run: () => Promise<T>): Promise<T | { error: string }> {
+async function step<T>(failed: string[], name: string, run: () => Promise<T>): Promise<T | { error: string }> {
   try {
     return await run()
   } catch (error) {
+    failed.push(name)
     const message = error instanceof Error ? error.message : String(error)
     await recordError({ source: "servidor", message: `Tarea diaria (${name}): ${message}`, path: "/api/cron/diario", stack: error instanceof Error ? error.stack : undefined })
     return { error: message }
@@ -36,19 +38,23 @@ export async function GET(request: Request) {
   // Solo en desarrollo: ?ahora=2026-10-05T14:00:00Z para probar como si fuera otro día.
   const ahora = new URL(request.url).searchParams.get("ahora")
   const now = process.env.NODE_ENV !== "production" && ahora ? new Date(ahora) : new Date()
+  const started = Date.now()
+  const failed: string[] = []
   // Primero reactivar los cobros pausados como regalo: es lo que más importa que no se salte.
-  const cobrosReanudados = await step("reanudar cobros", () => resumeGiftPauses(now))
+  const cobrosReanudados = await step(failed, "reanudar cobros", () => resumeGiftPauses(now))
   // Clientes de vendedores que ya pagaron su primer mes con descuento: subir al precio normal si quedó pendiente.
-  const preciosNormales = await step("precio normal tras el primer mes", () => retryFullAmounts())
+  const preciosNormales = await step(failed, "precio normal tras el primer mes", () => retryFullAmounts())
   const [bienvenida, avisos, verificacion, invitaciones, codigosMercadoLibre, planes] = await Promise.all([
-    step("bienvenida", () => sendOnboardingNudges(now)),
-    step("avisos", () => sendBusinessAlerts(now)),
-    step("confirmar correo", () => sendVerifyReminders(now)),
-    step("invitaciones", () => processReferralRewards(now)),
+    step(failed, "bienvenida", () => sendOnboardingNudges(now)),
+    step(failed, "avisos", () => sendBusinessAlerts(now)),
+    step(failed, "confirmar correo", () => sendVerifyReminders(now)),
+    step(failed, "invitaciones", () => processReferralRewards(now)),
     // Ventas que quedaron sin código y mensajes que no salieron. En paralelo: si Mercado Libre tarda, no frena los correos.
-    step("códigos de Mercado Libre", () => retryMlDeliveries(mercadoLibre, { retryDelaysMs: [0, 2_000] })),
+    step(failed, "códigos de Mercado Libre", () => retryMlDeliveries(mercadoLibre, { retryDelaysMs: [0, 2_000] })),
     // El plan está por vencer (5 días antes) o vence hoy.
-    step("planes por vencer", () => sendPlanReminders(now)),
+    step(failed, "planes por vencer", () => sendPlanReminders(now)),
   ])
+  // Para ver en el panel (Equipo y sistema) que corrió y cuánto demoró.
+  await db.cronRun.create({ data: { ok: failed.length === 0, ms: Date.now() - started, failed } }).catch((e) => console.error("[cron] no se anotó", e))
   return Response.json({ bienvenida, avisos, verificacion, invitaciones, cobrosReanudados, preciosNormales, codigosMercadoLibre, planes })
 }

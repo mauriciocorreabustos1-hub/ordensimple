@@ -105,7 +105,7 @@ export async function getAdminUserDetail(userId: string, businessId?: string) {
               _count: { select: { sales: true, expenses: true, products: true, members: true, customers: true } },
               subscriptions: {
                 orderBy: { createdAt: "desc" },
-                select: { id: true, plan: true, status: true, amount: true, payerEmail: true, lastChargedAt: true, nextPaymentAt: true, createdAt: true },
+                select: { id: true, plan: true, status: true, amount: true, payerEmail: true, lastChargedAt: true, nextPaymentAt: true, createdAt: true, cancelledAt: true, payments: { orderBy: { chargedAt: "desc" }, take: 12, select: { amount: true, chargedAt: true } } },
               },
             },
           },

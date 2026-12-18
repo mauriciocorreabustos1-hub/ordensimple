@@ -14,7 +14,7 @@ import { SalesExpensesChart } from "@/components/dashboard/sales-expenses-chart"
 import { percentChange } from "@/lib/calculations"
 import { PAYMENT_LABEL } from "@/lib/constants"
 import { formatMoney, formatNumber, formatPercent } from "@/lib/currency"
-import { addDays, formatDate, monthName, startOfMonth, toDateKey } from "@/lib/dates"
+import { addDays, formatDate, monthName, startOfMonth, toDateKey, yearBefore } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
 import { can, ROLE_LABEL } from "@/lib/roles"
 import { db } from "@/lib/db"
@@ -76,8 +76,11 @@ export default async function ReportsPage({ searchParams }: PageProps<"/dashboar
     if (range.to <= range.from) range.to = addDays(range.from, 1, ctx.timezone)
   }
   const monthStart = startOfMonth(new Date(), ctx.timezone)
+  // Contra el mismo período del año pasado: necesita el historial completo (Pro).
+  const canCompareYear = canUseFeature(ctx.business.plan, "history")
+  const lastYear = canCompareYear && params.comparar === "anio"
   const [report, insights, members, byMember, byMemberMonth, promoUse] = await Promise.all([
-    getReport(ctx.businessId, range.from, range.to, ctx.timezone),
+    getReport(ctx.businessId, range.from, range.to, ctx.timezone, lastYear ? { from: yearBefore(range.from, ctx.timezone), to: yearBefore(range.to, ctx.timezone) } : undefined),
     canUseFeature(ctx.business.plan, "tips") ? getInsights(ctx.businessId, ctx.timezone, ctx.currency) : Promise.resolve([]),
     db.businessMember.findMany({
       where: { businessId: ctx.businessId },
@@ -121,7 +124,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/dashboar
       : []
   const money = (n: number) => formatMoney(n, ctx.currency)
   const { current: cur, previous: prev } = report
-  const prevLabel = `vs. ${formatDate(report.prevFrom, ctx.timezone, { day: "numeric", month: "short" })} – ${formatDate(addDays(range.from, -1, ctx.timezone), ctx.timezone, { day: "numeric", month: "short" })}`
+  const prevLabel = `vs. ${formatDate(report.prevFrom, ctx.timezone, { day: "numeric", month: "short" })} – ${formatDate(addDays(report.prevTo, -1, ctx.timezone), ctx.timezone, { day: "numeric", month: "short", ...(lastYear ? { year: "numeric" } : {}) })}`
   const exportHref = (tipo: string, formato?: "pdf") =>
     `/dashboard/reportes/exportar?tipo=${tipo}&desde=${range.desde}&hasta=${range.hasta}${formato ? `&formato=${formato}` : ""}`
   const canExport = canUseFeature(ctx.business.plan, "exports")
@@ -132,7 +135,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/dashboar
     <div className="space-y-6">
       <PageHeader
         title="Reportes"
-        description="Cómo le fue a tu negocio en el período que elijas, comparado con el período anterior del mismo largo."
+        description={`Cómo le fue a tu negocio en el período que elijas, comparado con ${lastYear ? "las mismas fechas del año pasado" : "el período anterior del mismo largo"}.`}
         actions={
           <>
             <Button asChild>
@@ -168,6 +171,22 @@ export default async function ReportsPage({ searchParams }: PageProps<"/dashboar
 
       <DateRangeFilter desde={range.desde} hasta={range.hasta} timezone={ctx.timezone} />
 
+      {canCompareYear ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Comparar con</span>
+          {[
+            { on: !lastYear, label: "el período anterior", query: "" },
+            { on: lastYear, label: "las mismas fechas del año pasado", query: "&comparar=anio" },
+          ].map((o) => (
+            <Button key={o.label} variant={o.on ? "secondary" : "ghost"} size="sm" asChild>
+              <Link href={`/dashboard/reportes?desde=${range.desde}&hasta=${range.hasta}${o.query}`} aria-current={o.on ? "true" : undefined} scroll={false}>
+                {o.label}
+              </Link>
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
       {limited ? (
         <ProUpsell
           title="Te mostramos desde el mes pasado"
@@ -192,7 +211,12 @@ export default async function ReportsPage({ searchParams }: PageProps<"/dashboar
           result={{
             label: cur.profit >= 0 ? "Te quedó (aprox.)" : "Perdiste (aprox.)",
             value: money(Math.abs(cur.profit)),
-            sub: <DiffBadge current={cur.profit} previous={prev.profit} money={money} label={prevLabel} />,
+            sub:
+              prev.sales || prev.expenses ? (
+                <DiffBadge current={cur.profit} previous={prev.profit} money={money} label={prevLabel} />
+              ) : (
+                <span className="text-xs text-muted-foreground">Sin datos para comparar {prevLabel}</span>
+              ),
           }}
         />
         {cur.salesCount > 0 ? (

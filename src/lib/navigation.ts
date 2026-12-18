@@ -28,7 +28,9 @@ import {
   Vault,
   type LucideIcon,
   BookOpen,
+  LifeBuoy,
   Link2,
+  Radar,
 } from "lucide-react"
 import type { Role } from "@/generated/prisma/enums"
 import { can, type Permission } from "@/lib/roles"
@@ -79,6 +81,7 @@ export const NAV_ITEMS: NavItem[] = [
   { group: "Catálogo", href: "/dashboard/promociones", label: "Promociones", icon: BadgePercent, pro: true, permission: "products:manage" },
   { group: "Clientes y proveedores", href: "/dashboard/clientes", label: "Clientes", icon: Users },
   { group: "Clientes y proveedores", href: "/dashboard/proveedores", label: "Proveedores", icon: Truck, pro: true, permission: "suppliers:manage" },
+  { group: "Análisis", href: "/dashboard/radar", label: "OrdenRadar", icon: Radar, permission: "finances:view" },
   { group: "Análisis", href: "/dashboard/herramientas", label: "Herramientas", icon: Calculator, permission: "finances:view" },
   { group: "Análisis", href: "/dashboard/reportes", label: "Reportes", icon: BarChart3, permission: "reports:view" },
   { group: "Análisis", href: "/dashboard/resultados", label: "Resultados e IVA", icon: Landmark, pro: true, permission: "reports:view" },
@@ -87,6 +90,7 @@ export const NAV_ITEMS: NavItem[] = [
   { group: "Administración", href: "/dashboard/invitar", label: "Invita y gana", icon: Gift },
   { group: "Administración", href: "/dashboard/plan", label: "Tu plan", icon: Crown, permission: "settings:manage" },
   { group: "Administración", href: "/dashboard/configuracion", label: "Configuración", icon: Settings },
+  { group: "Administración", href: "/dashboard/ayuda", label: "Soporte", icon: LifeBuoy },
 ]
 
 export type NavProfile = { food?: boolean; services?: boolean; servicesOnly?: boolean; recipes?: boolean }

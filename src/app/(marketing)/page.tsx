@@ -57,7 +57,9 @@ function HeroFacts({ className }: { className?: string }) {
 }
 
 export default async function LandingPage() {
-  const users = await getUserCount()
+  const counts = await getUserCount()
+  const users = counts?.total ?? null
+  const active = counts?.active ?? 0
   return (
     <>
       <StructuredData />
@@ -155,7 +157,7 @@ export default async function LandingPage() {
           {/* Cuántos somos, como número de atención: se actualiza solo cada 10 minutos (ver revalidate arriba). */}
           {users ? (
             <div data-hero-item className="[--d:0.75s] max-sm:hidden sm:pl-8 lg:col-span-12">
-              <TurnTicket users={users} />
+              <TurnTicket users={users} active={active} />
             </div>
           ) : null}
         </Container>
@@ -164,7 +166,7 @@ export default async function LandingPage() {
       {/* En el celular, las cifras y el número de atención van después de la pantalla. */}
       <div className="space-y-6 border-b bg-card px-4 py-6 sm:hidden">
         <HeroFacts />
-        {users ? <TurnTicket users={users} /> : null}
+        {users ? <TurnTicket users={users} active={active} /> : null}
       </div>
 
       <BusinessTypesLoop />
@@ -229,7 +231,7 @@ export default async function LandingPage() {
 
       <Testimonials />
 
-      <TrustSection users={users} />
+      <TrustSection users={users} active={active} />
 
       <Section muted>
         <SectionTitle animated eyebrow="Precios" title="Empieza gratis. Crece cuando lo necesites." />
@@ -265,7 +267,15 @@ export default async function LandingPage() {
             <p className="text-lg text-pretty text-deep-foreground/75">Empieza en 2 minutos, sin instalar nada y sin tarjeta.</p>
             {users && users > 1 ? (
               <p className="text-deep-foreground/90">
-                Únete a las <span className="tabular font-semibold">{users.toLocaleString("es-CL")}</span> personas que ya crearon su cuenta.
+                {active > 1 ? (
+                  <>
+                    Únete a las <span className="tabular font-semibold">{active.toLocaleString("es-CL")}</span> personas que usaron OrdenSimple este último mes.
+                  </>
+                ) : (
+                  <>
+                    Únete a las <span className="tabular font-semibold">{users.toLocaleString("es-CL")}</span> personas que ya crearon su cuenta.
+                  </>
+                )}
               </p>
             ) : null}
             <div className="flex flex-col gap-3 pt-2 sm:flex-row">

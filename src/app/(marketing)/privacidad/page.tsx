@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Breadcrumbs } from "@/components/landing/json-ld"
 import Link from "next/link"
 import { LegalPage, LegalSection } from "@/components/landing/legal"
 
@@ -12,6 +13,8 @@ const CONTACT = "contacto@ordensimple.cl"
 
 export default function PrivacyPage() {
   return (
+    <>
+    <Breadcrumbs items={[{ name: "Política de privacidad", path: "/privacidad" }]} />
     <LegalPage
       title="Política de privacidad"
       updated="27 de noviembre de 2026"
@@ -224,5 +227,6 @@ export default function PrivacyPage() {
         </p>
       </LegalSection>
     </LegalPage>
+    </>
   )
 }

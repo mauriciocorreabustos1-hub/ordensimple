@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Breadcrumbs } from "@/components/landing/json-ld"
 import Link from "next/link"
 import { BILLING_ENABLED } from "@/lib/plans"
 import { LegalPage, LegalSection } from "@/components/landing/legal"
@@ -13,6 +14,8 @@ const CONTACT = "contacto@ordensimple.cl"
 
 export default function TermsPage() {
   return (
+    <>
+    <Breadcrumbs items={[{ name: "Términos y condiciones", path: "/terminos" }]} />
     <LegalPage
       title="Términos y condiciones"
       updated="4 de octubre de 2026"
@@ -160,5 +163,6 @@ export default function TermsPage() {
         </p>
       </LegalSection>
     </LegalPage>
+    </>
   )
 }

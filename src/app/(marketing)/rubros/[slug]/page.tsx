@@ -92,7 +92,7 @@ export default async function RubroPage({ params }: PageProps<"/rubros/[slug]">)
       <Section>
         <div className="grid gap-10 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-16">
           <div className="space-y-3 lg:sticky lg:top-24 lg:self-start">
-            <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">Lo que hace OrdenSimple por tu negocio</h2>
+            <h2 className="font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">OrdenSimple para {r.name.charAt(0).toLowerCase() + r.name.slice(1)}</h2>
             <p className="text-sm text-pretty text-muted-foreground">
               {hasPro
                 ? `Lo marcado como Pro es parte del plan Pro${BILLING_ENABLED && price ? ` (${formatMoney(price, "CLP")} al mes, cancelas cuando quieras)` : ""}. Lo demás está en el plan Gratis, que no vence y llega a ${PLANS.FREE.maxProducts} productos.`

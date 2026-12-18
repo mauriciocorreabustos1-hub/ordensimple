@@ -29,7 +29,7 @@ export const RUBROS: Rubro[] = [
     name: "Almacenes y minimarkets",
     metaTitle: "Punto de venta para almacenes y minimarkets",
     metaDescription: "Vende escaneando, lleva el fiado, controla el stock y cuadra la caja desde el celular. El sistema para almacenes y minimarkets de Chile. Empieza gratis.",
-    h1: "El sistema para tu almacén o minimarket",
+    h1: "El punto de venta para tu almacén o minimarket",
     lead: "Vende escaneando con la cámara del celular, lleva el fiado sin cuaderno, sabe qué se está acabando y cuadra la caja en un minuto.",
     pains: [
       "El fiado anotado en un cuaderno que nadie más entiende",
@@ -101,7 +101,7 @@ export const RUBROS: Rubro[] = [
     name: "Ferreterías y talleres",
     metaTitle: "Sistema de ventas para ferreterías y talleres",
     metaDescription: "Cotizaciones con IVA que tu cliente acepta por enlace, venta por metro y kilo, etiquetas con código y fiado. El sistema para ferreterías y talleres.",
-    h1: "El sistema para tu ferretería o taller",
+    h1: "El sistema de ventas para tu ferretería o taller",
     lead: "Haz cotizaciones en un minuto y envíalas por WhatsApp, vende por metro o por kilo y ten claro qué tienes en bodega.",
     pains: [
       "Presupuestos hechos a mano o en Excel que tardan en salir",

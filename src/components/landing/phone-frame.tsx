@@ -10,18 +10,17 @@ export function PhoneFrame({
   width,
   height,
   alt,
-  fetchPriority,
+  image,
   cut,
   className,
 }: {
-  src: string
-  width: number
-  height: number
-  alt: string
-  fetchPriority?: "high" | "low" | "auto"
   cut?: boolean
   className?: string
-}) {
+} & (
+  | { src: string; width: number; height: number; alt: string; image?: undefined }
+  /** La imagen ya armada (la principal de la portada usa HeroImage). */
+  | { image: React.ReactNode; src?: undefined; width?: undefined; height?: undefined; alt?: undefined }
+)) {
   return (
     <div
       className={cn(
@@ -33,7 +32,7 @@ export function PhoneFrame({
       <div aria-hidden className="flex h-6 items-center justify-center">
         <span className="h-1.5 w-14 rounded-full bg-[#13201c]/80" />
       </div>
-      <Image src={src} width={width} height={height} alt={alt} fetchPriority={fetchPriority} sizes="304px" className="h-auto w-full" />
+      {src ? <Image src={src} width={width} height={height} alt={alt} sizes="304px" className="h-auto w-full" /> : image}
     </div>
   )
 }

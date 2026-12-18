@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { ArrowRight, BookOpen, Boxes, Calculator, NotebookPen, PiggyBank, Vault, Wallet } from "lucide-react"
+import { ArrowRight, Boxes, Calculator, NotebookPen, PiggyBank, Vault, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Container, CtaSection } from "@/components/landing/sections"
 import { getAppUrl } from "@/lib/app-url"
@@ -134,10 +134,6 @@ export function GuidePage({
       <Breadcrumbs items={[{ name: "Guías", path: "/guias" }, { name: title, path: href }]} />
       <Container className="max-w-3xl py-14 md:py-20">
         <header className="space-y-4 border-b pb-8">
-          <Link href="/guias" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
-            <BookOpen className="size-4" />
-            Guías para tu negocio
-          </Link>
           <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{title}</h1>
           <p className="text-lg text-pretty text-muted-foreground">{description}</p>
           <p className="text-sm text-muted-foreground">

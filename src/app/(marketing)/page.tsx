@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import Image, { getImageProps } from "next/image"
+import Image from "next/image"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { PriceTag } from "@/components/landing/price-tag"
@@ -26,6 +26,7 @@ import {
   SectionTitle,
   ReceiptSteps,
 } from "@/components/landing/sections"
+import { HeroImage } from "@/components/landing/hero-image"
 import { SignupLink } from "@/components/landing/signup-link"
 import { PhoneFrame } from "@/components/landing/phone-frame"
 import { cn } from "@/lib/utils"
@@ -40,12 +41,6 @@ export const metadata: Metadata = {
 export const revalidate = 600
 
 const TOP_FAQ = FAQ_GROUPS.flatMap((g) => g.items).slice(0, 4)
-
-/** Adelanta la imagen principal de la portada, solo la que se ve en esa pantalla (celular o computador). */
-function HeroPreload({ src, width, height, sizes, media }: { src: string; width: number; height: number; sizes: string; media: string }) {
-  const { props } = getImageProps({ src, width, height, sizes, alt: "" })
-  return <link rel="preload" as="image" href={props.src} imageSrcSet={props.srcSet} imageSizes={sizes} media={media} fetchPriority="high" />
-}
 
 /** Tres cifras que responden lo primero que se pregunta. Solo cosas que la app cumple. */
 function HeroFacts({ className }: { className?: string }) {
@@ -70,8 +65,6 @@ export default async function LandingPage() {
   const users = await getUserCount()
   return (
     <>
-      <HeroPreload src="/producto/movil-inicio.jpg" width={975} height={1130} sizes="304px" media="(max-width: 639.98px)" />
-      <HeroPreload src="/producto/caja.jpg" width={1840} height={1400} sizes="(min-width: 1024px) 600px, 100vw" media="(min-width: 640px)" />
       <StructuredData />
       <LegacyHashRedirect />
 
@@ -84,12 +77,12 @@ export default async function LandingPage() {
                 <span className="hero-line">Deja el cuaderno.</span>
               </span>{" "}
               <span className="hero-slot">
-                <span className="hero-line [--d:0.12s]">Ten todo tu negocio bajo control.</span>
+                <span className="hero-line [--d:0.12s]">Controla tus ventas, caja e&nbsp;inventario.</span>
               </span>
             </h1>
             <p data-hero-lead className="max-w-xl [--d:0.45s] text-pretty text-foreground/80 leading-[var(--line)] lg:text-lg">
-              Ventas, caja, inventario, fiado y clientes en un solo lugar<span className="max-sm:hidden">, para almacenes, restaurantes y pymes de Chile</span>. Desde el
-              celular o el computador, sin instalar nada.
+              El punto de venta para almacenes, restaurantes y pymes de Chile<span className="max-sm:hidden">, con el fiado y tus clientes en el mismo lugar</span>.
+              Desde el celular o el computador, sin instalar nada.
             </p>
             <div data-hero-item className="flex gap-2 [--d:0.55s] sm:gap-3">
               <Button data-magnetic size="lg" className="h-12 px-6 text-base max-sm:flex-1 max-sm:px-3" asChild>
@@ -110,12 +103,17 @@ export default async function LandingPage() {
           <div data-hero-phone className="relative -mb-[calc(var(--line)*2)] sm:hidden">
             <PhoneFrame
               cut
-              fetchPriority="high"
-              src="/producto/movil-inicio.jpg"
-              width={975}
-              height={1130}
-              alt="Inicio de OrdenSimple en el celular: cuánto te quedó hoy, lo que vendiste y lo que gastaste"
               className="max-w-[19rem]"
+              image={
+                <HeroImage
+                  on="phone"
+                  src="/producto/movil-inicio.jpg"
+                  width={975}
+                  height={1130}
+                  sizes="304px"
+                  alt="Inicio de OrdenSimple en el celular: cuánto te quedó hoy, lo que vendiste y lo que gastaste"
+                />
+              }
             />
             <div className="absolute -top-5 right-0 z-10 rotate-[-4deg]">
               <PriceTag hole="bg-card">
@@ -133,15 +131,13 @@ export default async function LandingPage() {
                 <span className="size-2.5 rounded-full bg-foreground/15" />
                 <span className="ml-2 truncate font-mono text-[11px] text-muted-foreground">ordensimple.cl · Cierre de caja</span>
               </div>
-              <Image
+              <HeroImage
+                on="desktop"
                 src="/producto/caja.jpg"
                 width={1840}
                 height={1400}
-                // Sin "priority": la del computador y la del celular se descargan solo donde se ven.
-                fetchPriority="high"
                 sizes="(min-width: 1024px) 600px, 100vw"
                 alt="Pantalla real del cierre de caja de OrdenSimple: ventas del día, cómo te pagaron y el efectivo por cuadrar"
-                className="h-auto w-full"
               />
               <figcaption className="sr-only">Cierre de caja en OrdenSimple, con los datos de ejemplo de un almacén.</figcaption>
             </figure>

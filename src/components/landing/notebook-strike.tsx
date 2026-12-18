@@ -1,26 +1,27 @@
 "use client"
 
 import * as React from "react"
-import { gsap } from "gsap"
-import { ScrollTrigger } from "gsap/ScrollTrigger"
-import { useGSAP } from "@gsap/react"
 import { Check, X } from "lucide-react"
 import { cn } from "@/lib/utils"
-
-gsap.registerPlugin(ScrollTrigger, useGSAP)
 
 /**
  * "Lo que cambia cuando dejas el cuaderno": al bajar, cada problema del cuaderno se tacha a lápiz, línea por línea,
  * y su par con OrdenSimple se marca con el visto bueno. Va ligado al scroll (avanza y retrocede con él).
- * Sin JavaScript o con "reducir movimiento", se ve directamente tachado y marcado.
+ * GSAP se descarga recién cuando la lista está por aparecer. Sin JavaScript o con "reducir movimiento", se ve directamente tachado y marcado.
  */
 export function NotebookStrike({ rows }: { rows: { before: string; after: string }[] }) {
   const root = React.useRef<HTMLDivElement>(null)
 
-  useGSAP(
-    () => {
-      const mm = gsap.matchMedia()
-      mm.add("(prefers-reduced-motion: no-preference)", () => {
+  React.useEffect(() => {
+    const el = root.current
+    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    let cancelled = false
+    let ctx: { revert: () => void } | undefined
+    const start = async () => {
+      const [{ gsap }, { ScrollTrigger }] = await Promise.all([import("gsap"), import("gsap/ScrollTrigger")])
+      if (cancelled) return
+      gsap.registerPlugin(ScrollTrigger)
+      ctx = gsap.context(() => {
         gsap.utils.toArray<HTMLElement>("[data-row]", root.current).forEach((row) => {
           const strike = row.querySelector<HTMLElement>("[data-strike]")
           const check = row.querySelector<HTMLElement>("[data-check]")
@@ -33,10 +34,23 @@ export function NotebookStrike({ rows }: { rows: { before: string; after: string
             .fromTo(row.querySelector("[data-before]"), { opacity: 1 }, { opacity: 0.55, duration: 0.6 }, 0.4)
             .fromTo(check, { scale: 0, rotate: -25 }, { scale: 1, rotate: 0, duration: 0.35, ease: "back.out(2.5)" }, 0.75)
         })
-      })
-    },
-    { scope: root },
-  )
+      }, el)
+    }
+    const near = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return
+        near.disconnect()
+        void start()
+      },
+      { rootMargin: "800px 0px" },
+    )
+    near.observe(el)
+    return () => {
+      cancelled = true
+      near.disconnect()
+      ctx?.revert()
+    }
+  }, [])
 
   return (
     <div ref={root} className="overflow-hidden rounded-2xl border bg-card">

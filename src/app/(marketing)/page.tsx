@@ -15,8 +15,6 @@ import { DesktopPreview } from "@/components/landing/desktop-preview"
 import { MsStoreBadge } from "@/components/landing/ms-store-badge"
 import { getUserCount } from "@/components/landing/user-count"
 import { TurnTicket } from "@/components/landing/turn-ticket"
-import { Manifesto } from "@/components/landing/manifesto"
-import { IntroLoader } from "@/components/landing/intro-loader"
 import { OrdenCrmBand } from "@/components/landing/ordencrm-band"
 import {
   BeforeAfter,
@@ -64,8 +62,6 @@ export default async function LandingPage() {
     <>
       <StructuredData />
       <LegacyHashRedirect />
-
-      <IntroLoader />
 
       <section data-hero className="ruled-page overflow-x-clip">
         <Container className="grid items-center gap-y-[var(--line)] pt-[var(--line)] pb-[calc(var(--line)*2)] sm:gap-y-[calc(var(--line)*2)] sm:pt-[calc(var(--line)*3)] sm:pb-[calc(var(--line)*3)] lg:grid-cols-12 lg:gap-x-10">
@@ -172,8 +168,6 @@ export default async function LandingPage() {
       </div>
 
       <BusinessTypesLoop />
-
-      <Manifesto />
 
       <ProductShowcase />
 

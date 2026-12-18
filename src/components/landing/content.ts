@@ -735,7 +735,7 @@ export const PLAN_COMPARISON: ComparisonRow[] = [
   { label: "Reportes", values: ["Este mes y el anterior", "Todo el historial", "Todo el historial"] },
   { label: "Consejos para tu negocio", values: [false, true, true] },
   { label: "Flujo de caja", values: [false, "Con lo que viene", "Con lo que viene"] },
-  { label: "Escanear al vender", values: [false, "Continuo (modo caja)", "Continuo (modo caja)"] },
+  { label: "Escanear al vender", values: ["Uno por uno", "Continuo (modo caja)", "Continuo (modo caja)"] },
   { label: "Merma y vencidos", values: [false, true, true] },
   { label: "Balance, retiros del dueño y préstamos", values: [false, true, true] },
   { label: "Proveedores y pagos pendientes", values: [false, true, true] },

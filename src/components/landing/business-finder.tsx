@@ -22,6 +22,8 @@ const StorePreview = dynamic(() => import("@/components/landing/store-preview").
 const TrackingPreview = dynamic(() => import("@/components/landing/tracking-preview").then((m) => m.TrackingPreview))
 
 type Feature = {
+  /** Solo en el plan Pro (o Empresa): se marca junto al título. */
+  pro?: boolean
   title: string
   text: string
   points: string[]
@@ -42,6 +44,7 @@ const FEATURES = {
     Preview: LabelsPreview,
   },
   promos: {
+    pro: true,
     title: "¿Haces ofertas? Crea un 2×1 y se aplica solo",
     text: "2×1, descuentos por categoría, happy hour y cupones. Se aplican solos al vender, en las comandas y en tu tienda online: tu equipo no tiene que acordarse de nada.",
     points: ["2×1, 3×2 o % de descuento en los productos o categorías que elijas", "Happy hour: solo ciertos días y horas", "Cupones para tu tienda online, con límite de usos y vencimiento", "Compártela por WhatsApp con un toque y mira en Reportes cuánto te rindió"],
@@ -51,6 +54,7 @@ const FEATURES = {
     Preview: PromosPreview,
   },
   fidelidad: {
+    pro: true,
     title: "¿Quieres que vuelvan? Dales una tarjeta de sellos en su celular",
     text: "Como la tarjeta de cartón de la cafetería, pero en el celular de tu cliente: no se pierde, no se olvida en la casa y se llena sola cada vez que le vendes.",
     points: ["Sellos (10 compras y un premio) o puntos según lo que compran: tú eliges", "Le envías la tarjeta por WhatsApp y la guarda en su celular, como una app", "Se suma sola cada vez que le vendes, también en comandas y pedidos web", "Escaneas su código, canjeas el premio con un toque y ves quién está por ganarlo"],
@@ -69,6 +73,7 @@ const FEATURES = {
     Preview: PaymentsPreview,
   },
   comandas: {
+    pro: true,
     title: "Anota por mesa y manda los platos a la cocina",
     text: "Anota las comandas por mesa desde el celular, mándalas a la pantalla de la cocina y cobra al final. Todo queda como venta.",
     points: ["Tus mesas, las que quieras, y ves cuáles están ocupadas", "La cocina marca cada plato listo y el garzón lo ve de inmediato", "Carta con QR en cada mesa: piden desde su celular", "La cuenta separada por persona, impresa en tu impresora de boletas", "Sin comprar nada: celular, tablet o computador"],
@@ -87,6 +92,7 @@ const FEATURES = {
     Preview: RecipesPreview,
   },
   agenda: {
+    pro: true,
     title: "¿Atiendes con hora? Tus clientes reservan solos",
     text: "Para peluquerías, barberías, estética, consultas, clases y talleres. Tus servicios con precio y duración, una agenda para cada profesional y una página donde tus clientes eligen su hora.",
     points: ["Agenda del día por profesional, sin choques de hora", "Reservas por internet según tu horario de atención", "Recordatorio por WhatsApp a cada cliente", "Cobras la cita con un toque, con la comisión de quien atendió"],
@@ -96,6 +102,7 @@ const FEATURES = {
     Preview: AgendaPreview,
   },
   tienda: {
+    pro: true,
     title: "¿Vendes por WhatsApp? Ten tu propia página web",
     text: "Tus productos con foto, precio y stock en una página con tu nombre. Tus clientes arman el pedido y te llega por WhatsApp, ordenado y listo para despachar, sin comisión. Si quieres, que te lo paguen con tarjeta al pedir.",
     points: ["Tu dirección: ordensimple.cl/tienda/tu-negocio", "Retiro en el local o despacho, con la dirección del cliente", "Con un toque el pedido queda como venta y se descuenta el stock", "Te avisa al celular apenas entra un pedido"],
@@ -105,6 +112,7 @@ const FEATURES = {
     Preview: StorePreview,
   },
   seguimiento: {
+    pro: true,
     title: "¿Te preguntan “¿y mi pedido?”? Que lo vean solos",
     text: "Cada pedido de tu tienda online trae un enlace donde tu cliente ve en qué va: recibido, en preparación, listo o en camino, y entregado. Tú lo avanzas con un toque.",
     points: ["El enlace le llega en su propio mensaje de WhatsApp", "La página se actualiza sola, sin descargar nada", "Le avisas cada cambio por WhatsApp con el mensaje ya escrito", "Incluido en el plan Pro, con tu tienda online"],
@@ -114,6 +122,7 @@ const FEATURES = {
     Preview: TrackingPreview,
   },
   cotizaciones: {
+    pro: true,
     title: "¿Haces presupuestos? Envíalos por WhatsApp y que te digan que sí",
     text: "Arma la cotización con tus productos y precios en un minuto. Tu cliente la abre en un enlace con tu logo y tu RUT, la descarga en PDF y la acepta con un botón.",
     points: ["IVA desglosado, descuento, validez y tus condiciones", "Sabes si el cliente ya la abrió y te avisamos cuando la acepta", "La vendes con un toque y se descuenta el stock", "Para ferreterías, talleres, eventos, servicios y más (plan Pro)"],
@@ -258,7 +267,14 @@ export function BusinessFinder() {
                         onClick={() => setOpen(id)}
                         className="flex min-h-14 w-full items-center justify-between gap-4 px-5 py-4 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:px-7"
                       >
-                        <span className={cn("font-display text-lg leading-snug font-semibold text-balance transition-colors sm:text-xl", isOpen ? "text-foreground" : "text-muted-foreground")}>{f.title}</span>
+                        <span className={cn("font-display text-lg leading-snug font-semibold text-balance transition-colors sm:text-xl", isOpen ? "text-foreground" : "text-muted-foreground")}>
+                          {f.title}
+                          {f.pro ? (
+                            <span className="ml-2 inline-block translate-y-[-2px] rounded border border-current/30 px-1 align-middle font-sans text-[10px] leading-4 font-semibold">
+                              Pro
+                            </span>
+                          ) : null}
+                        </span>
                         <ChevronDown className={cn("size-5 shrink-0 text-muted-foreground transition-transform duration-300 motion-reduce:transition-none", isOpen && "rotate-180")} aria-hidden />
                       </button>
                     </h3>

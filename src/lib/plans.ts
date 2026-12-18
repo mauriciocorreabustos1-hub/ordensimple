@@ -13,7 +13,7 @@ export type PlanFeature =
   | "exports"
   /** Flujo de caja de meses anteriores y lo que viene (pagos a proveedores y fiado por cobrar). */
   | "cashflowPlus"
-  /** Merma y vencidos: registrar pérdidas y avisos de productos por vencer. */
+  /** Merma y vencidos: registrar pérdidas por vencidos o dañados (el aviso de productos por vencer es de todos los planes). */
   | "waste"
   /** Reportes de cualquier fecha (en Gratis: este mes y el anterior). */
   | "history"
@@ -39,8 +39,6 @@ export type PlanFeature =
   | "loyalty"
   /** OrdenSimple Links avanzado: plantillas y bloques premium, diseño avanzado y estadísticas completas. */
   | "linksPro"
-  | "multiUser"
-  | "branches"
 
 type PlanConfig = {
   id: Plan
@@ -84,7 +82,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
     highlights: [
       "1 negocio, solo tú",
       "Ventas y gastos sin límite",
-      "Cobros con tarjeta: enlaces de pago con Mercado Pago (1 % por pago)",
+      "Cobros con tarjeta: enlaces de pago con Mercado Pago (1 % por pago, aparte de la comisión de Mercado Pago)",
       "Hasta 20 productos",
       "Inventario, alertas de stock y aviso de productos por vencer",
       "Recetas: costo y precio de venta",
@@ -116,10 +114,11 @@ export const PLANS: Record<Plan, PlanConfig> = {
       "Promociones (2×1, descuentos, happy hour) y cupones",
       "Cotizaciones con enlace: tu cliente las revisa y acepta",
       "Tarjeta de fidelidad con sellos o puntos en el celular del cliente",
-      "Cobros online en tu tienda y tus cotizaciones (1 % por pago)",
+      "Cobros online en tu tienda y tus cotizaciones (1 % por pago, aparte de la comisión de Mercado Pago)",
       "Resultados e IVA: tu utilidad estimada y una estimación de tu F29 (IVA + PPM)",
       "Productos ilimitados",
       "Tú + 20 trabajadores y hasta 3 sucursales",
+      "Resumen de todas tus sucursales y equipo por sucursal",
       "Cierre de caja diario",
       "Reportes de cualquier fecha y consejos",
       "Flujo de caja con lo que viene: pagos y fiado por cobrar",
@@ -141,14 +140,13 @@ export const PLANS: Record<Plan, PlanConfig> = {
     maxBusinesses: 10,
     maxProducts: null,
     maxMembers: 1000, // en la práctica, sin límite
-    features: ["inventory", "customers", "suppliers", "tools", "reports", "tips", "results", "exports", "cashClose", "cashflow", "cashflowPlus", "waste", "history", "fastScan", "balance", "comandas", "store", "agenda", "promos", "quotes", "loyalty", "linksPro", "multiUser", "branches"],
+    features: ["inventory", "customers", "suppliers", "tools", "reports", "tips", "results", "exports", "cashClose", "cashflow", "cashflowPlus", "waste", "history", "fastScan", "balance", "comandas", "store", "agenda", "promos", "quotes", "loyalty", "linksPro"],
     highlights: [
-      "Todo lo de Pro",
-      "Trabajadores sin límite",
-      "Hasta 10 sucursales",
-      "Resumen de todas tus sucursales juntas",
-      "Cuál sucursal vende más, de un vistazo",
-      "Elige a qué sucursales entra cada trabajador",
+      // Lo único que cambia respecto de Pro son los límites: el resumen de sucursales y el equipo por sucursal ya vienen en Pro.
+      "Todo lo de Pro, con más espacio para crecer:",
+      "Sin el tope de 20 trabajadores de Pro",
+      "Hasta 10 locales, en vez de 3",
+      "Resumen y comparación de todas tus sucursales",
     ],
   },
 }

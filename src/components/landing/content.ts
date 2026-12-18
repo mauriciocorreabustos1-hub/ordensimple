@@ -49,7 +49,7 @@ export const HIGHLIGHTS: Feature[] = [
     title: "Fiado sin cuaderno",
     text: "Anota lo que fías, registra los abonos y sabe de inmediato cuánto te debe cada cliente.",
   },
-  { icon: Vault, title: "Cierre de caja", text: "Al final del día cuentas el efectivo y te decimos si falta o sobra dinero." },
+  { icon: Vault, title: "Cierre de caja", text: "Al final del día cuentas el efectivo y te decimos si falta o sobra dinero (plan Pro)." },
   {
     icon: Receipt,
     title: "Gastos ordenados",
@@ -136,7 +136,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     id: "caja",
     icon: Vault,
     title: "Cierre de caja",
-    description: "Cuadra el efectivo al final del día en un minuto.",
+    description: "Cuadra el efectivo al final del día en un minuto (plan Pro).",
     points: [
       "Cuánto vendiste con cada medio de pago: efectivo, débito, transferencia…",
       "Incluye los abonos de fiado que te pagaron en efectivo",
@@ -273,6 +273,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
       "Foto de cada producto: la sacas con el celular y aparece en tu tienda y al vender",
       "Etiquetas con código de barras para imprimir: hojas de stickers A4 o impresora de etiquetas",
       "¿Un producto no trae código? Te creamos uno y lo vendes escaneando",
+      "Escanea con la cámara del celular o un lector, uno por uno; con Pro, escaneo continuo como en la caja del supermercado",
       "Ganancia por unidad y margen, explicados con ejemplos",
       "Aviso si un producto te deja pérdida",
       "Stock actual, stock mínimo y productos agotados",
@@ -364,7 +365,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     id: "reportes",
     icon: BarChart3,
     title: "Reportes y consejos",
-    description: "Entiende qué está funcionando y qué no.",
+    description: "Entiende qué está funcionando y qué no. En Gratis ves este mes y el anterior; con Pro, cualquier fecha, las descargas y los consejos.",
     points: [
       "Resumen de cualquier período comparado con el anterior",
       "Productos más vendidos y más rentables",
@@ -478,7 +479,7 @@ export const BEFORE_AFTER: { before: string; after: string }[] = [
     before: "El fiado en hojas sueltas, y nadie tiene claro cuánto debe.",
     after: "Sabes de inmediato cuánto te debe cada cliente y le cobras por WhatsApp.",
   },
-  { before: "Cierras, cuentas el dinero y no cuadra.", after: "El cierre de caja te dice si falta o sobra dinero, y cuánto." },
+  { before: "Cierras, cuentas el dinero y no cuadra.", after: "El cierre de caja te dice si falta o sobra dinero, y cuánto (plan Pro)." },
   { before: "Te enteras de que se acabó algo cuando un cliente lo pide.", after: "Te avisa cuando un producto se está acabando." },
   { before: "A fin de mes no sabes si ganaste o perdiste.", after: "Ves tu ganancia del día y del mes, en palabras simples." },
   { before: "El Excel que empezaste y nunca terminaste.", after: "Todo en el celular o el computador, sin planillas." },

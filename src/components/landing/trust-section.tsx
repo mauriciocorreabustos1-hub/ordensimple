@@ -11,7 +11,7 @@ const FACTS = [
   { title: "Tus datos son tuyos", text: "No los vendemos ni los usamos para publicidad. Descargas tus ventas y gastos en Excel, o borras tu cuenta cuando quieras." },
 ]
 
-/** Confianza con hechos verificables: seguridad, privacidad y cuántas personas ya lo usan (el número real). */
+/** Confianza con hechos verificables: seguridad, privacidad y cuántas cuentas hay creadas (el número real de registros). */
 export function TrustSection({ users }: { users?: number | null }) {
   return (
     <section aria-labelledby="confianza-titulo" className="border-t">

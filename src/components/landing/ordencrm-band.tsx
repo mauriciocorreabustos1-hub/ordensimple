@@ -35,7 +35,7 @@ export function OrdenCrmBand() {
           </div>
           <ul data-stagger className="grid gap-x-8 gap-y-4 max-sm:hidden sm:grid-cols-2">
             {[
-              { title: "Sin planillas", text: "Cada cliente nuevo y cada venta llegan al CRM al instante." },
+              { title: "Sin planillas", text: "OrdenCRM trae tus clientes, ventas, cotizaciones y productos; con los avisos activos, cada venta y cliente nuevo llegan al instante." },
               { title: "El embudo se mueve solo", text: "Cuando tu cliente acepta o rechaza una cotización, el negocio cambia de etapa." },
               { title: "Tus datos, seguros", text: "OrdenCRM solo lee: no puede cambiar ni borrar nada en OrdenSimple." },
               { title: "Se conecta en minutos", text: "Creas una clave en Configuración y la pegas en OrdenCRM." },

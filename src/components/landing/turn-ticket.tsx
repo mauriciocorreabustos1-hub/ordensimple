@@ -2,7 +2,7 @@ import { SignupLink } from "@/components/landing/signup-link"
 
 /**
  * Cuántos somos, como el número de atención de un almacén: el próximo número (el de quien está mirando la
- * página) en grande, y cuántas personas ya lo usan. Todo el ticket lleva a crear la cuenta.
+ * página) en grande, y cuántas cuentas hay creadas (registros, no personas activas). Todo el ticket lleva a crear la cuenta.
  */
 export function TurnTicket({ users }: { users: number }) {
   const next = users + 1
@@ -11,7 +11,7 @@ export function TurnTicket({ users }: { users: number }) {
     <SignupLink
       inApp="/dashboard"
       className="group inline-block w-fit drop-shadow-lg"
-      aria-label={`Ya somos ${users} personas usando OrdenSimple. Crea tu cuenta: serías el número ${next}.`}
+      aria-label={`Ya hay ${users} cuentas creadas en OrdenSimple. Crea la tuya: serías el número ${next}.`}
     >
       {/* Muescas a los costados, como los tickets de la máquina de turnos (ver .ticket-notch). */}
       <div className="ticket-notch flex items-stretch bg-[#fbfaf6] text-[#13201c]">
@@ -23,7 +23,7 @@ export function TurnTicket({ users }: { users: number }) {
         </div>
         <div className="flex max-w-[13rem] flex-col justify-center gap-0.5 py-3 pr-5 pl-4 text-sm">
           <span>
-            Ya somos <strong className="tabular">{users.toLocaleString("es-CL")}</strong> ordenando su negocio.
+            Ya hay <strong className="tabular">{users.toLocaleString("es-CL")}</strong> cuentas creadas en OrdenSimple.
           </span>
           <span className="font-medium text-[#007653] group-hover:underline">El próximo número es el tuyo</span>
         </div>

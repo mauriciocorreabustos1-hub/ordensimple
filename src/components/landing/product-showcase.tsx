@@ -56,9 +56,7 @@ const SCREENS = [
 const SPECS = [
   { label: "Funciona en", value: "Celular, computador y tablet" },
   { label: "Sin internet", value: "Las ventas se guardan y se suben solas al volver la señal" },
-  { label: "Descargas", value: "Ventas, gastos y reportes en Excel y PDF" },
-  { label: "Tus datos", value: "En la nube, con respaldo; solo los ves tú y tu equipo" },
-  { label: "Para empezar", value: "Gratis y sin tarjeta" },
+  { label: "Descargas", value: "Ventas, gastos y reportes en Excel y PDF (plan Pro)" },
 ]
 
 function ScreenNotes({ screen, className }: { screen: (typeof SCREENS)[number]; className?: string }) {
@@ -163,7 +161,7 @@ export function ProductShowcase() {
           ))}
         </TabsPrimitive.Root>
 
-        <dl className="mt-8 grid gap-x-6 gap-y-4 border-t border-deep-foreground/20 pt-6 sm:mt-12 sm:grid-cols-2 sm:gap-y-5 lg:grid-cols-5">
+        <dl className="mt-8 grid gap-x-6 gap-y-4 border-t border-deep-foreground/20 pt-6 sm:mt-12 sm:grid-cols-3 sm:gap-y-5">
           {SPECS.map((s) => (
             <div key={s.label} className="max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:gap-3">
               <dt className="text-sm font-semibold">{s.label}</dt>

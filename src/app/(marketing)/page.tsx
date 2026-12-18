@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils"
 
 export const metadata: Metadata = { alternates: { canonical: "/" } }
 
-// Se regenera cada 10 minutos para que el contador de personas esté al día.
+// Se regenera cada 10 minutos para que el contador de cuentas esté al día (cuenta registros, no uso).
 export const revalidate = 600
 
 const TOP_FAQ = FAQ_GROUPS.flatMap((g) => g.items).slice(0, 4)
@@ -42,7 +42,7 @@ function HeroFacts({ className }: { className?: string }) {
   return (
     <dl data-hero-item className={cn("grid max-w-xl [--d:0.65s] grid-cols-3 divide-x border-y border-foreground/15", className)}>
       {[
-        { label: "Cerrar la caja", value: "1 min", note: "sin contar a mano" },
+        { label: "Cerrar la caja (Pro)", value: "1 min", note: "sin contar a mano" },
         { label: "Para empezar", value: "2 min", note: "sin instalar nada" },
         { label: "Tarjeta", value: "Ninguna", note: "el plan Gratis no vence" },
       ].map((s) => (
@@ -265,7 +265,7 @@ export default async function LandingPage() {
             <p className="text-lg text-pretty text-deep-foreground/75">Empieza en 2 minutos, sin instalar nada y sin tarjeta.</p>
             {users && users > 1 ? (
               <p className="text-deep-foreground/90">
-                Únete a las <span className="tabular font-semibold">{users.toLocaleString("es-CL")}</span> personas que ya lo usan.
+                Únete a las <span className="tabular font-semibold">{users.toLocaleString("es-CL")}</span> personas que ya crearon su cuenta.
               </p>
             ) : null}
             <div className="flex flex-col gap-3 pt-2 sm:flex-row">

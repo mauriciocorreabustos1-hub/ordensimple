@@ -513,7 +513,7 @@ export function CtaSection({
               <p className="text-pretty text-muted-foreground">{text}</p>
               {users && users > 1 ? (
                 <p>
-                  Únete a las <span className="tabular font-semibold">{users.toLocaleString("es-CL")}</span> personas que ya lo usan.
+                  Únete a las <span className="tabular font-semibold">{users.toLocaleString("es-CL")}</span> personas que ya crearon su cuenta.
                 </p>
               ) : null}
               <Button data-magnetic size="lg" className="h-12 w-full px-6 text-base sm:w-auto" asChild>

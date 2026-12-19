@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { usePathname, useRouter } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import {
   BellRing, ClipboardList, Crown, Filter, Handshake, HeartPulse, KeyRound, LayoutDashboard, LifeBuoy, Mail, Megaphone, PanelLeft, ServerCog, ShieldCheck, TrendingUp, Users, Wallet, type LucideIcon,
 } from "lucide-react"
@@ -64,6 +64,10 @@ export function AdminNav({ badges = {} }: { badges?: NavBadges }) {
 }
 
 function Groups({ pathname, badges, inSheet, onNavigate }: { pathname: string; badges: NavBadges; inSheet?: boolean; onNavigate?: () => void }) {
+  // Las fechas elegidas acompañan de una vista a otra: las mismas en todas las cifras.
+  const params = useSearchParams()
+  const [desde, hasta] = [params.get("desde"), params.get("hasta")]
+  const dates = desde && hasta ? `?${new URLSearchParams({ desde, hasta })}` : ""
   return (
     <div className="space-y-4">
       {ADMIN_GROUPS.map((g) => (
@@ -78,7 +82,7 @@ function Groups({ pathname, badges, inSheet, onNavigate }: { pathname: string; b
               return (
                 <li key={id}>
                   <Link
-                    href={s.href}
+                    href={`${s.href}${dates}`}
                     prefetch={false}
                     onClick={onNavigate}
                     aria-current={on ? "page" : undefined}

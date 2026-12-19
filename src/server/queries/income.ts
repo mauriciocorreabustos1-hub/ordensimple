@@ -24,7 +24,7 @@ const sum = async (where: Prisma.SubscriptionPaymentWhereInput) => {
 export const getIncome = cache(async (range: Pick<AdminRange, "from" | "to" | "previous">) => {
   const now = new Date()
   const inRange = { gte: range.from, lt: range.to }
-  const [businesses, collected, previous, last30, people, realTotal, testTotal] = await Promise.all([
+  const [businesses, collected, previous, last30, realTotal, testTotal] = await Promise.all([
     db.business.findMany({
       where: { OR: [{ plan: { not: "FREE" } }, { subscriptions: { some: {} } }] },
       select: {
@@ -45,11 +45,6 @@ export const getIncome = cache(async (range: Pick<AdminRange, "from" | "to" | "p
     sum({ chargedAt: inRange }),
     sum({ chargedAt: { gte: range.previous.from, lt: range.previous.to } }),
     sum({ chargedAt: { gte: new Date(now.getTime() - 30 * DAY), lte: now } }),
-    // Conversión por persona: quien tiene tres sucursales cuenta una vez.
-    db.user.findMany({
-      where: { isTest: false, createdAt: inRange, memberships: { some: { role: "OWNER" } } },
-      select: { memberships: { where: { role: "OWNER" }, select: { business: { select: { _count: { select: { subscriptions: { where: { lastChargedAt: { not: null } } } } } } } } } },
-    }),
     db.business.count({ where: { ...realBusiness, onboardingCompleted: true } }),
     db.business.count({ where: { NOT: realBusiness, onboardingCompleted: true } }),
   ])
@@ -63,7 +58,6 @@ export const getIncome = cache(async (range: Pick<AdminRange, "from" | "to" | "p
   // Los que nunca tuvieron plan ni suscripción no vienen en la lista: son el resto.
   kinds.FREE += Math.max(0, realTotal - real.length)
   kinds.TEST = testTotal
-  const converted = people.filter((p) => p.memberships.some((m) => m.business._count.subscriptions > 0)).length
   const live = real.flatMap((b) => b.subscriptions.filter((s) => s.status === "authorized" && s.lastChargedAt && s.currency === "CLP"))
   return {
     ...metrics,
@@ -77,7 +71,6 @@ export const getIncome = cache(async (range: Pick<AdminRange, "from" | "to" | "p
       notCharged: live.filter((s) => now.getTime() - s.lastChargedAt!.getTime() > 30 * DAY).reduce((n, s) => n + (s.fullAmount ?? s.amount), 0),
       unrecorded: live.filter((s) => now.getTime() - s.lastChargedAt!.getTime() <= 30 * DAY && !s.payments.some((p) => Math.abs(p.chargedAt.getTime() - s.lastChargedAt!.getTime()) <= 20 * DAY)).reduce((n, s) => n + s.amount, 0),
     },
-    conversion: { people: people.length, converted, rate: people.length ? converted / people.length : null },
     issues: reconcile(real, now),
   }
 })
@@ -101,7 +94,8 @@ export async function listSubscriptions(page: number) {
 }
 
 export async function listPayments(range: Pick<AdminRange, "from" | "to">, page: number) {
-  const where: Prisma.SubscriptionPaymentWhereInput = { chargedAt: { gte: range.from, lt: range.to } }
+  // Los mismos cobros que suma "Cobrado".
+  const where: Prisma.SubscriptionPaymentWhereInput = { AND: [realPayment, { chargedAt: { gte: range.from, lt: range.to } }] }
   const [total, rows] = await Promise.all([
     db.subscriptionPayment.count({ where }),
     db.subscriptionPayment.findMany({

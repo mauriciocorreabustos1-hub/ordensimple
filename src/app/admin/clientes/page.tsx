@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Search } from "lucide-react"
-import { AdminView, Empty, pageParam, Pager } from "@/components/admin/admin-view"
+import { ActiveFilter, AdminView, Empty, pageParam, Pager } from "@/components/admin/admin-view"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,8 +10,10 @@ import { formatNumber } from "@/lib/currency"
 import { CUSTOMER_KIND_KEYS, CUSTOMER_KINDS, type CustomerKind } from "@/lib/customer-kind"
 import { HEALTH_LEVEL_KEYS, HEALTH_LEVELS, HEALTH_PARTS, type HealthLevel } from "@/lib/health-score"
 import { cn } from "@/lib/utils"
+import { adminRange } from "@/lib/admin-range"
 import { requireAdmin } from "@/server/admin"
 import { listCustomers } from "@/server/queries/customers"
+import { BUSINESS_EVENT_KEYS, BUSINESS_EVENTS, businessesWith } from "@/server/queries/kpis"
 
 export const metadata: Metadata = { title: "Salud de clientes" }
 
@@ -26,8 +28,15 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
   const level = HEALTH_LEVEL_KEYS.find((l) => l === params.salud)
   const q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : ""
   const now = new Date()
-  const data = await listCustomers({ kind, level, q, page: pageParam(params.pagina) }, now)
-  const href = (k?: CustomerKind, l?: HealthLevel) => `/admin/clientes?${new URLSearchParams({ ...(k ? { tipo: k } : {}), ...(l ? { salud: l } : {}), ...(q ? { q } : {}) })}`
+  // Desde un indicador del Resumen: los negocios que hay detrás de esa cifra, con sus fechas.
+  const event = BUSINESS_EVENT_KEYS.find((k) => k === params.ver)
+  const range = adminRange(params)
+  const risk = params.riesgo === "1"
+  const only = event ? await businessesWith(event, range) : undefined
+  const data = await listCustomers({ kind, level, q, risk, only, page: pageParam(params.pagina) }, now)
+  const units = event ? BUSINESS_EVENTS[event].units : null
+  const kept = { ...(event ? { ver: event, desde: range.desde, hasta: range.hasta } : {}), ...(risk ? { riesgo: "1" } : {}) }
+  const href = (k?: CustomerKind, l?: HealthLevel) => `/admin/clientes?${new URLSearchParams({ ...kept, ...(k ? { tipo: k } : {}), ...(l ? { salud: l } : {}), ...(q ? { q } : {}) })}`
   const chip = (key: string, label: string, count: number | null, on: boolean, to: string, hint?: string) => (
     <Button key={key} variant={on ? "default" : "outline"} size="sm" className="rounded-full" asChild>
       <Link href={to} prefetch={false} title={hint} aria-current={on ? "true" : undefined}>
@@ -37,13 +46,16 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
     </Button>
   )
   return (
-    <AdminView id="clientes">
+    <AdminView id="clientes" range={event ? range : undefined}>
       <div className="space-y-4">
         <form action="/admin/clientes" role="search" className="flex flex-wrap gap-2">
           <div className="relative w-full sm:w-auto">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input name="q" defaultValue={q} placeholder="Buscar por negocio o dueño" aria-label="Buscar por negocio o dueño" className="h-9 w-full pl-9 sm:w-72" />
           </div>
+          {Object.entries(kept).map(([name, value]) => (
+            <input key={name} type="hidden" name={name} value={value} />
+          ))}
           {kind ? <input type="hidden" name="tipo" value={kind} /> : null}
           {level ? <input type="hidden" name="salud" value={level} /> : null}
           <Button type="submit" variant="outline" size="lg" className="max-sm:flex-1">
@@ -63,6 +75,13 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
           </div>
         </div>
 
+        {event || risk ? (
+          <ActiveFilter clear="/admin/clientes">
+            {event ? `${BUSINESS_EVENTS[event].label}, ${range.label}: ` : "Pagan y están en riesgo de irse: "}
+            <strong>{data.total === 1 ? "1 negocio" : `${formatNumber(data.total)} negocios`}</strong>
+            {units && data.sum ? `, ${formatNumber(data.sum)} ${units[data.sum === 1 ? 0 : 1]}` : ""}
+          </ActiveFilter>
+        ) : null}
         {data.rows.length ? (
           <ul className="divide-y rounded-xl border bg-card">
             {data.rows.map((c) => {
@@ -92,7 +111,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
                     <p className="text-xs text-muted-foreground">{c.health.reason}</p>
                   </div>
                   <p className="text-xs text-muted-foreground max-md:col-start-2">
-                    {formatNumber(c.sales30)} {c.sales30 === 1 ? "venta" : "ventas"} en 30 días
+                    {units && only ? `${formatNumber(only.get(c.id) ?? 0)} ${units[only.get(c.id) === 1 ? 0 : 1]}` : `${formatNumber(c.sales30)} ${c.sales30 === 1 ? "venta" : "ventas"} en 30 días`}
                     <span className="block">{c.seenAt ? `Entró ${ago(c.seenAt, now)}` : "Sin registro de entradas"}</span>
                   </p>
                 </li>

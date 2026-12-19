@@ -11,6 +11,7 @@ import { mercadoLibre } from "@/server/mercadolibre"
 import { retryMlDeliveries } from "@/server/ml-sales"
 import { sendPlanReminders } from "@/server/plan-reminders"
 import { runReactivation } from "@/server/reactivation"
+import { sendOwnerReport } from "@/server/owner-report"
 
 // Con muchos negocios, enviar los correos puede tomar varios minutos.
 export const maxDuration = 300
@@ -57,7 +58,8 @@ export async function GET(request: Request) {
   ])
   // Al final y por separado: mira a quién ya se le escribió hoy. Solo si está encendido en el panel.
   const reactivacion = await step(failed, "reactivación", () => runReactivation(now))
+  const informeSemanal = await step(failed, "informe semanal", () => sendOwnerReport(now))
   // Para ver en el panel (Equipo y sistema) que corrió y cuánto demoró.
   await db.cronRun.create({ data: { ok: failed.length === 0, ms: Date.now() - started, failed } }).catch((e) => console.error("[cron] no se anotó", e))
-  return Response.json({ bienvenida, avisos, verificacion, invitaciones, cobrosReanudados, preciosNormales, codigosMercadoLibre, planes, reactivacion })
+  return Response.json({ bienvenida, avisos, verificacion, invitaciones, cobrosReanudados, preciosNormales, codigosMercadoLibre, planes, reactivacion, informeSemanal })
 }

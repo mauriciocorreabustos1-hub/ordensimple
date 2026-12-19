@@ -94,26 +94,31 @@ async function loadCustomers(now: Date) {
 export type CustomerRow = Awaited<ReturnType<typeof loadCustomers>>[number]
 export const CUSTOMERS_PAGE_SIZE = 25
 
+/** Cuándo un cliente que paga necesita que alguien le escriba. */
+const atRisk = (c: CustomerRow) => c.kind === "PAYING" && (c.health.level === "RIESGO" || c.health.level === "SIN_PARTIR")
+
 /** Orden de la lista: primero quien paga o pagó y está peor. */
 const URGENCY: Record<CustomerKind, number> = { PAYING: 0, ENDING: 1, LICENSE: 2, GIFT: 3, FREE: 4, TEST: 5 }
 
-export async function listCustomers({ kind, level, q, page }: { kind?: CustomerKind; level?: HealthLevel; q?: string; page: number }, now = new Date()) {
+export async function listCustomers({ kind, level, q, page, risk = false, only }: { kind?: CustomerKind; level?: HealthLevel; q?: string; page: number; /** Solo los que pagan y están en riesgo. */ risk?: boolean; /** Solo estos negocios, con cuánto suma cada uno. */ only?: Map<string, number> }, now = new Date()) {
   const all = await loadCustomers(now)
   const real = all.filter((c) => c.kind !== "TEST")
   const term = q?.trim().toLowerCase()
   const rows = (kind === "TEST" ? all : real)
-    .filter((c) => (!kind || c.kind === kind) && (!level || c.health.level === level) && (!term || c.name.toLowerCase().includes(term) || c.owner.name.toLowerCase().includes(term)))
-    .sort((a, b) => URGENCY[a.kind] - URGENCY[b.kind] || a.health.score - b.health.score || a.name.localeCompare(b.name, "es"))
+    .filter((c) => (!risk || atRisk(c)) && (!only || only.has(c.id)) && (!kind || c.kind === kind) && (!level || c.health.level === level) && (!term || c.name.toLowerCase().includes(term) || c.owner.name.toLowerCase().includes(term)))
+    .sort((a, b) => (only ? only.get(b.id)! - only.get(a.id)! : 0) || URGENCY[a.kind] - URGENCY[b.kind] || a.health.score - b.health.score || a.name.localeCompare(b.name, "es"))
   const pages = Math.max(1, Math.ceil(rows.length / CUSTOMERS_PAGE_SIZE))
   const current = Math.min(page, pages)
   return {
     rows: rows.slice((current - 1) * CUSTOMERS_PAGE_SIZE, current * CUSTOMERS_PAGE_SIZE),
     total: rows.length,
+    /** Con `only`: lo que suman los negocios de la lista. */
+    sum: only ? rows.reduce((n, c) => n + only.get(c.id)!, 0) : 0,
     page: current,
     pages,
     kinds: Object.fromEntries(CUSTOMER_KIND_KEYS.map((k) => [k, all.filter((c) => c.kind === k).length])) as Record<CustomerKind, number>,
     levels: Object.fromEntries(HEALTH_LEVEL_KEYS.map((l) => [l, real.filter((c) => c.health.level === l).length])) as Record<HealthLevel, number>,
     /** Clientes que pagan y están en riesgo: lo primero que hay que mirar. */
-    payingAtRisk: real.filter((c) => c.kind === "PAYING" && (c.health.level === "RIESGO" || c.health.level === "SIN_PARTIR")).length,
+    payingAtRisk: real.filter(atRisk).length,
   }
 }

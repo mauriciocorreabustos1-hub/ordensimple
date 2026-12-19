@@ -38,8 +38,8 @@ export async function sendVerifyReminders(now = new Date()) {
 /** Cuántas cuentas no han confirmado su correo (y a cuántas aún no se les manda el enlace). */
 export async function countUnverified() {
   const [total, pending] = await Promise.all([
-    db.user.count({ where: { emailVerified: false } }),
-    db.user.count({ where: { emailVerified: false, verifyRemindedAt: null } }),
+    db.user.count({ where: { isTest: false, emailVerified: false } }),
+    db.user.count({ where: { isTest: false, emailVerified: false, verifyRemindedAt: null } }),
   ])
   return { total, pending }
 }
@@ -50,7 +50,7 @@ export async function countUnverified() {
  */
 export async function sendVerifyLinksToUnverified(limit = 80, now = new Date()) {
   const users = await db.user.findMany({
-    where: { emailVerified: false, verifyRemindedAt: null },
+    where: { isTest: false, emailVerified: false, verifyRemindedAt: null },
     select: { id: true, email: true },
     orderBy: { createdAt: "asc" },
     take: limit,

@@ -4,7 +4,7 @@ import { ROLE_LABEL } from "@/lib/roles"
 import { device } from "@/lib/activity-format"
 import { requireAdmin } from "@/server/admin"
 import { audited } from "@/server/audit"
-import { ACTIVITY_FILTERS, getBusinessActivity, listAdminUsers, ROLE_FILTERS, type ActivityFilter, type RoleFilter } from "@/server/queries/admin"
+import { getBusinessActivity, listAdminUsers, userFilters } from "@/server/queries/admin"
 
 // Lista de usuarios en CSV para Excel (separador ";" y BOM para los acentos), con los filtros del panel.
 const TZ = "America/Santiago"
@@ -17,14 +17,8 @@ function cell(value: string | number | null | undefined) {
 
 export async function GET(request: Request) {
   await requireAdmin()
-  const url = new URL(request.url)
-  const q = url.searchParams.get("q")?.trim().slice(0, 100) || undefined
-  const a = url.searchParams.get("actividad")
-  const r = url.searchParams.get("rol")
-  const activity = (ACTIVITY_FILTERS.some((x) => x.value === a) ? a : "todos") as ActivityFilter
-  const role = (ROLE_FILTERS.some((x) => x.value === r) ? r : "todos") as RoleFilter
-
-  const { rows } = await listAdminUsers({ q, page: 1, activity, role, all: true })
+  const filters = userFilters(Object.fromEntries(new URL(request.url).searchParams))
+  const { rows } = await listAdminUsers({ ...filters, page: 1, all: true })
   const usage = await getBusinessActivity([...new Set(rows.flatMap((u) => (u.memberships[0] ? [u.memberships[0].business.id] : [])))])
   const now = new Date()
 

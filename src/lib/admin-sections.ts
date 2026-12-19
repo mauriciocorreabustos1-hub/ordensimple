@@ -12,7 +12,7 @@ export const ADMIN_GROUPS = [
 export type AdminSectionId = (typeof ADMIN_GROUPS)[number]["items"][number]
 
 export const ADMIN_SECTIONS: Record<AdminSectionId, { href: string; label: string; title: string; description: string }> = {
-  resumen: { href: "/admin", label: "Resumen", title: "Cómo va OrdenSimple", description: "La foto de hoy, lo que conviene revisar y las cuentas nuevas del período." },
+  resumen: { href: "/admin", label: "Resumen", title: "Cómo va OrdenSimple", description: "La foto de hoy, lo que conviene revisar, cómo va el período y las metas del mes. Cada cifra abre su lista." },
   usuarios: { href: "/admin/usuarios", label: "Usuarios", title: "Usuarios", description: "Busca a una persona, mira cómo usa la app, dale un plan o escríbele." },
   clientes: { href: "/admin/clientes", label: "Salud de clientes", title: "Salud de clientes", description: "Cada negocio con un puntaje de 0 a 100 según lo que hace en la app. Primero, los que pagan y están peor." },
   soporte: { href: "/admin/soporte", label: "Soporte", title: "Soporte", description: "Lo que te escriben los clientes desde la app." },

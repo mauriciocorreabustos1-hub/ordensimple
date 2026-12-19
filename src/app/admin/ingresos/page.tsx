@@ -4,6 +4,7 @@ import { CheckCircle2 } from "lucide-react"
 import { AdminView, Block, Empty, pageParam, Pager } from "@/components/admin/admin-view"
 import { AccountSheet, PaymentList, SubscriptionList } from "@/components/admin/control-panels"
 import { RefreshSubscription } from "@/components/admin/refresh-subscription"
+import { trend } from "@/lib/admin-goals"
 import { ADMIN_TZ, adminRange } from "@/lib/admin-range"
 import { formatMoney, formatNumber, formatPercent } from "@/lib/currency"
 import { CUSTOMER_KIND_KEYS, CUSTOMER_KINDS } from "@/lib/customer-kind"
@@ -11,6 +12,8 @@ import { formatDate } from "@/lib/dates"
 import { RECONCILE_KINDS } from "@/lib/reconcile"
 import { cn } from "@/lib/utils"
 import { requireAdmin } from "@/server/admin"
+import { getActivationFunnel } from "@/server/queries/growth"
+import { withRange } from "@/server/queries/kpis"
 import { getIncome, listPayments, listSubscriptions } from "@/server/queries/income"
 
 export const metadata: Metadata = { title: "Ingresos" }
@@ -24,7 +27,8 @@ export default async function IncomePage({ searchParams }: PageProps<"/admin/ing
   const range = adminRange(params)
   const subsPage = pageParam(params.paginaSuscripciones)
   const paysPage = pageParam(params.paginaCobros)
-  const [d, subs, payments] = await Promise.all([getIncome(range), listSubscriptions(subsPage), listPayments(range, paysPage)])
+  const [d, subs, payments, funnel] = await Promise.all([getIncome(range), listSubscriptions(subsPage), listPayments(range, paysPage), getActivationFunnel(range.from, range.to)])
+  const { cuenta: arrived, pago: converted } = funnel.of
   const rest = d.last30.amount - (d.mrr - d.gap.discount - d.gap.notCharged - d.gap.unrecorded)
   const bridge: { label: string; amount: number; total?: boolean }[] = [
     { label: "Ingreso mensual esperado", amount: d.mrr, total: true },
@@ -39,11 +43,12 @@ export default async function IncomePage({ searchParams }: PageProps<"/admin/ing
       <Block title="En el período" description={`Lo que pasó ${range.label}.`}>
         <AccountSheet
           rows={[
-            { label: "Cobrado", value: clp(d.collected.amount), strong: true, note: `${some(d.collected.count, "cobro", "cobros")} de Mercado Pago. En los ${formatNumber(range.days)} días anteriores: ${clp(d.previous.amount)}.` },
+            { label: "Cobrado", href: "#pagos", value: clp(d.collected.amount), change: trend(d.collected.amount, d.previous.amount, true), strong: true, note: `${some(d.collected.count, "cobro", "cobros")} de Mercado Pago. En los ${formatNumber(range.days)} días anteriores: ${clp(d.previous.amount)}.` },
             {
               label: "Conversión a pago",
-              value: d.conversion.rate === null ? "Sin datos" : formatPercent(d.conversion.rate, 1),
-              note: `De ${some(d.conversion.people, "dueño que llegó", "dueños que llegaron")} en el período, ${some(d.conversion.converted, "ya pagó", "ya pagaron")} alguna vez.`,
+              href: withRange("/admin/usuarios?registro=periodo&paso=pago", range),
+              value: arrived ? formatPercent(converted / arrived, 1) : "Sin datos",
+              note: `De ${some(arrived, "persona que llegó", "personas que llegaron")} en el período, ${some(converted, "ya pagó", "ya pagaron")} su plan.`,
             },
           ]}
         />
@@ -52,10 +57,11 @@ export default async function IncomePage({ searchParams }: PageProps<"/admin/ing
       <Block title="Hoy">
         <AccountSheet
           rows={[
-            { label: "Ingreso mensual (MRR)", value: clp(d.mrr), strong: true, note: `${some(d.paying, "negocio paga", "negocios pagan")} su plan, ${clp(d.arpa)} en promedio.` },
+            { label: "Ingreso mensual (MRR)", href: "/admin/clientes?tipo=PAYING", value: clp(d.mrr), strong: true, note: `${some(d.paying, "negocio paga", "negocios pagan")} su plan, ${clp(d.arpa)} en promedio.` },
             { label: "Ingreso anual (ARR)", value: clp(d.arr), note: "El ingreso mensual por 12, si nadie entra ni se va." },
             {
               label: "Bajas en 30 días (churn)",
+              href: "/admin/clientes?tipo=ENDING",
               value: d.churn === null ? "Sin datos" : formatPercent(d.churn, 1),
               note: d.base ? `De ${some(d.base, "negocio que pagaba", "negocios que pagaban")} hace 30 días, ${some(Math.round((d.churn ?? 0) * d.base), "dejó", "dejaron")} de pagar.${d.lost > Math.round((d.churn ?? 0) * d.base) ? ` Contando también a los que partieron después, ${formatNumber(d.lost)} en total.` : ""}` : "Aún no había negocios pagando hace 30 días.",
             },

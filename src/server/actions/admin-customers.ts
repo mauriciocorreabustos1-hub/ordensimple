@@ -2,12 +2,16 @@
 
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
+import { ADMIN_TZ } from "@/lib/admin-range"
+import { toMonthKey } from "@/lib/dates"
 import { db } from "@/lib/db"
+import { sendEmailBatch } from "@/lib/email"
 import { REMINDER_SEGMENT_KEYS } from "@/server/queries/sales-reminders"
 import { idSchema } from "@/lib/validations"
-import { requireAdmin } from "@/server/admin"
+import { requireAdmin, requireOwnerAdmin } from "@/server/admin"
 import { audited } from "@/server/audit"
 import { allowAttempt } from "@/server/rate-limit"
+import { buildOwnerReport } from "@/server/owner-report"
 import { planReactivation } from "@/server/reactivation"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -99,3 +103,52 @@ export async function previewReactivation(input: ReactivationInput): Promise<Act
   }
 }
 export type ReactivationPreview = { groups: { segment: "configurar" | "primera" | "volver"; count: number; waiting: number }[]; skipped: { consent: number; broken: number; recent: number; limit: number } }
+
+// ─── Metas del mes e informe semanal ────────────────────────────────────────
+
+const percentGoal = z.number().min(0.1, "Desde 0,1%").max(100, "Máximo 100%").nullable()
+const goalsSchema = z.object({ signups: z.number().int("Sin decimales").min(1, "Mínimo 1").max(1_000_000, "Es demasiado").nullable(), activation: percentGoal, conversion: percentGoal })
+export type GoalsInput = z.input<typeof goalsSchema>
+
+/** Guarda la meta del mes en curso. Sigue valiendo para los meses siguientes hasta que se cambie. */
+export async function saveGoals(input: GoalsInput): Promise<ActionResult> {
+  const admin = await requireAdmin()
+  const parsed = goalsSchema.safeParse(input)
+  if (!parsed.success) return validationError(parsed.error)
+  const d = parsed.data
+  try {
+    const month = toMonthKey(new Date(), ADMIN_TZ)
+    const data = { ...d, updatedBy: admin.email }
+    await db.adminGoal.upsert({ where: { month }, create: { month, ...data }, update: data })
+    revalidatePath("/admin", "layout")
+    const show = (n: number | null, unit = "") => (n === null ? "sin meta" : `${String(n).replace(".", ",")}${unit}`)
+    return audited("Cambió las metas del mes", { ok: true, message: "Metas guardadas" }, `Cuentas nuevas: ${show(d.signups)}. Activación: ${show(d.activation, "%")}. Conversión: ${show(d.conversion, "%")}`)
+  } catch (error) {
+    return toActionError(error)
+  }
+}
+
+/** Enciende o apaga el informe de los lunes. */
+export async function setOwnerReport(enabled: boolean): Promise<ActionResult> {
+  await requireOwnerAdmin()
+  if (typeof enabled !== "boolean") return { ok: false, message: "No se pudo guardar." }
+  try {
+    await db.ownerReportSettings.upsert({ where: { id: "default" }, create: { id: "default", enabled }, update: { enabled } })
+    revalidatePath("/admin/equipo")
+    return audited(enabled ? "Encendió el informe semanal" : "Apagó el informe semanal", { ok: true, message: enabled ? "El informe llegará cada lunes" : "Ya no se enviará el informe" })
+  } catch (error) {
+    return toActionError(error)
+  }
+}
+
+/** Manda ahora el informe de la última semana, solo a quien lo pide. No cambia el envío del lunes. */
+export async function sendMyOwnerReport(): Promise<ActionResult> {
+  const admin = await requireOwnerAdmin()
+  try {
+    if (!(await allowAttempt(`informe-semanal:${admin.id}`, 5, 60 * 60_000))) return { ok: false, message: "Ya lo pediste varias veces. Espera una hora." }
+    const { sent } = await sendEmailBatch([{ to: admin.email, ...(await buildOwnerReport()) }])
+    return sent ? { ok: true, message: "Te lo enviamos a tu correo" } : { ok: false, message: "El correo no salió. Revisa Sistema, sección Conexiones." }
+  } catch (error) {
+    return toActionError(error)
+  }
+}

@@ -5,7 +5,7 @@ import { CohortTable, FunnelPanel } from "@/components/admin/growth-panels"
 import { Button } from "@/components/ui/button"
 import { adminRange } from "@/lib/admin-range"
 import { requireAdmin } from "@/server/admin"
-import { getActivationFunnel, getCohorts, type CohortUnit } from "@/server/queries/growth"
+import { getCohorts, getFunnelComparison, type CohortUnit } from "@/server/queries/growth"
 
 export const metadata: Metadata = { title: "Activación y retención" }
 
@@ -20,7 +20,7 @@ export default async function ActivationPage({ searchParams }: PageProps<"/admin
   const params = await searchParams
   const range = adminRange(params)
   const unit: CohortUnit = params.grupo === "mes" ? "mes" : "semana"
-  const [funnel, cohorts] = await Promise.all([getActivationFunnel(range), getCohorts(unit)])
+  const [{ current: funnel, previous }, cohorts] = await Promise.all([getFunnelComparison(range), getCohorts(unit)])
   const unitHref = (u: CohortUnit) => {
     const q = new URLSearchParams()
     if (typeof params.desde === "string") q.set("desde", range.desde)
@@ -36,7 +36,7 @@ export default async function ActivationPage({ searchParams }: PageProps<"/admin
           funnel.hoursToFirstSale !== null ? ` La mitad de quienes vendieron anotó su primera venta en ${duration(funnel.hoursToFirstSale)}.` : ""
         }`}
       >
-        {funnel.steps[0].count ? <FunnelPanel data={funnel} /> : <Empty>Nadie creó una cuenta en este período.</Empty>}
+        {funnel.steps[0].count ? <FunnelPanel data={funnel} previous={previous} range={range} /> : <Empty>Nadie creó una cuenta en este período.</Empty>}
       </Block>
       <Block
         id="retencion"

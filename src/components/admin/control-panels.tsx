@@ -1,5 +1,7 @@
 import Link from "next/link"
+import { TrendTag } from "@/components/admin/trend-tag"
 import { Badge } from "@/components/ui/badge"
+import type { Trend } from "@/lib/admin-goals"
 import { RefreshSubscription } from "@/components/admin/refresh-subscription"
 import { formatMoney, formatNumber } from "@/lib/currency"
 import { formatDate, formatDateTime } from "@/lib/dates"
@@ -14,13 +16,24 @@ const TZ = "America/Santiago"
 const day = (d: Date) => formatDate(d, TZ, { day: "numeric", month: "short", year: "numeric" })
 
 /** Una hoja de cuentas: concepto, cifra y qué significa. */
-export function AccountSheet({ rows }: { rows: { label: string; value: string; note?: React.ReactNode; strong?: boolean }[] }) {
+export function AccountSheet({ rows }: { rows: { label: string; value: string; note?: React.ReactNode; strong?: boolean; /** Dónde está el detalle. */ href?: string; change?: Trend }[] }) {
   return (
     <dl className="divide-y rounded-xl border bg-card">
       {rows.map((r) => (
         <div key={r.label} className="grid gap-x-6 gap-y-0.5 px-4 py-3 sm:grid-cols-[14rem_8rem_minmax(0,1fr)] sm:items-baseline">
-          <dt className={cn("text-sm", r.strong && "font-semibold")}>{r.label}</dt>
-          <dd className={cn("tabular font-display text-lg font-semibold sm:text-right", r.strong && "text-primary")}>{r.value}</dd>
+          <dt className={cn("text-sm", r.strong && "font-semibold")}>
+            {r.href ? (
+              <Link href={r.href} prefetch={false} className="hover:underline">
+                {r.label}
+              </Link>
+            ) : (
+              r.label
+            )}
+          </dt>
+          <dd className={cn("tabular font-display text-lg font-semibold sm:text-right", r.strong && "text-primary")}>
+            {r.value}
+            {r.change ? <TrendTag value={r.change} className="ml-2 font-sans sm:ml-0 sm:block" /> : null}
+          </dd>
           <dd className="text-sm text-muted-foreground">{r.note}</dd>
         </div>
       ))}
@@ -70,7 +83,6 @@ export function PaymentList({ rows }: { rows: Awaited<ReturnType<typeof listPaym
             <span className="block truncate">{p.business?.name ?? "Negocio eliminado"}</span>
             <span className="text-xs text-muted-foreground">
               {day(p.chargedAt)}, {PLANS[p.plan].name}
-              {p.business?.members[0]?.user.isTest ? ", cuenta de prueba (no suma)" : ""}
             </span>
           </span>
           <span className="tabular font-medium">{formatMoney(p.amount, p.currency)}</span>

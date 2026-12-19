@@ -2,51 +2,33 @@ import "server-only"
 import { cache } from "react"
 import { Prisma } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
-import type { AdminRange } from "@/lib/admin-range"
+import { adminRange, type AdminRange } from "@/lib/admin-range"
 import { addDays, startOfDay, toDateKey } from "@/lib/dates"
+import { FUNNEL_STEPS, funnelPeople, OWN_PEOPLE } from "@/server/queries/growth"
 import { realBusiness } from "@/server/queries/income"
 
 const TZ = "America/Santiago"
 export const ADMIN_PAGE_SIZE = 25
 
-/** La foto de hoy y lo que pasó en el período, sin las cuentas de prueba. */
-export const getAdminStats = cache(async (range: AdminRange) => {
+/** La foto de hoy, sin las cuentas de prueba. Lo que pasó en el período está en queries/kpis. */
+export const getAdminStats = cache(async () => {
   const now = new Date()
   const today = startOfDay(now, TZ)
   const d7 = addDays(today, -6, TZ)
   const d30 = addDays(today, -29, TZ)
   const real = { isTest: false }
-  const inRange = { gte: range.from, lt: range.to }
-  const [users, tests, usedToday, used7, used30, businesses, selling, newBusinesses, previousSignups, activity, days] = await Promise.all([
+  const sold = (createdAt: Prisma.DateTimeFilter) => db.business.count({ where: { ...realBusiness, onboardingCompleted: true, sales: { some: { returnOfId: null, createdAt } } } })
+  const [users, tests, usedToday, used7, used30, businesses, selling, sellingBefore] = await Promise.all([
     db.user.count({ where: real }),
     db.user.count({ where: { isTest: true } }),
     db.user.count({ where: { ...real, lastActiveAt: { gte: today } } }),
     db.user.count({ where: { ...real, lastActiveAt: { gte: d7 } } }),
     db.user.count({ where: { ...real, lastActiveAt: { gte: d30 } } }),
     db.business.count({ where: { ...realBusiness, onboardingCompleted: true } }),
-    db.business.count({ where: { ...realBusiness, sales: { some: { createdAt: { gte: d30 } } } } }),
-    db.business.count({ where: { ...realBusiness, onboardingCompleted: true, createdAt: inRange } }),
-    db.user.count({ where: { ...real, createdAt: { gte: range.previous.from, lt: range.previous.to } } }),
-    Promise.all([
-      db.sale.count({ where: { business: realBusiness, createdAt: inRange } }),
-      db.expense.count({ where: { business: realBusiness, createdAt: inRange } }),
-    ]),
-    db.$queryRaw<{ day: string; count: bigint }[]>`
-      SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${TZ}, 'YYYY-MM-DD') AS day, COUNT(*) AS count
-      FROM "user" WHERE NOT "isTest" AND "createdAt" >= ${range.from} AND "createdAt" < ${range.to} GROUP BY 1`,
+    sold({ gte: d30 }),
+    sold({ gte: addDays(d30, -30, TZ), lt: addDays(now, -30, TZ) }),
   ])
-  const byDay = new Map(days.map((d) => [d.day, Number(d.count)]))
-  // Períodos largos: una barra por semana, para que se lea.
-  const size = range.days > 45 ? (range.days > 210 ? 30 : 7) : 1
-  const bars: { key: string; from: Date; to: Date; count: number }[] = []
-  for (let i = 0; i < range.days; i += size) {
-    const from = addDays(range.from, i, TZ)
-    const last = Math.min(i + size, range.days) - 1
-    let count = 0
-    for (let k = i; k <= last; k++) count += byDay.get(toDateKey(addDays(range.from, k, TZ), TZ)) ?? 0
-    bars.push({ key: toDateKey(from, TZ), from, to: addDays(range.from, last, TZ), count })
-  }
-  return { users, tests, usedToday, used7, used30, businesses, selling, newBusinesses, signups: bars.reduce((n, b) => n + b.count, 0), previousSignups, sales: activity[0], expenses: activity[1], bars, barDays: size }
+  return { users, tests, usedToday, used7, used30, businesses, selling, sellingBefore, last30: { desde: toDateKey(d30, TZ), hasta: toDateKey(today, TZ) } }
 })
 
 /** Contadores del menú lateral: pocos y livianos, porque acompañan a todas las vistas. */
@@ -56,7 +38,7 @@ export const getNavCounts = cache(async () => {
     db.supportTicket.count({ where: { status: "OPEN" } }),
     db.errorLog.count({ where: { createdAt: { gte: new Date(now.getTime() - 86_400_000) } } }),
     db.business.count({ where: { ...realBusiness, plan: { not: "FREE" }, planExpiresAt: { lte: now } } }),
-    db.user.count({ where: { emailVerified: false, verifyRemindedAt: null } }),
+    db.user.count({ where: { isTest: false, emailVerified: false, verifyRemindedAt: null } }),
     db.seller.count({ where: { commissions: { some: { status: "PENDING", availableAt: { lte: now } } } } }),
     db.mlOrder.count({ where: { reviewReason: { not: null }, reviewedAt: null } }),
     db.mlOrder.count({ where: { pendingUnits: { gt: 0 }, reviewReason: null } }),
@@ -70,6 +52,7 @@ export const ACTIVITY_FILTERS = [
   { value: "todos", label: "Todos" },
   { value: "hoy", label: "Activos hoy" },
   { value: "semana", label: "Activos 7 días" },
+  { value: "mes", label: "Activos 30 días" },
   { value: "inactivos", label: "Sin entrar hace 14+ días" },
   { value: "sin-confirmar", label: "Correo sin confirmar" },
   { value: "prueba", label: "Cuentas de prueba" },
@@ -88,10 +71,40 @@ export type RoleFilter = (typeof ROLE_FILTERS)[number]["value"]
 const roleWhere = (role: RoleFilter) =>
   role === "ninguno" ? { memberships: { none: {} } } : role === "todos" ? {} : { memberships: { some: { role } } }
 
+/**
+ * Los filtros de la lista de usuarios, leídos de la dirección. `registro=periodo` deja a quienes llegaron en las fechas;
+ * `paso` a quienes alcanzaron un paso del embudo, y con `falta=1` a quienes se quedaron justo antes.
+ */
+export function userFilters(params: Record<string, string | string[] | undefined>) {
+  const text = (k: string) => (typeof params[k] === "string" ? params[k] : "")
+  const step = FUNNEL_STEPS.find((s) => s.key === params.paso && s.key !== "cuenta") ?? null
+  return {
+    q: text("q").trim().slice(0, 100),
+    activity: (ACTIVITY_FILTERS.some((a) => a.value === params.actividad) ? params.actividad : "todos") as ActivityFilter,
+    role: (ROLE_FILTERS.some((r) => r.value === params.rol) ? params.rol : "todos") as RoleFilter,
+    range: step || params.registro === "periodo" ? adminRange(params) : null,
+    step,
+    missing: Boolean(step) && params.falta === "1",
+  }
+}
+export type UserFilters = ReturnType<typeof userFilters>
+
+/** Los mismos filtros para un enlace. */
+export function userFilterParams({ q, activity, role, range, step, missing }: UserFilters) {
+  return new URLSearchParams({
+    ...(q ? { q } : {}),
+    ...(activity !== "todos" ? { actividad: activity } : {}),
+    ...(role !== "todos" ? { rol: role } : {}),
+    ...(range ? { registro: "periodo", desde: range.desde, hasta: range.hasta } : {}),
+    ...(step ? { paso: step.key } : {}),
+    ...(missing ? { falta: "1" } : {}),
+  })
+}
+
 /** Cuántas cuentas hay de cada rol (una persona con varios negocios cuenta en cada rol que tenga). */
 export async function countUsersByRole() {
   const roles = ROLE_FILTERS.filter((r) => r.value !== "todos")
-  const counts = await Promise.all(roles.map((r) => db.user.count({ where: roleWhere(r.value) })))
+  const counts = await Promise.all(roles.map((r) => db.user.count({ where: { ...roleWhere(r.value), isTest: false } })))
   return Object.fromEntries(roles.map((r, i) => [r.value, counts[i]])) as Record<Exclude<RoleFilter, "todos">, number>
 }
 
@@ -100,12 +113,18 @@ export async function listAdminUsers({
   page,
   activity = "todos",
   role = "todos",
+  range = null,
+  step = null,
+  missing = false,
   all = false,
 }: {
   q?: string
   page: number
   activity?: ActivityFilter
   role?: RoleFilter
+  range?: AdminRange | null
+  step?: UserFilters["step"]
+  missing?: boolean
   /** Todos los que coinciden, sin páginas (para descargar). */
   all?: boolean
 }) {
@@ -115,13 +134,15 @@ export async function listAdminUsers({
       ? { lastActiveAt: { gte: today } }
       : activity === "semana"
         ? { lastActiveAt: { gte: addDays(today, -6, TZ) } }
-        : activity === "inactivos"
-          ? { OR: [{ lastActiveAt: null }, { lastActiveAt: { lt: addDays(today, -13, TZ) } }] }
-          : activity === "sin-confirmar"
-            ? { emailVerified: false }
-            : activity === "prueba"
-              ? { isTest: true }
-              : {}
+        : activity === "mes"
+          ? { lastActiveAt: { gte: addDays(today, -29, TZ) } }
+          : activity === "inactivos"
+            ? { OR: [{ lastActiveAt: null }, { lastActiveAt: { lt: addDays(today, -13, TZ) } }] }
+            : activity === "sin-confirmar"
+              ? { emailVerified: false }
+              : activity === "prueba"
+                ? { isTest: true }
+                : {}
   const where = {
     AND: [
       q
@@ -134,6 +155,12 @@ export async function listAdminUsers({
         : {},
       byActivity,
       roleWhere(role),
+      // Las cuentas de prueba no están en ninguna cifra: aparecen al buscarlas o con su propio filtro.
+      q || activity === "prueba" ? {} : { isTest: false },
+      range && !step ? { createdAt: { gte: range.from, lt: range.to } } : {},
+      // Sin elegir un rol, el período cuenta lo mismo que “Cuentas nuevas”: no suma a los empleados invitados.
+      range && !step && role === "todos" ? OWN_PEOPLE : {},
+      range && step ? { id: { in: await funnelPeople(range, step.key, missing) } } : {},
     ],
   }
 

@@ -1413,6 +1413,31 @@ model AdminAudit {
   @@map("admin_audit")
 }
 
+/// Metas del panel para un mes ("2026-12"). Los meses sin fila usan la última anterior. Null: sin meta.
+model AdminGoal {
+  month      String   @id
+  /// Cuentas nuevas en el mes.
+  signups    Int?
+  /// De las cuentas nuevas, % que anota su primera venta.
+  activation Float?
+  /// De las cuentas nuevas, % que paga su plan.
+  conversion Float?
+  updatedBy  String?
+  updatedAt  DateTime @updatedAt
+
+  @@map("admin_goal")
+}
+
+/// Informe semanal para los dueños de la plataforma (una sola fila, "default").
+model OwnerReportSettings {
+  id       String  @id @default("default")
+  enabled  Boolean @default(true)
+  /// Lunes de la última semana informada ("2026-12-14"): evita mandar dos veces la misma.
+  lastWeek String?
+
+  @@map("owner_report_settings")
+}
+
 /// Cada vez que corre la tarea diaria, y qué partes fallaron.
 model CronRun {
   id        String   @id @default(cuid())

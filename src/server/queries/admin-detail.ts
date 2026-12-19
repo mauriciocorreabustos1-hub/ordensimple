@@ -1,5 +1,6 @@
 import "server-only"
 import { db } from "@/lib/db"
+import { OWN_PEOPLE } from "@/server/queries/growth"
 import type { AdminRange } from "@/lib/admin-range"
 import { addDays, formatDate, startOfDay, toDateKey } from "@/lib/dates"
 import { TRACKED_FEATURES } from "@/server/feature-usage"
@@ -194,7 +195,7 @@ export type AdminUserDetail = NonNullable<Awaited<ReturnType<typeof getAdminUser
  */
 export async function getOriginStats(range: Pick<AdminRange, "from" | "to">) {
   const users = await db.user.findMany({
-    where: { isTest: false, createdAt: { gte: range.from, lt: range.to } },
+    where: { ...OWN_PEOPLE, createdAt: { gte: range.from, lt: range.to } },
     select: {
       signupSource: true,
       signupCampaign: true,

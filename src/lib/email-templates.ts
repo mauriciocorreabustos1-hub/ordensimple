@@ -653,6 +653,54 @@ ${statRow(profitLabel, money(Math.abs(d.profit)), d.profit >= 0 ? GREEN : "#c241
   return { subject: `Tu informe de ${d.month}: ${d.businessName} vendió ${money(d.sales)}`, html, text }
 }
 
+/** Informe semanal para los dueños de OrdenSimple: cómo fue la semana y qué conviene hacer. */
+export function ownerReportEmail(d: {
+  week: string
+  rows: { label: string; value: string; change: { label: string; tone: "up" | "down" | "same" } | null }[]
+  today: string
+  goals: string[]
+  reactivation: string
+  alerts: { text: string; href: string }[]
+  path: string
+}) {
+  const appUrl = getAppUrl()
+  const color = { up: GREEN, down: "#c2410c", same: MUTED }
+  const strong = (s: string) => p(`<strong>${s}</strong>`)
+  const list = (items: string[]) => `<ul style="margin:0 0 12px;padding-left:20px;font-size:15px;line-height:23px;color:${INK};">${items.map((i) => `<li style="margin-bottom:4px;">${i}</li>`).join("")}</ul>`
+  const [signups] = d.rows
+  return {
+    subject: `OrdenSimple esta semana: ${signups.value} ${signups.value === "1" ? "cuenta nueva" : "cuentas nuevas"} y ${d.rows[d.rows.length - 1].value} cobrados`,
+    html: layout({
+      preview: d.today,
+      body: [
+        h1("Cómo le fue a OrdenSimple"),
+        p(`Semana ${escapeHtml(d.week)}, comparada con la anterior.`),
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 16px;">${d.rows
+          .map((r) => statRow(escapeHtml(r.label), `${escapeHtml(r.value)}${r.change ? `<br><span style="font-size:13px;font-weight:400;color:${color[r.change.tone]};">${escapeHtml(r.change.label)}</span>` : ""}`))
+          .join("")}</table>`,
+        p(escapeHtml(d.today)),
+        d.goals.length ? strong("Metas del mes") + list(d.goals.map(escapeHtml)) : "",
+        d.reactivation ? strong("Recordatorios") + p(escapeHtml(d.reactivation)) : "",
+        d.alerts.length ? strong("Qué hacer esta semana") + list(d.alerts.map((a) => `<a href="${appUrl}${escapeHtml(a.href)}" style="color:${GREEN};">${escapeHtml(a.text)}</a>`)) : "",
+        button(`${appUrl}${escapeHtml(d.path)}`, "Abrir el panel"),
+      ].join(""),
+      footer: `Este informe llega los lunes a los dueños de OrdenSimple. <a href="${appUrl}/admin/equipo#informe" style="color:${MUTED};">Apagarlo</a>.`,
+      support: false,
+    }),
+    text: [
+      `Cómo le fue a OrdenSimple, semana ${d.week}, comparada con la anterior:`,
+      d.rows.map((r) => `${r.label}: ${r.value}${r.change ? ` (${r.change.label})` : ""}`).join("\n"),
+      d.today,
+      d.goals.length ? `Metas del mes\n${d.goals.map((g) => `- ${g}`).join("\n")}` : "",
+      d.reactivation,
+      d.alerts.length ? `Qué hacer esta semana\n${d.alerts.map((a) => `- ${a.text}: ${appUrl}${a.href}`).join("\n")}` : "",
+      `Abrir el panel: ${appUrl}${d.path}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  }
+}
+
 /** El equipo respondió una consulta de Ayuda. */
 export function supportReplyEmail(d: { name: string; subject: string; body: string }) {
   const first = (d.name.split(" ")[0] || d.name).trim()

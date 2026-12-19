@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
+import { countGoal, pointsTrend, rateGoal, trend } from "@/lib/admin-goals"
 import { adminRange } from "@/lib/admin-range"
 import { ADMIN_GROUPS, ADMIN_SECTIONS, LEGACY_HASHES } from "@/lib/admin-sections"
 import { customerKind } from "@/lib/customer-kind"
@@ -131,7 +132,10 @@ test("conciliación: detecta cada descuadre", () => {
 test("período: 30 días por defecto, fechas al revés, futuras o inventadas", () => {
   const d = adminRange({}, 30, NOW)
   assert.deepEqual([d.desde, d.hasta, d.days], ["2026-11-19", "2026-12-18", 30])
-  assert.equal(d.previous.to.getTime(), d.from.getTime())
+  // Hoy va a medias: el período anterior llega hasta la misma hora. Uno ya cerrado se compara entero.
+  assert.equal(d.previous.to.getTime() - d.previous.from.getTime(), NOW.getTime() - d.from.getTime())
+  const closed = adminRange({ desde: "2026-11-01", hasta: "2026-11-30" }, 30, NOW)
+  assert.equal(closed.previous.to.getTime(), closed.from.getTime())
   const r = adminRange({ desde: "2026-12-10", hasta: "2026-12-01" }, 30, NOW)
   assert.deepEqual([r.desde, r.hasta, r.days], ["2026-12-01", "2026-12-10", 10])
   assert.equal(adminRange({ hasta: "2030-01-01" }, 30, NOW).hasta, "2026-12-18")
@@ -139,6 +143,32 @@ test("período: 30 días por defecto, fechas al revés, futuras o inventadas", (
   assert.ok(adminRange({ desde: "1990-01-01" }, 30, NOW).days <= 800)
   // Cruza el cambio de hora de septiembre en Chile.
   assert.equal(adminRange({ desde: "2026-09-01", hasta: "2026-09-30" }, 30, NOW).days, 30)
+})
+
+// ─── Comparaciones y metas ──────────────────────────────────────────────────
+
+test("cambio frente al período anterior: porcentaje, unidades con cifras chicas y puntos", () => {
+  assert.deepEqual(trend(15, 10), { label: "+50%", tone: "up" })
+  assert.deepEqual(trend(5, 10), { label: "−50%", tone: "down" })
+  assert.deepEqual(trend(3, 2), { label: "+1", tone: "up" })
+  assert.deepEqual(trend(4, 4), { label: "igual", tone: "same" })
+  assert.deepEqual(trend(9990, 0, true), { label: "antes $0", tone: "up" })
+  assert.deepEqual(pointsTrend(25, 100, 20, 100), { label: "+5 puntos", tone: "up" })
+  assert.deepEqual(pointsTrend(1, 4, 3, 3), { label: "antes 3 de 3", tone: "same" })
+  assert.equal(pointsTrend(1, 4, 0, 0), null)
+  assert.deepEqual(trend(980, 20), { label: "×49", tone: "up" })
+})
+
+test("metas: ritmo del mes, porcentaje que falta y meses sin datos", () => {
+  assert.equal(countGoal(40, 40, 10, 30).status, "lograda")
+  assert.equal(countGoal(20, 40, 10, 30).status, "en-ritmo")
+  const late = countGoal(5, 40, 10, 30)
+  assert.equal(late.status, "atrasada")
+  assert.match(late.note, /cierra en 15\. Faltan 35/)
+  assert.equal(countGoal(0, 40, 0.5, 30).status, "sin-datos")
+  assert.equal(rateGoal(0, 0, 30).status, "sin-datos")
+  assert.equal(rateGoal(3, 10, 30).status, "lograda")
+  assert.match(rateGoal(2, 10, 30).note, /Falta 1 persona para llegar a 30%/)
 })
 
 // ─── Avisos de Resend ───────────────────────────────────────────────────────

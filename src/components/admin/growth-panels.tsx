@@ -1,40 +1,61 @@
+import Link from "next/link"
+import { TrendTag } from "@/components/admin/trend-tag"
+import { pointsTrend, trend } from "@/lib/admin-goals"
 import { formatNumber } from "@/lib/currency"
 import { formatDate } from "@/lib/dates"
-import { ADMIN_TZ } from "@/lib/admin-range"
+import { ADMIN_TZ, type AdminRange } from "@/lib/admin-range"
+import { cn } from "@/lib/utils"
 import type { ActivationFunnel, Cohort, CohortUnit } from "@/server/queries/growth"
+import { withRange } from "@/server/queries/kpis"
 
 const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : "0%")
 
-/** Embudo: cada paso con su barra, cuántos llegaron y cuántos se quedaron en el anterior. */
-export function FunnelPanel({ data }: { data: ActivationFunnel }) {
+/** Embudo: cada paso con su barra, cuántos llegaron y quiénes se quedaron justo antes. Las dos cifras abren su lista. */
+export function FunnelPanel({ data, previous, range }: { data: ActivationFunnel; previous: ActivationFunnel; range: AdminRange }) {
   const start = data.steps[0].count
-  // Dónde se pierde más gente: el paso que más conviene arreglar.
-  const drops = data.steps.slice(1).map((s, i) => data.steps[i].count - s.count)
-  const worst = drops.indexOf(Math.max(...drops)) + 1
+  // Dónde se queda más gente: el paso que más conviene arreglar.
+  const worst = data.steps.reduce((w, s) => (s.stuck > w.stuck ? s : w)).key
+  const list = (step: string, missing = false) => withRange(`/admin/usuarios?registro=periodo${step === "cuenta" ? "" : `&paso=${step}`}${missing ? "&falta=1" : ""}`, range)
   return (
-    <ol className="divide-y rounded-xl border bg-card">
-      {data.steps.map((s, i) => {
-        const before = i ? data.steps[i - 1].count : null
-        const lost = before !== null ? before - s.count : 0
-        return (
-          <li key={s.key} className="grid gap-x-5 gap-y-1.5 px-4 py-3 text-sm sm:grid-cols-[13rem_minmax(0,1fr)_7rem] sm:items-center">
-            <span className="font-medium">{s.label}</span>
-            <span className="order-last h-6 overflow-hidden rounded-md bg-muted sm:order-none" aria-hidden>
-              <span className="block h-full rounded-md bg-primary/80" style={{ width: `${start ? Math.max((s.count / start) * 100, s.count ? 1.5 : 0) : 0}%` }} />
-            </span>
-            <span className="tabular flex items-baseline gap-2 sm:justify-end">
-              <strong className="font-display text-lg font-semibold">{formatNumber(s.count)}</strong>
-              <span className="text-muted-foreground">{pct(s.count, start)}</span>
-            </span>
-            {before !== null && lost > 0 ? (
-              <span className={i === worst ? "text-xs text-warning sm:col-start-2" : "text-xs text-muted-foreground sm:col-start-2"}>
-                {formatNumber(lost)} {lost === 1 ? "persona no llegó" : "personas no llegaron"} desde el paso anterior (avanzó {pct(s.count, before)}){i === worst ? ". Es donde más se pierde" : ""}
+    <div className="space-y-2">
+      <ol className="divide-y rounded-xl border bg-card">
+        {data.steps.map((s, i) => {
+          const before = previous.steps[i].count
+          return (
+            <li key={s.key} className="grid gap-x-5 gap-y-1.5 px-4 py-3 text-sm sm:grid-cols-[13rem_minmax(0,1fr)_12rem] sm:items-center">
+              <Link href={list(s.key)} prefetch={false} className="font-medium hover:underline">
+                {s.label}
+              </Link>
+              <span className="order-last h-6 overflow-hidden rounded-md bg-muted sm:order-none" aria-hidden>
+                <span className="block h-full rounded-md bg-primary/80" style={{ width: `${start ? Math.max((s.count / start) * 100, s.count ? 1.5 : 0) : 0}%` }} />
               </span>
-            ) : null}
-          </li>
-        )
-      })}
-    </ol>
+              <span className="tabular flex items-baseline gap-2 sm:justify-end">
+                <strong className="font-display text-lg font-semibold">{formatNumber(s.count)}</strong>
+                <span className="text-muted-foreground">{pct(s.count, start)}</span>
+                <TrendTag
+                  className="sm:min-w-20 sm:text-right"
+                  value={i ? pointsTrend(s.count, start, before, previous.of.cuenta) : trend(s.count, before)}
+                  before={i ? `${formatNumber(before)} (${pct(before, previous.of.cuenta)})` : formatNumber(before)}
+                />
+              </span>
+              {s.stuck ? (
+                <Link
+                  href={list(s.key, true)}
+                  prefetch={false}
+                  className={cn("order-last w-fit text-xs hover:underline sm:order-none sm:col-start-2", s.key === worst ? "text-warning" : "text-muted-foreground")}
+                >
+                  {s.missing}: {formatNumber(s.stuck)} {s.stuck === 1 ? "persona" : "personas"}
+                  {s.key === worst ? ". Es donde más se quedan" : ""}
+                </Link>
+              ) : null}
+            </li>
+          )
+        })}
+      </ol>
+      <p className="text-xs text-muted-foreground">
+        A la derecha, el cambio frente {range.days === 1 ? "al día anterior" : `a los ${formatNumber(range.days)} días anteriores`}, contando lo que ese grupo había hecho a esta misma altura. Un punto es 1 de cada 100 personas.
+      </p>
+    </div>
   )
 }
 

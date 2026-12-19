@@ -1,4 +1,5 @@
 import "server-only"
+import { cache } from "react"
 import { Prisma } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
 import { addDays, startOfMonth, startOfWeek } from "@/lib/dates"
@@ -11,48 +12,92 @@ import { ADMIN_TZ, type AdminRange } from "@/lib/admin-range"
 export const RECURRING_DAYS = 3
 
 /** Personas del período (tabla p), sin cuentas de prueba ni quienes solo trabajan en el negocio de otro. */
-const people = (from: Date, to: Date) => Prisma.sql`
+export const people = (from: Date, to: Date) => Prisma.sql`
   SELECT u."id", u."createdAt" FROM "user" u
   WHERE u."createdAt" >= ${from} AND u."createdAt" < ${to} AND NOT u."isTest"
     AND (NOT EXISTS (SELECT 1 FROM "business_member" m WHERE m."userId" = u."id")
       OR EXISTS (SELECT 1 FROM "business_member" m WHERE m."userId" = u."id" AND m."role" = 'OWNER'))`
 
-const localDay = (column: Prisma.Sql) => Prisma.sql`(${column} AT TIME ZONE 'UTC') AT TIME ZONE ${ADMIN_TZ}`
+export const localDay = (column: Prisma.Sql) => Prisma.sql`(${column} AT TIME ZONE 'UTC') AT TIME ZONE ${ADMIN_TZ}`
 
-/** Embudo de activación: de la cuenta nueva al primer pago. Cada paso cuenta personas, no negocios. */
-export async function getActivationFunnel({ from, to }: Pick<AdminRange, "from" | "to">) {
-  const [r] = await db.$queryRaw<{ signups: bigint; onboarded: bigint; first_sale: bigint; recurring: bigint; paid: bigint; hours: number | null }[]>`
-    WITH p AS (${people(from, to)}),
-    own AS (
-      SELECT p."id", m."businessId", b."onboardingCompleted" FROM p
-      JOIN "business_member" m ON m."userId" = p."id" AND m."role" = 'OWNER'
-      JOIN "business" b ON b."id" = m."businessId"
-    ),
-    sales AS (
-      SELECT own."id", MIN(s."createdAt") AS first, COUNT(DISTINCT (${localDay(Prisma.sql`s."createdAt"`)})::date) AS days
-      FROM own JOIN "sale" s ON s."businessId" = own."businessId" AND s."returnOfId" IS NULL
-      GROUP BY own."id"
-    )
-    SELECT COUNT(*) AS signups,
-      COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM own WHERE own."id" = p."id" AND own."onboardingCompleted")) AS onboarded,
-      COUNT(sales.first) AS first_sale,
-      COUNT(*) FILTER (WHERE sales.days >= ${RECURRING_DAYS}) AS recurring,
-      COUNT(*) FILTER (WHERE EXISTS (
-        SELECT 1 FROM own JOIN "subscription" x ON x."businessId" = own."businessId" WHERE own."id" = p."id" AND x."lastChargedAt" IS NOT NULL)) AS paid,
-      (PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM sales.first - p."createdAt") / 3600) FILTER (WHERE sales.first IS NOT NULL))::float8 AS hours
-    FROM p LEFT JOIN sales ON sales."id" = p."id"`
-  const n = (v: bigint | undefined) => Number(v ?? 0)
+/** Las mismas personas que `people`, para las listas de Usuarios. */
+export const OWN_PEOPLE: Prisma.UserWhereInput = { isTest: false, OR: [{ memberships: { none: {} } }, { memberships: { some: { role: "OWNER" } } }] }
+
+/** Hasta dónde llegó cada persona del período (tabla f). Con `until`, lo que había hecho hasta ese momento. */
+const flags = (from: Date, to: Date, until: Date) => Prisma.sql`
+  p AS (${people(from, to)}),
+  own AS (
+    SELECT p."id", m."businessId" FROM p
+    JOIN "business_member" m ON m."userId" = p."id" AND m."role" = 'OWNER'
+    JOIN "business" b ON b."id" = m."businessId" AND b."onboardingCompleted" AND b."createdAt" < ${until}
+  ),
+  sales AS (
+    SELECT own."id", MIN(s."createdAt") AS first, COUNT(DISTINCT (${localDay(Prisma.sql`s."createdAt"`)})::date) AS days
+    FROM own JOIN "sale" s ON s."businessId" = own."businessId" AND s."returnOfId" IS NULL AND s."createdAt" < ${until}
+    GROUP BY own."id"
+  ),
+  f AS (
+    SELECT p."id", p."createdAt", sales.first, TRUE AS cuenta,
+      EXISTS (SELECT 1 FROM own WHERE own."id" = p."id") AS negocio,
+      sales.first IS NOT NULL AS venta,
+      COALESCE(sales.days, 0) >= ${RECURRING_DAYS} AS recurrente,
+      EXISTS (SELECT 1 FROM own JOIN "subscription" x ON x."businessId" = own."businessId"
+        WHERE own."id" = p."id" AND x."lastChargedAt" IS NOT NULL AND x."createdAt" < ${until}) AS pago
+    FROM p LEFT JOIN sales ON sales."id" = p."id"
+  )`
+
+export const FUNNEL_STEPS = [
+  { key: "cuenta", label: "Crearon su cuenta", missing: "" },
+  { key: "negocio", label: "Configuraron su negocio", missing: "No configuraron su negocio" },
+  { key: "venta", label: "Anotaron su primera venta", missing: "Configuraron, pero no venden" },
+  { key: "recurrente", label: `Vendieron ${RECURRING_DAYS} días o más`, missing: `Vendieron menos de ${RECURRING_DAYS} días` },
+  { key: "pago", label: "Pagaron su plan", missing: "Usan la app, pero no pagan" },
+] as const
+export type FunnelStep = (typeof FUNNEL_STEPS)[number]["key"]
+const column = (step: FunnelStep) => Prisma.raw(`f.${step}`)
+/** Llegaron al paso anterior y no a este. */
+const stuck = (step: FunnelStep) => {
+  const i = FUNNEL_STEPS.findIndex((s) => s.key === step)
+  return i > 0 ? Prisma.sql`${column(FUNNEL_STEPS[i - 1].key)} AND NOT ${column(step)}` : Prisma.sql`FALSE`
+}
+
+/**
+ * Embudo de activación: de la cuenta nueva al primer pago. Cada paso cuenta personas, no negocios. Para comparar con el
+ * período anterior se pasa `until`: así ambos grupos tuvieron el mismo tiempo para avanzar.
+ */
+export const getActivationFunnel = cache(async (from: Date, to: Date, until: Date = new Date()) => {
+  const [r] = await db.$queryRaw<(Record<string, bigint> & { hours: number | null })[]>`
+    WITH ${flags(from, to, until)}
+    SELECT ${Prisma.join(FUNNEL_STEPS.flatMap((s) => [
+      Prisma.sql`COUNT(*) FILTER (WHERE ${column(s.key)}) AS ${Prisma.raw(`"${s.key}"`)}`,
+      Prisma.sql`COUNT(*) FILTER (WHERE ${stuck(s.key)}) AS ${Prisma.raw(`"sin_${s.key}"`)}`,
+    ]))},
+      (PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM f.first - f."createdAt") / 3600) FILTER (WHERE f.first IS NOT NULL))::float8 AS hours
+    FROM f`
+  const n = (key: string) => Number(r?.[key] ?? 0)
   return {
-    steps: [
-      { key: "cuenta", label: "Crearon su cuenta", count: n(r?.signups) },
-      { key: "negocio", label: "Configuraron su negocio", count: n(r?.onboarded) },
-      { key: "venta", label: "Anotaron su primera venta", count: n(r?.first_sale) },
-      { key: "recurrente", label: `Vendieron ${RECURRING_DAYS} días o más`, count: n(r?.recurring) },
-      { key: "pago", label: "Pagaron su plan", count: n(r?.paid) },
-    ],
+    steps: FUNNEL_STEPS.map((s) => ({ ...s, count: n(s.key), stuck: n(`sin_${s.key}`) })),
+    of: Object.fromEntries(FUNNEL_STEPS.map((s) => [s.key, n(s.key)])) as Record<FunnelStep, number>,
     /** Mediana de horas entre la cuenta y la primera venta. */
     hoursToFirstSale: r?.hours ?? null,
   }
+})
+
+/** El embudo del período y el del anterior, visto a la misma altura. */
+export async function getFunnelComparison(range: AdminRange, now = new Date()) {
+  const shift = range.from.getTime() - range.previous.from.getTime()
+  const [current, previous] = await Promise.all([
+    getActivationFunnel(range.from, range.to),
+    getActivationFunnel(range.previous.from, range.previous.to, new Date(now.getTime() - shift)),
+  ])
+  return { current, previous }
+}
+
+/** Quiénes llegaron a un paso, o quiénes se quedaron justo antes (`missing`). */
+export async function funnelPeople(range: Pick<AdminRange, "from" | "to">, step: FunnelStep, missing: boolean) {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    WITH ${flags(range.from, range.to, new Date())} SELECT f."id" FROM f WHERE ${missing ? stuck(step) : column(step)}`
+  return rows.map((r) => r.id)
 }
 
 export type ActivationFunnel = Awaited<ReturnType<typeof getActivationFunnel>>

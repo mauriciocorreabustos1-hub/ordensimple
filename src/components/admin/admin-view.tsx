@@ -69,4 +69,14 @@ export function Pager({ path, params, page, pages, total, name = "pagina", hash 
   )
 }
 
+/** Qué cifra se está mirando, cuando la lista se abrió desde un indicador. */
+export const ActiveFilter = ({ clear, children }: { clear: string; children: React.ReactNode }) => (
+  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm">
+    <p>{children}</p>
+    <Link href={clear} prefetch={false} className="font-medium text-primary hover:underline">
+      Ver todos
+    </Link>
+  </div>
+)
+
 export const Empty = ({ children }: { children: React.ReactNode }) => <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">{children}</p>

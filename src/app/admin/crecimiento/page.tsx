@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Origen y uso" }
 
 export default async function GrowthPage({ searchParams }: PageProps<"/admin/crecimiento">) {
   await requireAdmin()
-  const range = adminRange(await searchParams, 90)
+  const range = adminRange(await searchParams)
   const [origins, adoption] = await Promise.all([getOriginStats(range), getFeatureAdoption()])
   return (
     <AdminView id="crecimiento" range={range}>

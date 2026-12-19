@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Download, Mail, NotebookPen, Search } from "lucide-react"
-import { AdminView, pageParam, Pager } from "@/components/admin/admin-view"
+import { ActiveFilter, AdminView, pageParam, Pager } from "@/components/admin/admin-view"
 import { DeleteUserDialog } from "@/components/admin/delete-user-dialog"
 import { ExtrasDialog } from "@/components/admin/extras-dialog"
 import { PlanDialog } from "@/components/admin/plan-dialog"
@@ -20,7 +20,7 @@ import { ROLE_LABEL } from "@/lib/roles"
 import { originLabel } from "@/lib/signup-source"
 import { cn } from "@/lib/utils"
 import { adminEmailSet, requireAdmin } from "@/server/admin"
-import { ACTIVITY_FILTERS, countUsersByRole, getBusinessActivity, listAdminUsers, ROLE_FILTERS, type ActivityFilter, type AdminUserRow, type RoleFilter } from "@/server/queries/admin"
+import { ACTIVITY_FILTERS, countUsersByRole, getBusinessActivity, listAdminUsers, ROLE_FILTERS, userFilterParams, userFilters, type ActivityFilter, type AdminUserRow, type RoleFilter } from "@/server/queries/admin"
 import type { ReminderSegment } from "@/server/queries/sales-reminders"
 
 export const metadata: Metadata = { title: "Usuarios" }
@@ -36,30 +36,29 @@ function lastSeen(u: AdminUserRow, now: Date) {
 export default async function UsersPage({ searchParams }: PageProps<"/admin/usuarios">) {
   await requireAdmin()
   const params = await searchParams
-  const q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : ""
+  const filters = userFilters(params)
+  const { q, activity, role, range, step, missing } = filters
   const page = pageParam(params.pagina)
-  const activity = (ACTIVITY_FILTERS.some((a) => a.value === params.actividad) ? params.actividad : "todos") as ActivityFilter
-  const role = (ROLE_FILTERS.some((r) => r.value === params.rol) ? params.rol : "todos") as RoleFilter
-  const [users, roleCounts, adminEmails] = await Promise.all([listAdminUsers({ q: q || undefined, page, activity, role }), countUsersByRole(), adminEmailSet()])
+  const [users, roleCounts, adminEmails] = await Promise.all([listAdminUsers({ ...filters, page }), countUsersByRole(), adminEmailSet()])
   const usage = await getBusinessActivity([...new Set(users.rows.flatMap((u) => (u.memberships[0] ? [u.memberships[0].business.id] : [])))])
   const now = new Date()
-  const filterHref = (a: ActivityFilter, r: RoleFilter) =>
-    `/admin/usuarios?${new URLSearchParams({ ...(q ? { q } : {}), ...(a !== "todos" ? { actividad: a } : {}), ...(r !== "todos" ? { rol: r } : {}) })}`
+  const filterHref = (a: ActivityFilter, r: RoleFilter) => `/admin/usuarios?${userFilterParams({ ...filters, activity: a, role: r })}`
 
   return (
-    <AdminView id="usuarios">
+    <AdminView id="usuarios" range={range ?? undefined}>
       <div className="space-y-4">
           <form className="flex flex-wrap gap-2" action="/admin/usuarios" role="search">
             <div className="relative w-full sm:w-auto">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input name="q" defaultValue={q} placeholder="Buscar por nombre o correo" aria-label="Buscar usuarios por nombre o correo" className="h-9 w-full pl-9 sm:w-72" />
             </div>
-            {activity !== "todos" ? <input type="hidden" name="actividad" value={activity} /> : null}
-            {role !== "todos" ? <input type="hidden" name="rol" value={role} /> : null}
+            {[...userFilterParams({ ...filters, q: "" })].map(([name, value]) => (
+              <input key={name} type="hidden" name={name} value={value} />
+            ))}
             <Button type="submit" variant="outline" size="lg" className="max-sm:flex-1">Buscar</Button>
             <Button variant="outline" size="lg" className="max-sm:flex-1" asChild>
               <a
-                href={`/admin/usuarios/exportar?${new URLSearchParams({ ...(q ? { q } : {}), ...(activity !== "todos" ? { actividad: activity } : {}), ...(role !== "todos" ? { rol: role } : {}) })}`}
+                href={`/admin/usuarios/exportar?${userFilterParams(filters)}`}
                 download
               >
                 <Download />
@@ -97,6 +96,12 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/usua
             })}
           </div>
         </div>
+        {range ? (
+          <ActiveFilter clear="/admin/usuarios">
+            Cuentas creadas {range.label}
+            {step ? `. ${missing ? step.missing : step.label}` : ""}: <strong>{users.total === 1 ? "1 persona" : `${formatNumber(users.total)} personas`}</strong>
+          </ActiveFilter>
+        ) : null}
         {users.rows.length === 0 ? (
           <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No se encontraron usuarios.</p>
         ) : (

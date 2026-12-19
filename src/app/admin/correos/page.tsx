@@ -24,7 +24,7 @@ export const metadata: Metadata = { title: "Correos" }
 export default async function EmailsPage({ searchParams }: PageProps<"/admin/correos">) {
   await requireAdmin()
   const params = await searchParams
-  const range = adminRange(params, 90)
+  const range = adminRange(params)
   const page = pageParam(params.pagina)
   // ?para=<id> deja a esa persona elegida en "Correo a personas específicas".
   const para = typeof params.para === "string" ? params.para.slice(0, 40) : ""

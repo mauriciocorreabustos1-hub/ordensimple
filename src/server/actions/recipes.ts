@@ -5,7 +5,7 @@ import { Prisma } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
 import { zonedTimeToUtc } from "@/lib/dates"
 import { PLANS, productLimit } from "@/lib/plans"
-import { convert, formatQuantity, isRecipeUnit, recipeTotals, UNIT_LABEL } from "@/lib/recipes"
+import { batchShare, convert, formatQuantity, isRecipeUnit, recipeTotals, recipeUses, UNIT_LABEL } from "@/lib/recipes"
 import { isPurchaseCategory } from "@/lib/income-statement"
 import { dateKeyToInstant } from "@/lib/dates"
 import {
@@ -17,6 +17,8 @@ import {
   type RecipeInput,
   type RecipeMaterialInput,
 } from "@/lib/validations"
+import { getRecipeBook } from "@/server/recipe-book"
+import type { Tx } from "@/server/sale-core"
 import { recordPriceChange } from "@/server/price-history"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
@@ -83,23 +85,40 @@ export async function saveRecipe(id: string | null, input: RecipeInput): Promise
   const parsed = recipeSchema.safeParse(input)
   if (!parsed.success) return validationError(parsed.error)
   if (id && !idSchema.safeParse(id).success) return { ok: false, message: "Receta no encontrada." }
-  const { items, ...data } = parsed.data
+  const { items, batchQty, batchUnit, ...rest } = parsed.data
+  const data = { ...rest, batchQty: batchQty && batchUnit ? batchQty : null, batchUnit: batchQty && batchUnit ? batchUnit : null }
   try {
     assertCan(ctx, "products:manage")
     // Los materiales tienen que ser de este negocio y la medida tiene que corresponder (gramos con kilos, etc.).
-    const materials = await db.recipeMaterial.findMany({
-      where: { businessId: ctx.businessId, id: { in: [...new Set(items.map((i) => i.materialId))] } },
-      select: { id: true, unit: true },
-    })
-    const unitOf = new Map(materials.map((m) => [m.id, m.unit]))
-    const group = (u: string) => (u === "g" || u === "kg" ? "peso" : u === "ml" || u === "l" ? "volumen" : "unidad")
-    for (const i of items) {
-      const unit = unitOf.get(i.materialId)
-      if (!unit) return { ok: false, message: "Uno de los materiales ya no existe. Recarga la página." }
-      if (group(unit) !== group(i.unit)) return { ok: false, message: "Revisa las medidas: un ingrediente está en una medida que no corresponde a su material." }
+    // Una receta puede llevar otras, pero nunca a sí misma (ni a través de otra).
+    const check = async (tx: Tx) => {
+      const book = await getRecipeBook(tx, ctx.businessId)
+      for (const i of items) {
+        if (i.subRecipeId) {
+          const sub = book.recipes.get(i.subRecipeId)
+          if (!sub) return "Una de las recetas que usas ya no existe. Recarga la página."
+          if (id && recipeUses(sub.id, id, book.recipes)) return `No puedes usar “${sub.name}”: esa receta ya lleva esta.`
+          if (batchShare(sub, i.quantity, i.unit) === null) return `Para usar “${sub.name}” en esa medida, anota en ella cuánto pesa o mide todo lo que sale.`
+          continue
+        }
+        const unit = book.materials.get(i.materialId!)?.unit
+        if (!unit) return "Uno de los materiales ya no existe. Recarga la página."
+        if (!isRecipeUnit(unit) || convert(1, i.unit, unit) === null) return "Revisa las medidas: un ingrediente está en una medida que no corresponde a su material."
+      }
+      // Si otra receta usa una parte de esta por peso o volumen, esa medida tiene que seguir.
+      for (const r of id ? book.recipes.values() : []) {
+        const broken = r.items.some((i) => i.subRecipeId === id && batchShare({ ...data, id: id!, items: [] }, i.quantity, i.unit) === null)
+        if (broken) return `“${r.name}” usa una parte de esta receta por peso o medida: deja anotado cuánto pesa o mide todo.`
+      }
+      return null
     }
 
+    let failure: string | null = null
     const result = await db.$transaction(async (tx) => {
+      // De a una por negocio: dos recetas guardadas a la vez no pueden formar un círculo.
+      await tx.$queryRaw`SELECT "id" FROM "business" WHERE "id" = ${ctx.businessId} FOR UPDATE`
+      failure = await check(tx)
+      if (failure) return null
       if (id) {
         const { count } = await tx.recipe.updateMany({ where: { id, businessId: ctx.businessId }, data })
         if (!count) return null
@@ -111,7 +130,7 @@ export async function saveRecipe(id: string | null, input: RecipeInput): Promise
       const created = await tx.recipe.create({ data: { ...data, businessId: ctx.businessId, items: { create: items } }, select: { id: true } })
       return created.id
     })
-    if (result === null) return { ok: false, message: "Receta no encontrada." }
+    if (result === null) return { ok: false, message: failure ?? "Receta no encontrada." }
     if (result === "limit") return { ok: false, message: `Puedes tener hasta ${MAX_RECIPES} recetas.` }
     revalidate()
     return { ok: true, message: "Receta guardada", data: { id: result } }
@@ -126,6 +145,8 @@ export async function deleteRecipe(id: string): Promise<ActionResult> {
   if (!idSchema.safeParse(id).success) return { ok: false, message: "Receta no encontrada." }
   try {
     assertCan(ctx, "products:manage")
+    const users = await db.recipe.findMany({ where: { businessId: ctx.businessId, items: { some: { subRecipeId: id } } }, select: { name: true }, take: 3 })
+    if (users.length) return { ok: false, message: `No se puede eliminar: la usa ${users.map((u) => `“${u.name}”`).join(", ")}. Quítala de ahí primero.` }
     const { count } = await db.recipe.deleteMany({ where: { id, businessId: ctx.businessId } })
     if (!count) return { ok: false, message: "Receta no encontrada." }
   } catch (error) {
@@ -146,10 +167,9 @@ export async function applyRecipeToProduct(recipeId: string, target: { productId
     assertCan(ctx, "products:manage")
     const recipe = await db.recipe.findFirst({
       where: { id: recipeId, businessId: ctx.businessId },
-      include: { items: { include: { material: true } } },
     })
     if (!recipe) return { ok: false, message: "Receta no encontrada. Guárdala primero." }
-    const totals = recipeTotals(recipe.items, recipe.yieldUnits, recipe.overheadPct, recipe.profitPct)
+    const totals = recipeTotals((await getRecipeBook(db, ctx.businessId)).ingredients(recipe.id), recipe.yieldUnits, recipe.overheadPct, recipe.profitPct)
     const price = Math.round(totals.unitPrice)
     const cost = Math.round(totals.unitCost)
     if (price <= 0) return { ok: false, message: "La receta todavía no tiene precio: revisa los ingredientes." }

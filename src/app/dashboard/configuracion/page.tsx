@@ -3,6 +3,7 @@ import { MadeBy } from "@/components/landing/made-by"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { Crown } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { PageHeader } from "@/components/app/page-header"
 import { SettingsNav } from "@/components/settings/settings-nav"
@@ -16,11 +17,9 @@ import { GOOGLE_ENABLED } from "@/lib/auth"
 import { headers } from "next/headers"
 import { isAdmin } from "@/server/admin"
 import { ExpenseCategories } from "@/components/settings/expense-categories"
-import { StorePreview } from "@/components/store/store-preview"
 import { FiadoDays } from "@/components/settings/fiado-days"
 import { CardFeesSettings } from "@/components/settings/card-fees-settings"
 import { PushSettings } from "@/components/settings/push-settings"
-import { StoreSettings } from "@/components/settings/store-settings"
 import { BookingSettings } from "@/components/settings/booking-settings"
 import { readBookingHours } from "@/lib/booking"
 import { businessProfile } from "@/lib/business-kind"
@@ -230,40 +229,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/dashboa
               <CardHeader>
                 <CardTitle>Tienda online</CardTitle>
                 <CardDescription>
-                  Una página con tus productos y precios para compartir por WhatsApp o en tus redes. Tus clientes eligen y te mandan el pedido
-                  por WhatsApp; te queda en “Pedidos web” para registrarlo con un toque.
+                  Tu página para vender: con tu marca, tus zonas de despacho, tu horario y el código QR para imprimir.
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                {canUseFeature(ctx.business.plan, "store") ? (
-                  <StoreSettings
-                    businessName={ctx.business.name}
-                    enabled={ctx.business.storeEnabled}
-                    slug={ctx.business.storeSlug}
-                    whatsapp={ctx.business.storeWhatsapp}
-                    title={ctx.business.storeTitle}
-                    message={ctx.business.storeMessage}
-                    appUrl={getAppUrl()}
-                    disabled={!canManage}
-                  />
-                ) : (
-                  <ProUpsell
-                    title="Publicar tu tienda es parte del plan Pro"
-                    text="Ármala y mírala gratis. Con Pro la publicas con tu propia dirección para compartirla por WhatsApp y redes, y recibes pedidos por WhatsApp o pagados con tarjeta."
-                  />
-                )}
-              </CardContent>
-            </Card>
-            <Card id="vista-previa" className="scroll-mt-20">
-              <CardHeader>
-                <CardTitle>Vista previa</CardTitle>
-                <CardDescription>
-                  Así ven tu tienda tus clientes en el celular, con tus productos, fotos, precios y descripciones. Los cambios que hagas en
-                  Productos se ven aquí de inmediato.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <StorePreview business={{ ...ctx.business, timezone: ctx.timezone }} />
+                <Button asChild>
+                  <Link href="/dashboard/tienda">{ctx.business.storeSlug ? "Editar mi tienda" : "Crear mi tienda"}</Link>
+                </Button>
               </CardContent>
             </Card>
             {hasServices ? (

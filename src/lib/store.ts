@@ -1,3 +1,8 @@
+import { allowsDecimals, lineTotal, quantityText } from "@/lib/units"
+
+/** Cantidad de productos de un pedido: lo que va por peso cuenta como uno. */
+export const itemCount = (items: { quantity: number; unit?: string }[]) => items.reduce((s, i) => s + (allowsDecimals(i.unit) ? 1 : i.quantity), 0)
+
 /** Dirección de la tienda: "Almacén Don Pedro" → "almacen-don-pedro". */
 export function storeSlugFrom(name: string) {
   return name
@@ -25,7 +30,11 @@ export function orderWhatsappText(d: {
   customerPhone?: string | null
   delivery: boolean
   note?: string | null
-  items: { name: string; quantity: number; unitPrice: number }[]
+  /** Dirección y costo del despacho. */
+  address?: string | null
+  zone?: string | null
+  fee?: number
+  items: { name: string; quantity: number; unitPrice: number; unit?: string }[]
   total: string
   money: (n: number) => string
   code: string
@@ -37,18 +46,20 @@ export function orderWhatsappText(d: {
   /** Enlace para seguir el pedido: queda en el chat del cliente para revisarlo cuando quiera. */
   trackUrl?: string | null
 }) {
-  const count = d.items.reduce((s, i) => s + i.quantity, 0)
+  const count = itemCount(d.items)
   return [
     `🛒 *Nuevo pedido n.º ${d.code}*`,
     `¡Hola, ${d.businessName}! 👋 Quiero hacer este pedido:`,
     "",
-    ...d.items.map((i) => `▪️ ${i.quantity} × ${i.name} — ${d.money(i.quantity * i.unitPrice)}`),
+    ...d.items.map((i) => `▪️ ${quantityText(i.quantity, i.unit, i.name)}: ${d.money(lineTotal(i.quantity, i.unitPrice))}`),
     ...(d.promos ?? []).map((p) => `🏷️ ${p.name}: −${d.money(p.amount)}`),
     d.coupon ? `🎟️ Cupón ${d.coupon.code}: −${d.money(d.coupon.amount)}` : null,
+    d.fee ? `🛵 Despacho${d.zone ? ` a ${d.zone}` : ""}: ${d.money(d.fee)}` : null,
     "",
     `💰 *Total: ${d.total}* (${count} ${count === 1 ? "producto" : "productos"})`,
     d.table ? `🍽️ *Mesa:* ${d.table}` : d.delivery ? "🛵 *Entrega:* despacho a domicilio" : "🏪 *Entrega:* retiro en el local",
-    d.note ? `${d.delivery ? "📍 *Dirección:*" : "📝 *Nota:*"} ${d.note}` : null,
+    d.address ? `📍 *Dirección:* ${d.address}${d.zone ? ` (${d.zone})` : ""}` : null,
+    d.note ? `${d.delivery && !d.address ? "📍 *Dirección:*" : "📝 *Nota:*"} ${d.note}` : null,
     "",
     `👤 *A nombre de:* ${d.customerName}`,
     d.customerPhone ? `📞 *Teléfono:* ${d.customerPhone}` : null,

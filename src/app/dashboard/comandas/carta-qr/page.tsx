@@ -45,7 +45,7 @@ export default async function MenuQrPage() {
           action={
             can(ctx.role, "settings:manage") ? (
               <Button asChild>
-                <Link href="/dashboard/configuracion?seccion=tienda">Publicar mi tienda</Link>
+                <Link href="/dashboard/tienda">Publicar mi tienda</Link>
               </Button>
             ) : undefined
           }

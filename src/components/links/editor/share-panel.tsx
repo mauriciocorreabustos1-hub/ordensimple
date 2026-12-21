@@ -163,7 +163,7 @@ function SlugForm({ slug, host, onChanged }: { slug: string; host: string; onCha
 }
 
 /** El QR con colores y logo, armado en el navegador. Lleva a la dirección estable (con ?src=qr para las estadísticas). */
-function QrSection({ url, logoSrc, slug }: { url: string; logoSrc: string | null; slug: string }) {
+export function QrSection({ url, logoSrc, slug, hint = "Para el mostrador, la vitrina, tus bolsas o tarjetas. Sigue funcionando aunque cambies tus bloques o tu nombre de usuario." }: { url: string; logoSrc: string | null; slug: string; hint?: string }) {
   const [dark, setDark] = React.useState("#0b2015")
   const [light, setLight] = React.useState("#ffffff")
   const [withLogo, setWithLogo] = React.useState(Boolean(logoSrc))
@@ -218,7 +218,7 @@ function QrSection({ url, logoSrc, slug }: { url: string; logoSrc: string | null
     <section className="space-y-3">
       <div>
         <h3 className="text-sm font-semibold">Código QR</h3>
-        <p className="text-xs text-muted-foreground">Para el mostrador, la vitrina, tus bolsas o tarjetas. Sigue funcionando aunque cambies tus bloques o tu nombre de usuario.</p>
+        <p className="text-xs text-muted-foreground">{hint}</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-[11rem_1fr]">
         <div className="grid aspect-square w-44 place-items-center overflow-hidden rounded-xl border bg-white p-2 sm:w-full">

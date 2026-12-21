@@ -1,7 +1,8 @@
 import "server-only"
 import { productCodes } from "@/lib/barcodes"
+import { OPEN_LOTS } from "@/lib/lots"
 import { db } from "@/lib/db"
-import { addDays, startOfDay, startOfMonth } from "@/lib/dates"
+import { addDays, startOfDay, startOfMonth, toDateKey } from "@/lib/dates"
 import { daysOfStock, suggestedOrder } from "@/lib/restock"
 import { onTheWay } from "@/server/queries/purchase-orders"
 import { demandSince } from "@/server/queries/stock-demand"
@@ -23,7 +24,7 @@ export async function getInventory(businessId: string, timezone: string, now = n
   const [products, { direct: soldById, demand }, movements, waste, coming] = await Promise.all([
     db.product.findMany({
       where: { businessId, active: true, isService: false },
-      select: { id: true, name: true, sku: true, stock: true, minStock: true, cost: true, price: true, trackStock: true, saleUnit: true, expiresAt: true, createdAt: true, _count: { select: { comboItems: true } }, barcodes: { select: { code: true } } },
+      select: { id: true, name: true, sku: true, stock: true, minStock: true, cost: true, price: true, trackStock: true, saleUnit: true, expiresAt: true, lots: { ...OPEN_LOTS, select: { id: true, code: true, remaining: true, expiresAt: true } }, createdAt: true, _count: { select: { comboItems: true } }, barcodes: { select: { code: true } } },
       orderBy: { name: "asc" },
     }),
     demandSince(businessId, since),
@@ -88,8 +89,10 @@ export async function getInventory(businessId: string, timezone: string, now = n
 
   // Lo que vence en los próximos 7 días (o ya venció) y todavía tiene stock.
   const expiring = products
-    .filter((p) => p.expiresAt && p.expiresAt < expiryLimit && (!p.trackStock || p.stock > 0))
-    .map((p) => ({ id: p.id, name: p.name, saleUnit: p.saleUnit, stock: p.stock, expiresAt: p.expiresAt!, value: Math.max(0, p.stock) * p.cost }))
+    .filter((p) => !p.trackStock || p.stock > 0)
+    // Con lotes, cada fecha va por separado y con lo que queda de ese lote.
+    .flatMap((p): { p: typeof p; lotId: string | null; code: string | null; stock: number; expiresAt: Date | null }[] => (p.lots.length ? p.lots.map((l) => ({ p, lotId: l.id, code: l.code, stock: l.remaining, expiresAt: l.expiresAt })) : [{ p, lotId: null, code: null, stock: Math.max(0, p.stock), expiresAt: p.expiresAt }]))
+    .flatMap(({ p, expiresAt, ...x }) => (expiresAt && expiresAt < expiryLimit ? [{ ...x, id: p.id, name: p.name, saleUnit: p.saleUnit, expiresAt }] : []))
     .sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime())
 
   return {
@@ -110,7 +113,7 @@ export async function getInventory(businessId: string, timezone: string, now = n
     idle,
     idleValue: idle.reduce((s, p) => s + p.value, 0),
     movements,
-    productOptions: products.filter((p) => !p._count.comboItems).map((p) => ({ id: p.id, name: p.name, codes: productCodes(p), stock: p.stock, trackStock: p.trackStock, saleUnit: p.saleUnit })),
+    productOptions: products.filter((p) => !p._count.comboItems).map((p) => ({ id: p.id, name: p.name, codes: productCodes(p), stock: p.stock, trackStock: p.trackStock, saleUnit: p.saleUnit, lots: p.lots.map((l) => ({ id: l.id, code: l.code, remaining: l.remaining, date: toDateKey(l.expiresAt, timezone) })) })),
     /** Para pedir, transformar y armar combos: con costo, precio y medida. */
     pickable: products.filter((p) => !p._count.comboItems).map((p) => ({ id: p.id, name: p.name, codes: productCodes(p), stock: p.stock, saleUnit: p.saleUnit, cost: p.cost, price: p.price })),
     // Para "Consultar producto": todo lo que se quiere saber al escanear algo.

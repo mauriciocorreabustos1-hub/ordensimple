@@ -35,6 +35,46 @@ export function convert(quantity: number, from: RecipeUnit, to: RecipeUnit) {
 export type MaterialLike = { unit: string; packQty: number; packPrice: number; stock?: number | null }
 export type ItemLike = { quantity: number; unit: string; material: MaterialLike }
 
+type RawItem = { materialId?: string | null; subRecipeId?: string | null; quantity: number; unit: string }
+export type RecipeLike = { id: string; yieldUnits: number; batchQty: number | null; batchUnit: string | null; items: RawItem[] }
+
+/** Medidas en que se puede usar una receta dentro de otra: por unidad y, si se anotó cuánto pesa o mide, por esa medida. */
+export function subRecipeUnits(r: Pick<RecipeLike, "batchQty" | "batchUnit">): RecipeUnit[] {
+  return r.batchQty && r.batchUnit && isRecipeUnit(r.batchUnit) && r.batchUnit !== "u" ? [...compatibleUnits(r.batchUnit), "u"] : ["u"]
+}
+
+/** Qué parte de la receta completa es esa cantidad (0,5 = la mitad). Null si la medida no corresponde. */
+export function batchShare(r: RecipeLike, quantity: number, unit: string) {
+  if (unit === "u") return quantity / Math.max(1, r.yieldUnits)
+  if (!r.batchQty || !r.batchUnit || !isRecipeUnit(unit) || !isRecipeUnit(r.batchUnit)) return null
+  const qty = convert(quantity, unit, r.batchUnit)
+  return qty === null ? null : qty / r.batchQty
+}
+
+/**
+ * Los ingredientes hasta los materiales: cada receta usada como ingrediente se cambia por la parte que toca de los
+ * suyos. Su % adicional no se suma: se aplica una sola vez, en la receta final. `path` corta las vueltas en círculo.
+ */
+export function flattenItems<M extends { unit: string }>(items: RawItem[], materials: Map<string, M>, recipes: Map<string, RecipeLike>, path: string[] = []): { quantity: number; unit: string; material: M }[] {
+  return items.flatMap((i) => {
+    if (i.subRecipeId) {
+      const sub = recipes.get(i.subRecipeId)
+      const share = sub && !path.includes(sub.id) ? batchShare(sub, i.quantity, i.unit) : null
+      return sub && share ? flattenItems(sub.items, materials, recipes, [...path, sub.id]).map((x) => ({ ...x, quantity: x.quantity * share })) : []
+    }
+    const material = i.materialId ? materials.get(i.materialId) : undefined
+    return material ? [{ quantity: i.quantity, unit: i.unit, material }] : []
+  })
+}
+
+/** Si esa receta usa a la otra, directo o a través de otras (para no armar un círculo). */
+export function recipeUses(id: string, target: string, recipes: Map<string, RecipeLike>, seen = new Set<string>()): boolean {
+  if (id === target) return true
+  if (seen.has(id)) return false
+  seen.add(id)
+  return recipes.get(id)?.items.some((i) => i.subRecipeId && recipeUses(i.subRecipeId, target, recipes, seen)) ?? false
+}
+
 /** Lo que cuesta usar cierta cantidad de un material, según el precio de su paquete. Null si la medida no corresponde. */
 export function itemCost(item: ItemLike) {
   const { material } = item
@@ -61,13 +101,15 @@ export function recipeTotals(items: ItemLike[], yieldUnits: number, overheadPct:
 /** Cuántas veces se puede hacer la receta con el stock de sus materiales. Null si algún material no lleva stock. */
 export function batchesFromStock(items: ItemLike[]) {
   if (!items.length) return null
-  let batches = Infinity
+  // El mismo material puede venir varias veces (en la receta y en la masa que usa): se suma antes de comparar.
+  const needs = new Map<MaterialLike, number>()
   for (const i of items) {
     if (i.material.stock === null || i.material.stock === undefined || !isRecipeUnit(i.unit) || !isRecipeUnit(i.material.unit)) return null
     const need = convert(i.quantity, i.unit, i.material.unit)
-    if (need === null || need <= 0) continue
-    batches = Math.min(batches, Math.floor(i.material.stock / need + 1e-9))
+    if (need !== null && need > 0) needs.set(i.material, (needs.get(i.material) ?? 0) + need)
   }
+  let batches = Infinity
+  for (const [material, need] of needs) batches = Math.min(batches, Math.floor((material.stock ?? 0) / need + 1e-9))
   return Number.isFinite(batches) ? Math.max(0, batches) : null
 }
 

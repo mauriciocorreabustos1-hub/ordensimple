@@ -17,7 +17,7 @@ const csp = [
   "media-src 'self' blob:",
   `connect-src 'self' ${MP} https://api.mercadopago.com https://vitals.vercel-insights.com`,
   // Videos de las páginas de enlaces (solo se cargan cuando la persona toca el video).
-  `frame-src ${MP} https://www.youtube-nocookie.com https://player.vimeo.com`,
+  `frame-src 'self' ${MP} https://www.youtube-nocookie.com https://player.vimeo.com`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
@@ -75,6 +75,14 @@ const nextConfig: NextConfig = {
     const week = [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" }]
     return [
       { source: "/:path*", headers: securityHeaders },
+      // La vista previa del editor de la tienda se muestra dentro del panel (solo desde el mismo sitio).
+      {
+        source: "/vista-tienda",
+        headers: [
+          { key: "Content-Security-Policy", value: csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'") },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        ],
+      },
       { source: "/wasm/:file*", headers: forever },
       // El service worker de los avisos: siempre se revisa si hay uno nuevo.
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, max-age=0" }, { key: "Service-Worker-Allowed", value: "/" }] },

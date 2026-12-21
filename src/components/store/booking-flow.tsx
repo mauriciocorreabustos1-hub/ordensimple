@@ -11,9 +11,9 @@ import { cn } from "@/lib/utils"
 import { whatsappLink } from "@/lib/whatsapp"
 import { createBooking, getBookingSlots } from "@/server/actions/booking"
 
-type Service = { id: string; name: string; price: number; durationMin: number }
+type Service = { id: string; name: string; price: number; durationMin: number; description?: string | null }
 type Staff = { id: string; name: string }
-type Done = { code: string; serviceName: string; staffName: string | null; dayLabel: string; time: string; whatsapp: string; businessName: string }
+type Done = { code: string; manage: string; confirmed: boolean; serviceName: string; staffName: string | null; dayLabel: string; time: string; whatsapp: string; businessName: string }
 
 const dayChip = (day: string, today: string) => {
   const d = new Date(`${day}T12:00:00Z`)
@@ -32,7 +32,12 @@ export function BookingFlow({
   staff,
   days,
   today,
+  preview = false,
+  changeHours = null,
 }: {
+  preview?: boolean
+  /** Hasta cuántas horas antes puede cambiar o cancelar su hora desde su enlace (null: no se puede). */
+  changeHours?: number | null
   slug: string
   businessName: string
   currency: string
@@ -73,6 +78,7 @@ export function BookingFlow({
   function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!service || !day || !time) return
+    if (preview) return setError("Esto es la vista previa: aquí no se guardan reservas.")
     setError(null)
     startTransition(async () => {
       const r = await createBooking({ slug, productId: service.id, staffId, day, time, customerName: name, customerPhone: phone, note: note || undefined, website: website || undefined })
@@ -88,33 +94,37 @@ export function BookingFlow({
 
   if (done) {
     const text = [
-      `¡Hola, ${done.businessName}! 👋 Reservé una hora (n.º ${done.code}):`,
+      `¡Hola, ${done.businessName}! Reservé una hora (n.º ${done.code}):`,
       "",
-      `✨ ${done.serviceName}`,
-      `🗓️ ${done.dayLabel.charAt(0).toUpperCase() + done.dayLabel.slice(1)}`,
-      `⏰ ${done.time} hrs`,
-      done.staffName ? `👤 Con ${done.staffName}` : null,
+      `${done.serviceName}`,
+      `${done.dayLabel.charAt(0).toUpperCase() + done.dayLabel.slice(1)}`,
+      `${done.time} hrs`,
+      done.staffName ? `Con ${done.staffName}` : null,
       "",
       `A nombre de: ${name.trim()}`,
+      `Mi reserva: ${window.location.origin}/reserva/${done.manage}`,
     ]
       .filter((l) => l !== null)
       .join("\n")
     return (
-      <section className="space-y-4 rounded-2xl border bg-background p-6 text-center">
-        <CheckCircle2 className="mx-auto size-12 text-primary" />
+      <section className="space-y-4 border-t-4 border-[var(--brand)] bg-[var(--brand-soft)] p-6">
+        <CheckCircle2 className="size-10 text-primary" />
         <div className="space-y-1">
-          <h2 className="text-xl font-semibold">¡Tu hora quedó reservada!</h2>
+          <h2 className="text-2xl [font-family:var(--store-font)]">{done.confirmed ? "Tu hora está confirmada" : "Tu hora quedó reservada"}</h2>
           <p className="text-sm text-muted-foreground">
             {done.serviceName} · <span className="first-letter:uppercase">{done.dayLabel}</span> a las {done.time}
             {done.staffName ? ` · con ${done.staffName}` : ""}
           </p>
         </div>
-        <p className="text-sm text-muted-foreground">Si quieres, avísale por WhatsApp para que te confirme:</p>
-        <Button asChild size="lg" className="h-12 w-full bg-[#25D366] text-white hover:bg-[#1fb757]">
+        <p className="text-sm text-muted-foreground">{done.confirmed ? "Si quieres, avísale por WhatsApp:" : `Avísale a ${done.businessName} por WhatsApp para que te confirme:`}</p>
+        <Button asChild size="lg" className="h-12 w-full bg-[#25D366] text-[#06301a] hover:bg-[#1fb757]">
           <a href={whatsappLink(done.whatsapp, text)} target="_blank" rel="noopener noreferrer">
             <WhatsAppIcon className="size-5" />
             Avisar por WhatsApp
           </a>
+        </Button>
+        <Button asChild variant="outline" size="lg" className="h-12 w-full">
+          <a href={`/reserva/${done.manage}`}>{changeHours === null ? "Ver mi reserva" : "Ver, cambiar o cancelar mi hora"}</a>
         </Button>
       </section>
     )
@@ -122,18 +132,16 @@ export function BookingFlow({
 
   const step = (n: number, title: string, children: React.ReactNode, enabled = true) => (
     <div className={cn("space-y-3", !enabled && "pointer-events-none opacity-40")} aria-disabled={!enabled}>
-      <p className="flex items-center gap-2 text-sm font-semibold">
-        <span className="flex size-6 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">{n}</span>
-        {title}
-      </p>
+      <h3 className="text-lg font-semibold">
+        {n}. {title}
+      </h3>
       {children}
     </div>
   )
 
   return (
-    <section className="space-y-6 rounded-2xl border bg-background p-4 sm:p-6" aria-labelledby="reserva-titulo">
-      <h2 id="reserva-titulo" className="flex items-center gap-2 text-lg font-semibold">
-        <CalendarCheck className="size-5 text-primary" />
+    <section className="space-y-8" aria-labelledby="reserva-titulo">
+      <h2 id="reserva-titulo" className="text-3xl leading-tight [font-family:var(--store-font)]">
         Reserva tu hora
       </h2>
 
@@ -151,13 +159,14 @@ export function BookingFlow({
                 }}
                 aria-pressed={service?.id === s.id}
                 className={cn(
-                  "flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-colors",
+                  "flex w-full items-center justify-between gap-3 rounded-md border p-3.5 text-left transition-colors",
                   service?.id === s.id ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted",
                 )}
               >
                 <span className="min-w-0">
                   <span className="block font-medium">{s.name}</span>
-                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  {s.description ? <span className="mt-0.5 line-clamp-2 text-sm leading-snug text-muted-foreground">{s.description}</span> : null}
+                  <span className="mt-0.5 flex items-center gap-1 text-sm text-muted-foreground">
                     <Clock className="size-3" />
                     {durationLabel(s.durationMin)}
                   </span>
@@ -184,7 +193,7 @@ export function BookingFlow({
                   }}
                   aria-pressed={staffId === s.id}
                   className={cn(
-                    "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm",
+                    "flex items-center gap-1.5 min-h-10 rounded-md border px-3.5 py-2 text-sm",
                     staffId === s.id ? "border-primary bg-primary/10 font-medium text-primary" : "hover:bg-muted",
                   )}
                 >
@@ -212,13 +221,13 @@ export function BookingFlow({
                     onClick={() => void loadTimes(d)}
                     aria-pressed={day === d}
                     className={cn(
-                      "flex min-w-16 shrink-0 flex-col items-center rounded-xl border px-2 py-1.5 text-xs capitalize",
-                      day === d ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
+                      "flex min-w-16 shrink-0 flex-col items-center rounded-md border px-2 py-2 text-xs capitalize",
+                      day === d ? "border-[var(--brand)] bg-[var(--brand)] text-[var(--brand-foreground)]" : "hover:bg-muted",
                     )}
                   >
                     <span>{c.top}</span>
                     <span className="text-base font-semibold">{c.num}</span>
-                    <span className={day === d ? "text-primary-foreground/80" : "text-muted-foreground"}>{c.month}</span>
+                    <span className={day === d ? "opacity-80" : "text-muted-foreground"}>{c.month}</span>
                   </button>
                 )
               })}
@@ -243,8 +252,8 @@ export function BookingFlow({
                     }}
                     aria-pressed={time === t}
                     className={cn(
-                      "tabular rounded-lg border py-2 text-sm font-medium",
-                      time === t ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary/50 hover:bg-primary/5",
+                      "tabular min-h-11 rounded-md border py-2 text-sm font-medium",
+                      time === t ? "border-[var(--brand)] bg-[var(--brand)] text-[var(--brand-foreground)]" : "hover:border-primary/50 hover:bg-primary/5",
                     )}
                   >
                     {t}
@@ -271,16 +280,36 @@ export function BookingFlow({
             <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Comentario (opcional)" aria-label="Comentario" maxLength={200} className="h-11" />
             {/* Campo trampa para robots (las personas no lo ven). */}
             <input type="text" name="website" value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden className="hidden" />
+            {service && day && time ? (
+              <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 border-l-4 border-[var(--brand)] bg-[var(--brand-soft)] px-4 py-3 text-sm">
+                <dt>Servicio</dt>
+                <dd className="font-medium">
+                  {service.name}, {durationLabel(service.durationMin)}
+                </dd>
+                <dt>Cuándo</dt>
+                <dd className="font-medium first-letter:uppercase">
+                  {new Intl.DateTimeFormat("es-CL", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${day}T12:00:00Z`))} a las {time}
+                </dd>
+                {staffId ? (
+                  <>
+                    <dt>Con</dt>
+                    <dd className="font-medium">{staff.find((s) => s.id === staffId)?.name}</dd>
+                  </>
+                ) : null}
+                <dt>Precio</dt>
+                <dd className="tabular font-medium">{money(service.price)}</dd>
+              </dl>
+            ) : null}
             {error ? (
               <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
                 {error}
               </p>
             ) : null}
-            <Button type="submit" size="lg" className="h-12 w-full" disabled={pending || !service || !day || !time}>
+            <Button type="submit" size="lg" className="h-12 w-full rounded-md bg-[var(--brand)] text-base text-[var(--brand-foreground)] hover:bg-[var(--brand)] hover:opacity-90" disabled={pending || !service || !day || !time}>
               {pending ? <Loader2 className="animate-spin" /> : <CalendarCheck />}
-              {service && day && time ? `Reservar ${service.name} · ${dayChip(day, today).top} ${time}` : "Elige servicio, día y hora"}
+              {service && day && time ? "Reservar esta hora" : "Elige servicio, día y hora"}
             </Button>
-            <p className="text-center text-xs text-muted-foreground">Al reservar, {businessName} recibe tu nombre y teléfono para confirmarte la hora.</p>
+            <p className="text-center text-xs text-muted-foreground">Al reservar, {businessName} recibe tu nombre y teléfono para confirmarte la hora.{changeHours === null ? "" : changeHours ? ` Puedes cambiarla o cancelarla hasta ${changeHours} horas antes.` : " Puedes cambiarla o cancelarla cuando quieras."}</p>
           </form>,
           Boolean(service && day && time),
         )}

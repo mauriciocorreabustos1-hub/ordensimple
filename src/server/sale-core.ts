@@ -7,6 +7,7 @@ import type { SaleInput } from "@/lib/validations"
 import type { BusinessContext } from "@/server/session"
 import { applyPromotions, type AppliedPromo, type PromoRule } from "@/lib/promotions"
 import { convert, isRecipeUnit } from "@/lib/recipes"
+import { getRecipeBook } from "@/server/recipe-book"
 import { comboCost } from "@/server/price-history"
 import { unitPriceFor } from "@/lib/wholesale"
 import { lineTotal, SALE_UNIT_INFO, saleUnitOf, validQuantity, type SaleUnit } from "@/lib/units"
@@ -95,17 +96,20 @@ async function consumeMaterials(tx: Tx, ctx: BusinessContext, saleId: string, li
   if (!sold.size) return
   const recipes = await tx.recipe.findMany({
     where: { businessId: ctx.businessId, productId: { in: [...sold.keys()] } },
-    include: { items: { include: { material: { select: { id: true, unit: true, stock: true } } } } },
+    select: { id: true, productId: true, yieldUnits: true },
     // Si un producto tiene más de una receta, vale la última que se guardó.
     orderBy: { updatedAt: "desc" },
   })
+  if (!recipes.length) return
+  // Con los materiales de las recetas que lleva adentro (la masa, la salsa…).
+  const book = await getRecipeBook(tx, ctx.businessId)
   const used = new Map<string, number>()
   const done = new Set<string>()
   for (const r of recipes) {
     if (!r.productId || done.has(r.productId)) continue
     done.add(r.productId)
     const units = sold.get(r.productId)! / Math.max(1, r.yieldUnits)
-    for (const i of r.items) {
+    for (const i of book.ingredients(r.id)) {
       if (i.material.stock === null || !isRecipeUnit(i.unit) || !isRecipeUnit(i.material.unit)) continue
       const qty = convert(i.quantity, i.unit, i.material.unit)
       if (qty) used.set(i.material.id, (used.get(i.material.id) ?? 0) + qty * units)

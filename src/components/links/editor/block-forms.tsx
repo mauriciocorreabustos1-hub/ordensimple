@@ -151,7 +151,7 @@ export function BlockForm({ block, onChange, ctx }: { block: LinkBlock; onChange
           <p className={cn("rounded-lg px-3 py-2 text-xs", ctx.bookingUrl ? "bg-primary/[0.07] text-foreground" : "bg-muted text-muted-foreground")}>
             {ctx.bookingUrl
               ? "Lleva a la Agenda de tu tienda online: tus clientes eligen el servicio y la hora, y la reserva te llega como siempre."
-              : "Para recibir reservas, activa tu tienda online y la Agenda (Configuración, sección Tienda online). Mientras tanto, este botón no se muestra."}
+              : "Para recibir reservas, publica tu tienda en Tienda online y activa las reservas en Configuración. Mientras tanto, este botón no se muestra."}
           </p>
         </div>
       )

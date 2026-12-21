@@ -21,10 +21,11 @@ import { formatMoney, formatPercent, referenceAmount } from "@/lib/currency"
 import type { ProductInput } from "@/lib/validations"
 import { createProduct, updateProduct } from "@/server/actions/products"
 import type { PickProduct } from "@/components/app/product-picker"
+import { ProductGallery } from "@/components/products/product-gallery"
 import { ComboEditor, PriceHistory, VariantEditor, type ComboLine, type PriceHistoryRow, type VariantLine } from "@/components/products/product-extras"
 
 /** Lo que solo algunos productos tienen: combo, variante e historial. */
-export type ProductExtras = { combo?: { productId: string; quantity: number }[]; variantName?: string | null; history?: PriceHistoryRow[] }
+export type ProductExtras = { combo?: { productId: string; quantity: number }[]; variantName?: string | null; history?: PriceHistoryRow[]; gallery?: string[] }
 
 export type ProductFormValues = {
   name: string
@@ -49,6 +50,8 @@ export type ProductFormValues = {
   active: boolean
   /** Próximo vencimiento "AAAA-MM-DD" o "". */
   expiresAt: string
+  /** Tiene lotes: el vencimiento se maneja en Inventario. */
+  hasLots?: boolean
 }
 
 export const EMPTY_PRODUCT: ProductFormValues = {
@@ -420,6 +423,7 @@ export function ProductForm({
           </span>
         </label>
       ) : null}
+      {productId && extras.gallery ? <ProductGallery productId={productId} name={v.name} initial={extras.gallery} /> : null}
       {extras.history?.length ? <PriceHistory rows={extras.history} /> : null}
 
       {kind === "combo" ? (
@@ -443,8 +447,8 @@ export function ProductForm({
           <Field label="Avisarme si quedan menos de" htmlFor="p-min">
             <QuantityInput key={`m-${v.saleUnit}`} id="p-min" unit={v.saleUnit} value={v.minStock} onValueChange={(n) => set("minStock", n)} />
           </Field>
-          <Field label="Próximo vencimiento" htmlFor="p-exp" optional hint="Te avisamos en Inventario cuando falten 7 días.">
-            <Input id="p-exp" type="date" value={v.expiresAt} onChange={(e) => set("expiresAt", e.target.value)} className="h-10" />
+          <Field label="Próximo vencimiento" htmlFor="p-exp" optional hint={v.hasLots ? "Es el del lote que vence antes. Se cambia en Inventario." : "Te avisamos en Inventario cuando falten 7 días."}>
+            <Input id="p-exp" type="date" disabled={v.hasLots} value={v.expiresAt} onChange={(e) => set("expiresAt", e.target.value)} className="h-10" />
           </Field>
         </div>
       ) : null}

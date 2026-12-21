@@ -22,6 +22,7 @@ const ALSO: Record<string, string> = {
   "/dashboard/gastos": "gastos fijos presupuesto arriendo cuentas",
   "/dashboard/productos": "precios codigos catalogo",
   "/dashboard/inventario": "stock merma vencimiento transformar",
+  "/dashboard/tienda": "pagina web ecommerce despacho zonas portada colores qr catalogo",
   "/dashboard/proveedores": "pagos facturas pedidos compras",
   "/dashboard/resultados": "utilidad f29 impuestos ganancia",
   "/dashboard/flujo-caja": "banco deposito conciliar",

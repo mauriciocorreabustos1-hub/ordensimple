@@ -13,11 +13,14 @@ import {
   batchesFromStock,
   compatibleUnits,
   convert,
+  flattenItems,
   formatQuantity,
   isRecipeUnit,
   itemCost,
   parseQuantity,
   recipeTotals,
+  recipeUses,
+  subRecipeUnits,
   RECIPE_UNITS,
   UNIT_LABEL,
   UNIT_NAME,
@@ -42,11 +45,16 @@ export type RecipeRow = {
   id: string
   name: string
   yieldUnits: number
+  /** Cuánto pesa o mide todo lo que sale (para usar una parte en otra receta). */
+  batchQty: number | null
+  batchUnit: string | null
   overheadPct: number
   profitPct: number
   productId: string | null
   productName: string | null
-  items: { materialId: string; quantity: number; unit: string }[]
+  /** Costo que tiene hoy ese producto. */
+  productCost: number | null
+  items: { materialId: string | null; subRecipeId: string | null; quantity: number; unit: string }[]
 }
 export type ProductOption = { id: string; name: string; price: number }
 
@@ -75,14 +83,6 @@ export function ExpiryBadge({ expiresAt, today }: { expiresAt: string | null; to
       {text}
     </span>
   )
-}
-
-/** Los ingredientes de una receta con su material (para calcular). */
-function withMaterials(items: RecipeRow["items"], materials: Map<string, MaterialRow>) {
-  return items.flatMap((i) => {
-    const material = materials.get(i.materialId)
-    return material ? [{ ...i, material }] : []
-  })
 }
 
 export function RecipesBoard({
@@ -116,6 +116,7 @@ export function RecipesBoard({
   const [firstMaterial, setFirstMaterial] = React.useState(false)
   const money = (n: number) => formatMoney(Math.round(n), currency)
   const byId = React.useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials])
+  const recipeById = React.useMemo(() => new Map(recipes.map((r) => [r.id, r])), [recipes])
   const q = query.trim().toLowerCase()
 
   return (
@@ -185,9 +186,11 @@ export function RecipesBoard({
             {recipes
               .filter((r) => !q || r.name.toLowerCase().includes(q))
               .map((r) => {
-                const items = withMaterials(r.items, byId)
+                const items = flattenItems(r.items, byId, recipeById, [r.id])
                 const t = recipeTotals(items, r.yieldUnits, r.overheadPct, r.profitPct)
                 const batches = batchesFromStock(items)
+                const usedIn = recipes.filter((x) => x.items.some((i) => i.subRecipeId === r.id)).length
+                const stale = r.productCost !== null && Math.abs(Math.round(t.unitCost) - r.productCost) >= 1
                 return (
                   <li key={r.id}>
                     <button type="button" onClick={() => setEditingRecipe(r)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-accent/40">
@@ -196,8 +199,14 @@ export function RecipesBoard({
                         <span className="block text-xs text-muted-foreground">
                           Costo {money(t.totalCost)} · rinde {r.yieldUnits} {r.yieldUnits === 1 ? "unidad" : "unidades"}
                           {batches !== null ? ` · con tu stock alcanza para ${batches} ${batches === 1 ? "vez" : "veces"}` : ""}
+                          {usedIn ? ` · se usa en ${usedIn} ${usedIn === 1 ? "receta" : "recetas"}` : ""}
                           {r.productName ? ` · precio en “${r.productName}”` : ""}
                         </span>
+                        {stale ? (
+                          <span className="block text-xs font-medium text-foreground">
+                            Hoy cuesta {money(t.unitCost)} por unidad y el producto tiene {money(r.productCost!)}. Ábrela para actualizarlo.
+                          </span>
+                        ) : null}
                       </span>
                       <span className="shrink-0 text-right">
                         <span className="tabular block font-semibold">{money(t.unitPrice)}</span>
@@ -260,6 +269,7 @@ export function RecipesBoard({
           currency={currency}
           recipe={editingRecipe === "new" ? null : editingRecipe}
           materials={materials}
+          recipes={recipeById}
           products={products}
           onClose={() => setEditingRecipe(null)}
         />
@@ -517,37 +527,45 @@ function PurchaseDialog({
   )
 }
 
-type Line = { key: string; materialId: string; quantity: string; unit: RecipeUnit }
+/** `source`: el id del material, o "r:" y el id de la receta que se usa como ingrediente. */
+type Line = { key: string; source: string; quantity: string; unit: RecipeUnit }
+const SUB = "r:"
 
 /** Agregar o editar una receta, con el costo y el precio calculados mientras se escribe. */
 function RecipeDialog({
   currency,
   recipe,
   materials,
+  recipes,
   products,
   onClose,
 }: {
   currency: string
   recipe: RecipeRow | null
   materials: MaterialRow[]
+  recipes: Map<string, RecipeRow>
   products: ProductOption[]
   onClose: () => void
 }) {
   const router = useRouter()
   const money = (n: number) => formatMoney(Math.round(n), currency)
   const byId = new Map(materials.map((m) => [m.id, m]))
-  const firstUnit = (materialId: string): RecipeUnit => {
-    const u = byId.get(materialId)?.unit
+  const subOf = (source: string) => (source.startsWith(SUB) ? recipes.get(source.slice(SUB.length)) : undefined)
+  const firstUnit = (source: string): RecipeUnit => {
+    const u = subOf(source) ? subRecipeUnits(subOf(source)!)[0] : byId.get(source)?.unit
+    if (subOf(source)) return u as RecipeUnit
     return u && isRecipeUnit(u) ? (u === "kg" ? "g" : u === "l" ? "ml" : u === "m" ? "cm" : u) : "u"
   }
   const [savedId, setSavedId] = React.useState(recipe?.id ?? null)
   const [name, setName] = React.useState(recipe?.name ?? "")
   const [lines, setLines] = React.useState<Line[]>(
-    recipe?.items.map((i) => ({ key: crypto.randomUUID(), materialId: i.materialId, quantity: formatQuantity(i.quantity), unit: isRecipeUnit(i.unit) ? i.unit : "u" })) ?? [
-      { key: crypto.randomUUID(), materialId: "", quantity: "", unit: "g" },
+    recipe?.items.map((i) => ({ key: crypto.randomUUID(), source: i.subRecipeId ? SUB + i.subRecipeId : (i.materialId ?? ""), quantity: formatQuantity(i.quantity), unit: isRecipeUnit(i.unit) ? i.unit : "u" })) ?? [
+      { key: crypto.randomUUID(), source: "", quantity: "", unit: "g" },
     ],
   )
   const [yieldUnits, setYieldUnits] = React.useState(recipe ? String(recipe.yieldUnits) : "1")
+  const [batchQty, setBatchQty] = React.useState(recipe?.batchQty ? formatQuantity(recipe.batchQty) : "")
+  const [batchUnit, setBatchUnit] = React.useState<RecipeUnit>(recipe?.batchUnit && isRecipeUnit(recipe.batchUnit) ? recipe.batchUnit : "kg")
   const [overhead, setOverhead] = React.useState(recipe ? formatQuantity(recipe.overheadPct) : "0")
   const [profit, setProfit] = React.useState(recipe ? formatQuantity(recipe.profitPct) : "50")
   const [dirty, setDirty] = React.useState(!recipe)
@@ -562,18 +580,23 @@ function RecipeDialog({
     touch()
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...change } : l)))
   }
-  const pick = (key: string, materialId: string) => setLine(key, { materialId, unit: firstUnit(materialId) })
+  const pick = (key: string, source: string) => setLine(key, { source, unit: firstUnit(source) })
+  // Una receta no puede llevarse a sí misma, ni a otra que ya la lleve.
+  const usable = [...recipes.values()].filter((r) => !savedId || !recipeUses(r.id, savedId, recipes))
 
-  const parsedItems = lines.flatMap((l) => {
-    const material = byId.get(l.materialId)
+  const parsedItems = lines.flatMap((l): { materialId?: string; subRecipeId?: string; quantity: number; unit: RecipeUnit }[] => {
     const quantity = parseQuantity(l.quantity)
-    return material && quantity && quantity > 0 ? [{ materialId: l.materialId, quantity, unit: l.unit, material }] : []
+    if (!quantity || quantity <= 0) return []
+    const sub = subOf(l.source)
+    if (sub) return [{ subRecipeId: sub.id, quantity, unit: l.unit }]
+    return byId.has(l.source) ? [{ materialId: l.source, quantity, unit: l.unit }] : []
   })
+  const flat = flattenItems(parsedItems, byId, recipes, savedId ? [savedId] : [])
   const units = Math.max(1, Math.floor(parseQuantity(yieldUnits) ?? 1))
   const overheadPct = Math.max(0, parseQuantity(overhead) ?? 0)
   const profitPct = Math.max(0, parseQuantity(profit) ?? 0)
-  const t = recipeTotals(parsedItems, units, overheadPct, profitPct)
-  const batches = batchesFromStock(parsedItems)
+  const t = recipeTotals(flat, units, overheadPct, profitPct)
+  const batches = batchesFromStock(flat)
 
   /** Guarda la receta y devuelve su id (o null si no se pudo). */
   async function persist() {
@@ -588,9 +611,11 @@ function RecipeDialog({
     const r = await saveRecipe(savedId, {
       name,
       yieldUnits: units,
+      batchQty: parseQuantity(batchQty) || null,
+      batchUnit: parseQuantity(batchQty) ? batchUnit : null,
       overheadPct,
       profitPct,
-      items: parsedItems.map(({ materialId, quantity, unit }) => ({ materialId, quantity, unit })),
+      items: parsedItems,
     })
     if (!r.ok || !r.data) {
       toast.error(r.ok ? "No se pudo guardar." : r.message)
@@ -652,24 +677,42 @@ function RecipeDialog({
           <p className="text-sm font-medium">Ingredientes</p>
           <ul className="space-y-2">
             {lines.map((l) => {
-              const material = byId.get(l.materialId)
+              const material = byId.get(l.source)
+              const sub = subOf(l.source)
               const quantity = parseQuantity(l.quantity)
-              const cost = material && quantity ? itemCost({ quantity, unit: l.unit, material }) : null
+              const cost = !quantity
+                ? null
+                : material
+                  ? itemCost({ quantity, unit: l.unit, material })
+                  : sub
+                    ? recipeTotals(flattenItems([{ subRecipeId: sub.id, quantity, unit: l.unit }], byId, recipes), 1, 0, 0).ingredients
+                    : null
               return (
                 <li key={l.key} className="rounded-xl border p-2.5">
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1.6fr)_5.5rem_6.5rem_auto]">
                     <select
-                      value={l.materialId}
+                      value={l.source}
                       onChange={(e) => (e.target.value === "__new" ? setNewMaterialFor(l.key) : pick(l.key, e.target.value))}
                       className={fieldClass}
-                      aria-label="Material"
+                      aria-label="Ingrediente"
                     >
-                      <option value="">Elige el material</option>
-                      {materials.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name}
-                        </option>
-                      ))}
+                      <option value="">Elige el ingrediente</option>
+                      <optgroup label="Materiales">
+                        {materials.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      {usable.length ? (
+                        <optgroup label="Mis recetas (masas, salsas, rellenos…)">
+                          {usable.map((r) => (
+                            <option key={r.id} value={SUB + r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : null}
                       <option value="__new">+ Nuevo material…</option>
                     </select>
                     <Button
@@ -693,9 +736,9 @@ function RecipeDialog({
                         onChange={(e) => setLine(l.key, { unit: e.target.value as RecipeUnit })}
                         className={fieldClass}
                         aria-label="Medida del ingrediente"
-                        disabled={!material}
+                        disabled={!material && !sub}
                       >
-                        {(material && isRecipeUnit(material.unit) ? compatibleUnits(material.unit) : RECIPE_UNITS).map((u) => (
+                        {(sub ? subRecipeUnits(sub) : material && isRecipeUnit(material.unit) ? compatibleUnits(material.unit) : RECIPE_UNITS).map((u) => (
                           <option key={u} value={u}>
                             {UNIT_LABEL[u]}
                           </option>
@@ -708,6 +751,12 @@ function RecipeDialog({
                       {cost !== null ? <span className="font-medium text-foreground">Cuesta {money(cost)}</span> : "Escribe la cantidad"}
                       {" · "}paquete de {formatQuantity(material.packQty)} {unitLabel(material.unit)} a {money(material.packPrice)}
                     </p>
+                  ) : sub ? (
+                    <p className="mt-1.5 text-xs text-muted-foreground">
+                      {cost !== null ? <span className="font-medium text-foreground">Cuesta {money(cost)}</span> : "Escribe la cantidad"}
+                      {" · "}la receta completa rinde {sub.yieldUnits} {sub.yieldUnits === 1 ? "unidad" : "unidades"}
+                      {sub.batchQty ? ` o ${formatQuantity(sub.batchQty)} ${unitLabel(sub.batchUnit ?? "")}` : ". Para usarla por peso, anota en ella cuánto pesa"}
+                    </p>
                   ) : null}
                 </li>
               )
@@ -719,7 +768,7 @@ function RecipeDialog({
             size="sm"
             onClick={() => {
               touch()
-              setLines((ls) => [...ls, { key: crypto.randomUUID(), materialId: "", quantity: "", unit: "g" }])
+              setLines((ls) => [...ls, { key: crypto.randomUUID(), source: "", quantity: "", unit: "g" }])
             }}
             disabled={lines.length >= 40}
           >
@@ -750,6 +799,41 @@ function RecipeDialog({
             <span className="text-sm font-medium">% de ganancia</span>
             <PercentField value={profit} onChange={(v) => (touch(), setProfit(v))} />
           </label>
+        </div>
+
+        <div className="space-y-1.5">
+          <span className="block text-sm font-medium">
+            ¿Cuánto pesa o mide todo lo que sale? <span className="font-normal text-muted-foreground">(opcional)</span>
+          </span>
+          <div className="grid grid-cols-[minmax(0,10rem)_6.5rem] gap-2">
+            <Input
+              value={batchQty}
+              onChange={(e) => {
+                touch()
+                setBatchQty(e.target.value)
+              }}
+              inputMode="decimal"
+              placeholder="Ej.: 2,5"
+              className="h-10"
+              aria-label="Cuánto pesa o mide todo"
+            />
+            <select
+              value={batchUnit}
+              onChange={(e) => {
+                touch()
+                setBatchUnit(e.target.value as RecipeUnit)
+              }}
+              className={fieldClass}
+              aria-label="Medida de todo lo que sale"
+            >
+              {RECIPE_UNITS.filter((u) => u !== "u").map((u) => (
+                <option key={u} value={u}>
+                  {UNIT_LABEL[u]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <span className="block text-xs text-muted-foreground">Sirve para usarla dentro de otra receta, por ejemplo 500 g de masa en una pizza.</span>
         </div>
 
         <div className="space-y-1.5 rounded-2xl bg-accent/50 p-4 text-sm">
@@ -835,7 +919,7 @@ function RecipeDialog({
             const key = newMaterialFor
             // La lista de materiales llega con el refresco; mientras tanto se deja elegido, en la medida chica (kg → g).
             const small: RecipeUnit = unit === "kg" ? "g" : unit === "l" ? "ml" : unit === "m" ? "cm" : unit
-            setLines((ls) => ls.map((l) => (l.key === key ? { ...l, materialId: id, unit: small } : l)))
+            setLines((ls) => ls.map((l) => (l.key === key ? { ...l, source: id, unit: small } : l)))
             touch()
           }}
         />

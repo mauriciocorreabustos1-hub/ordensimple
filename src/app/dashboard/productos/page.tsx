@@ -66,7 +66,8 @@ export default async function ProductsPage({ searchParams }: PageProps<"/dashboa
     db.product.findMany({
       // Los servicios van aparte, en Servicios.
       where: { businessId: ctx.businessId, isService: false },
-      include: { category: { select: { name: true } }, barcodes: { select: { code: true }, orderBy: { createdAt: "asc" } }, comboItems: { select: { productId: true, quantity: true, product: { select: { trackStock: true, stock: true } } } } },
+      include: { category: { select: { name: true } }, barcodes: { select: { code: true }, orderBy: { createdAt: "asc" } }, _count: { select: { lots: { where: { remaining: { gt: 0 } } } } },
+        comboItems: { select: { productId: true, quantity: true, product: { select: { trackStock: true, stock: true } } } } },
       orderBy: [{ active: "desc" }, { name: "asc" }],
     }),
     // Solo se sugieren las categorías que todavía tienen productos.
@@ -100,6 +101,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/dashboa
   const extrasOf = (p: (typeof products)[number]): ProductExtras => ({
     combo: p.comboItems.map((c) => ({ productId: c.productId, quantity: c.quantity })),
     variantName: p.variantGroup ? p.variantName : null,
+    gallery: photos ? p.gallery : undefined,
     history: changes
       .filter((c) => c.productId === p.id)
       .slice(0, 5)
@@ -132,6 +134,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/dashboa
     trackStock: p.trackStock,
     active: p.active,
     expiresAt: p.expiresAt ? toDateKey(p.expiresAt, ctx.timezone) : "",
+    hasLots: p._count.lots > 0,
   })
 
   return (

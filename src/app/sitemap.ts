@@ -1,3 +1,4 @@
+import { readStoreConfig } from "@/lib/store-config"
 import type { MetadataRoute } from "next"
 import { getAppUrl } from "@/lib/app-url"
 import { db } from "@/lib/db"
@@ -57,7 +58,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const stores = await db.business
     .findMany({
       where: { storeEnabled: true, storeSlug: { not: null }, storeWhatsapp: { not: null }, products: { some: { active: true, isService: false, price: { gt: 0 } } } },
-      select: { storeSlug: true, plan: true, planExpiresAt: true, updatedAt: true, _count: { select: { products: { where: { active: true, isService: false, price: { gt: 0 } } } } } },
+      select: { storeSlug: true, storeConfig: true, plan: true, planExpiresAt: true, updatedAt: true, _count: { select: { products: { where: { active: true, isService: false, price: { gt: 0 } } } } } },
       take: 5000,
     })
     .catch(() => [])
@@ -66,7 +67,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...links.map((l) => ({ url: linkPublicUrl(l.slug), lastModified: l.publishedAt ?? undefined, changeFrequency: "weekly" as const, priority: 0.5 })),
     ...stores
       // Igual que la página: solo las que tienen al menos 3 productos a la venta.
-      .filter((s) => canUseFeature(effectivePlan(s), "store") && s._count.products >= 3)
+      .filter((s) => readStoreConfig(s.storeConfig).indexable && canUseFeature(effectivePlan(s), "store") && s._count.products >= 3)
       .map((s) => ({ url: `${base}/tienda/${s.storeSlug}`, lastModified: s.updatedAt, changeFrequency: "weekly" as const, priority: 0.5 })),
   ]
 }

@@ -8,6 +8,7 @@ import { Explainer } from "@/components/app/explainer"
 import { PageHeader } from "@/components/app/page-header"
 import { ProGate, ProUpsell } from "@/components/app/pro-gate"
 import { StatCard } from "@/components/app/stat-card"
+import { LotsDialog } from "@/components/inventory/lots-dialog"
 import { MovementDialog } from "@/components/inventory/movement-dialog"
 import { ProductLookup, type LookupProduct } from "@/components/inventory/product-lookup"
 import { UndoTransformButton, TransformDialog } from "@/components/inventory/transform-dialog"
@@ -102,6 +103,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
   const toOrder = inv.restock.filter((p) => p.suggested > 0).slice(0, 100).map((p) => ({ productId: p.id, description: p.name, quantity: p.suggested, unitCost: p.cost }))
   const pickable = inv.pickable.map((p) => ({ ...p, cost: showCosts ? p.cost : null }))
   const now = new Date()
+  const optionById = new Map(inv.productOptions.map((p) => [p.id, p]))
   const lookup: LookupProduct[] = inv.lookup.map((p) => ({
     ...p,
     cost: showCosts ? p.cost : null,
@@ -180,10 +182,10 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
                       {inv.expiring.slice(0, 8).map((p) => {
                         const days = daysUntil(p.expiresAt, new Date(), ctx.timezone)
                         return (
-                          <li key={p.id} className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
+                          <li key={p.lotId ?? p.id} className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
                             <span className="min-w-0 truncate">
                               {p.name}
-                              <span className="text-xs text-muted-foreground"> · {formatQuantity(p.stock, p.saleUnit)} · {formatDate(p.expiresAt, ctx.timezone, { day: "numeric", month: "short" })}</span>
+                              <span className="text-xs text-muted-foreground"> · {formatQuantity(p.stock, p.saleUnit)} · {formatDate(p.expiresAt, ctx.timezone, { day: "numeric", month: "short" })}{p.code ? ` · lote ${p.code}` : ""}</span>
                             </span>
                             {days < 0 ? (
                               <Badge variant="destructive">Vencido</Badge>
@@ -197,7 +199,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
                       })}
                     </ul>
                   ) : (
-                    <p className="text-sm text-muted-foreground">Nada por vencer. Agrega la fecha de vencimiento al editar cada producto.</p>
+                    <p className="text-sm text-muted-foreground">Nada por vencer. Anota la fecha al registrar una entrada, al recibir un pedido o en “Fechas”, junto a cada producto.</p>
                   )}
                 </div>
                 {wasteOn ? (
@@ -341,6 +343,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
                         </div>
                       </div>
                       <div className="flex items-center justify-end gap-2">
+                        {canManage && !p._count.comboItems ? <LotsDialog product={{ ...p, lots: optionById.get(p.id)?.lots }} singleDate={p.expiresAt ? toDateKey(p.expiresAt, ctx.timezone) : null} today={toDateKey(now, ctx.timezone)} allowWaste={wasteOn} /> : null}
                         <StateBadge state={p.state} />
                         {canManage ? <MovementDialog products={inv.productOptions} defaultProductId={p.id} compact allowWaste={wasteOn} /> : null}
                       </div>

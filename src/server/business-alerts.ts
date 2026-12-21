@@ -1,4 +1,5 @@
 import "server-only"
+import { expiringQuantity, OPEN_LOTS } from "@/lib/lots"
 import { canUseFeature, effectivePlan } from "@/lib/plans"
 import { db } from "@/lib/db"
 import { addDays, formatDate, formatTime, monthName, startOfDay, startOfMonth, startOfWeek, toDateKey, zonedParts } from "@/lib/dates"
@@ -228,7 +229,7 @@ export async function sendBusinessAlerts(now = new Date()) {
       const [soon, materials] = await Promise.all([
         db.product.findMany({
           where: { businessId: b.id, active: true, expiresAt: { not: null, lt: until } },
-          select: { id: true, name: true, stock: true, trackStock: true, price: true, expiresAt: true },
+          select: { id: true, name: true, stock: true, trackStock: true, price: true, expiresAt: true, lots: OPEN_LOTS },
           orderBy: { expiresAt: "asc" },
         }),
         db.recipeMaterial.findMany({
@@ -238,7 +239,10 @@ export async function sendBusinessAlerts(now = new Date()) {
       ])
       // Solo lo que todavía se puede vender o usar (con stock, o sin control de stock).
       const items = [
-        ...soon.filter((x) => !x.trackStock || x.stock > 0).map((x) => ({ ...x, value: x.trackStock ? Math.max(0, x.stock) * x.price : 0 })),
+        ...soon
+          .filter((x) => !x.trackStock || x.stock > 0)
+          .map((x) => ({ ...x, stock: expiringQuantity(x, until) }))
+          .map((x) => ({ ...x, value: x.trackStock ? Math.round(x.stock * x.price) : 0 })),
         // Los materiales se cuentan por su valor (lo que tienes × el precio del paquete), no por unidades.
         ...materials.map((m) => ({
           id: `material-${m.id}`,

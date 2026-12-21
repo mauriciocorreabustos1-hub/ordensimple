@@ -90,7 +90,7 @@ export function applyPromotions(
     let best: { rule: PromoRule; amount: number } | null = null
     for (const r of active) {
       if (!matches(r, g.productId, g.categoryId)) continue
-      const amount = Math.min(promoAmount(r, g.quantity, g.unitPrice), g.quantity * g.unitPrice)
+      const amount = Math.min(promoAmount(r, g.quantity, g.unitPrice), Math.round(g.quantity * g.unitPrice))
       if (amount > 0 && (!best || amount > best.amount)) best = { rule: r, amount }
     }
     if (!best) continue

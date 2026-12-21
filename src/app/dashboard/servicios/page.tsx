@@ -36,7 +36,7 @@ export default async function ServicesPage() {
   const bookable = services.filter((s) => s.active && s.price > 0 && s.durationMin).length
   const checks = [
     { ok: pro, label: "Plan Pro", fix: { href: "/dashboard/plan", text: "Ver planes" } },
-    { ok: published, label: "Tu página publicada (dirección y WhatsApp)", fix: { href: "/dashboard/configuracion?seccion=tienda", text: "Publicarla" } },
+    { ok: published, label: "Tu página publicada (dirección y WhatsApp)", fix: { href: "/dashboard/tienda", text: "Publicarla" } },
     { ok: ctx.settings.bookingEnabled, label: "Reservas activadas y horario de atención", fix: { href: "/dashboard/configuracion?seccion=tienda#reservas", text: "Activarlas" } },
     { ok: bookable > 0, label: bookable ? `${bookable} servicio${bookable === 1 ? "" : "s"} para reservar` : "Al menos un servicio activo con precio", fix: null },
   ]

@@ -31,11 +31,11 @@ export default async function WebOrdersPage() {
         <EmptyState
           icon={Globe}
           title="Todavía no publicas tu tienda"
-          description="Activa tu tienda online en Configuración: tus clientes verán tus productos y te harán pedidos por WhatsApp."
+          description="Ponle tus colores, tu portada y tus reglas de despacho. Tus clientes verán tus productos y te harán pedidos por WhatsApp."
           action={
             canSetup ? (
               <Button asChild>
-                <Link href="/dashboard/configuracion?seccion=tienda">Crear mi tienda</Link>
+                <Link href="/dashboard/tienda">Crear mi tienda</Link>
               </Button>
             ) : undefined
           }
@@ -62,6 +62,9 @@ export default async function WebOrdersPage() {
     delivery: o.delivery,
     table: o.table,
     note: o.note,
+    address: o.address,
+    zoneName: o.zoneName,
+    deliveryFee: o.deliveryFee,
     items: o.items as WebOrderRow["items"],
     total: o.total,
     status: o.status,
@@ -94,8 +97,8 @@ export default async function WebOrdersPage() {
         <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
           Tu tienda está apagada: nadie puede hacer pedidos.{" "}
           {canSetup ? (
-            <Link href="/dashboard/configuracion?seccion=tienda" className="font-medium underline">
-              Actívala en Configuración
+            <Link href="/dashboard/tienda" className="font-medium underline">
+              Publícala en Tienda online
             </Link>
           ) : null}
         </p>

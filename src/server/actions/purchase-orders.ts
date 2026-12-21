@@ -8,6 +8,7 @@ import { lineTotal, roundQuantity, SALE_UNIT_INFO, saleUnitOf, validQuantity } f
 import { idSchema, purchaseOrderSchema, receiveOrderSchema, type PurchaseOrderInput, type ReceiveOrderInput } from "@/lib/validations"
 import { recordPriceChange } from "@/server/price-history"
 import { purchaseCategory, resolveSupplier } from "@/server/purchases"
+import { addLot, lotDate } from "@/server/lots"
 import { assertCan, requireBusiness, type BusinessContext } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -161,6 +162,7 @@ export async function receivePurchaseOrder(id: string, input: ReceiveOrderInput)
           await tx.product.update({ where: { id: p.id }, data: { cost, ...(p.trackStock ? { stock: { increment: g.received } } : {}) } })
           await recordPriceChange(tx, ctx.businessId, p, { cost, price: p.price }, "Compra", { detail: description, userId: ctx.user.id })
           if (p.trackStock) {
+            if (g.expiresAt) await addLot(tx, ctx.businessId, p.id, { quantity: g.received, expiresAt: lotDate(g.expiresAt, ctx.timezone), code: g.lotCode })
             await tx.inventoryMovement.create({
               data: { businessId: ctx.businessId, productId: p.id, type: "IN", quantity: g.received, unitCost: g.unitCost, reason: description, createdById: ctx.user.id },
             })

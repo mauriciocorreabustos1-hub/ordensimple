@@ -107,7 +107,7 @@ const FEATURES = {
     text: "Tus productos con foto, precio y stock en una página con tu nombre. Tus clientes arman el pedido y te llega por WhatsApp, ordenado y listo para despachar, sin comisión. Si quieres, que te lo paguen con tarjeta al pedir.",
     points: ["Tu dirección: ordensimple.cl/tienda/tu-negocio", "Retiro en el local o despacho, con la dirección del cliente", "Con un toque el pedido queda como venta y se descuenta el stock", "Te avisa al celular apenas entra un pedido"],
     more: "/funciones#tienda",
-    inApp: "/dashboard/configuracion?seccion=tienda",
+    inApp: "/dashboard/tienda",
     inAppLabel: "Ir a mi tienda",
     Preview: StorePreview,
   },

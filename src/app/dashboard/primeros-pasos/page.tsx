@@ -47,7 +47,7 @@ function byRubro(type: string) {
       features: [
         { title: "Inventario", text: "Lo que tienes de cada prenda.", href: "/dashboard/inventario", feature: "inventory" },
         { title: "Promociones", text: "2×1 y descuentos que se aplican solos.", href: "/dashboard/promociones", feature: "promos" },
-        { title: "Tienda online", text: "Tus clientes ven y piden por WhatsApp.", href: "/dashboard/configuracion?seccion=tienda", feature: "store" },
+        { title: "Tienda online", text: "Tus clientes ven y piden por WhatsApp.", href: "/dashboard/tienda", feature: "store" },
       ],
     }
   if (/servicios profesionales|asesor|consult/.test(t))

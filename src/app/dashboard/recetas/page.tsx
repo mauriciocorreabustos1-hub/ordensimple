@@ -21,7 +21,7 @@ export default async function RecipesPage({ searchParams }: PageProps<"/dashboar
     }),
     db.recipe.findMany({
       where: { businessId: ctx.businessId },
-      include: { items: { select: { materialId: true, quantity: true, unit: true } }, product: { select: { name: true } } },
+      include: { items: { select: { materialId: true, subRecipeId: true, quantity: true, unit: true } }, product: { select: { name: true, cost: true } } },
       orderBy: { name: "asc" },
     }),
     db.product.findMany({
@@ -57,10 +57,13 @@ export default async function RecipesPage({ searchParams }: PageProps<"/dashboar
           id: r.id,
           name: r.name,
           yieldUnits: r.yieldUnits,
+          batchQty: r.batchQty,
+          batchUnit: r.batchUnit,
           overheadPct: r.overheadPct,
           profitPct: r.profitPct,
           productId: r.productId,
           productName: r.product?.name ?? null,
+          productCost: r.product?.cost ?? null,
           items: r.items,
         }))}
         products={products}

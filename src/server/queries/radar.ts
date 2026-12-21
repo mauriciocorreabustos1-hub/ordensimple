@@ -1,5 +1,6 @@
 import "server-only"
 import type { Plan } from "@/generated/prisma/enums"
+import { expiringQuantity, OPEN_LOTS } from "@/lib/lots"
 import { db } from "@/lib/db"
 import { addDays, startOfDay, startOfMonth, toDateKey, zonedParts } from "@/lib/dates"
 import { FORECAST_WEEKS, forecastMonth, type DaySales } from "@/lib/forecast"
@@ -62,7 +63,7 @@ export async function getRadar(
   const [products, { demand }, debtors, payables, lastWeek, week, weeks, firstSale, forecast, fixed, budgets] = await Promise.all([
     db.product.findMany({
       where: { businessId, active: true },
-      select: { id: true, name: true, stock: true, minStock: true, trackStock: true, isService: true, price: true, cost: true, saleUnit: true, createdAt: true, expiresAt: true },
+      select: { id: true, name: true, stock: true, minStock: true, trackStock: true, isService: true, price: true, cost: true, saleUnit: true, createdAt: true, expiresAt: true, lots: OPEN_LOTS },
     }),
     demandSince(businessId, addDays(today, -29, timezone)),
     canUseFeature(plan, "customers") ? getOverdueDebtors(businessId, fiadoDays, now) : Promise.resolve([]),
@@ -108,7 +109,7 @@ export async function getRadar(
     expiryAlert(
       goods
         .filter((p) => p.expiresAt && p.expiresAt < addDays(today, 8, timezone) && (!p.trackStock || p.stock > 0))
-        .map((p) => ({ name: p.name, days: daysTo(p.expiresAt!), value: p.trackStock ? Math.round(p.stock * p.cost) : 0 }))
+        .map((p) => ({ name: p.name, days: daysTo(p.expiresAt!), value: p.trackStock ? Math.round(expiringQuantity(p, addDays(today, 8, timezone)) * p.cost) : 0 }))
         .sort((a, b) => a.days - b.days),
       currency,
     ),

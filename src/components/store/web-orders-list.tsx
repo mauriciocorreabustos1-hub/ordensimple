@@ -10,6 +10,7 @@ import { PaymentChips } from "@/components/app/payment-chips"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatMoney } from "@/lib/currency"
+import { lineTotal, quantityText } from "@/lib/units"
 import { cn } from "@/lib/utils"
 import { ORDER_STAGES, orderReplyText, orderStageLabel, orderStageText, orderTrackPath, type OrderStage } from "@/lib/store"
 import { whatsappLink } from "@/lib/whatsapp"
@@ -26,7 +27,10 @@ export type WebOrderRow = {
   /** Mesa desde la que pidieron con la carta QR. */
   table: string | null
   note: string | null
-  items: { productId: string; name: string; quantity: number; unitPrice: number }[]
+  items: { productId: string; name: string; quantity: number; unitPrice: number; unit?: string }[]
+  address: string | null
+  zoneName: string | null
+  deliveryFee: number
   total: number
   status: "NEW" | "DONE" | "CANCELLED"
   createdAt: string
@@ -129,13 +133,25 @@ export function WebOrdersList({
                 {o.items.map((i) => (
                   <li key={i.productId} className="flex justify-between gap-3">
                     <span className="min-w-0">
-                      {i.quantity} × {i.name}
+                      {quantityText(i.quantity, i.unit, i.name)}
                     </span>
-                    <span className="tabular shrink-0 text-muted-foreground">{money(i.quantity * i.unitPrice)}</span>
+                    <span className="tabular shrink-0 text-muted-foreground">{money(lineTotal(i.quantity, i.unitPrice))}</span>
                   </li>
                 ))}
+                {o.deliveryFee ? (
+                  <li className="flex justify-between gap-3">
+                    <span>Despacho</span>
+                    <span className="tabular shrink-0 text-muted-foreground">{money(o.deliveryFee)}</span>
+                  </li>
+                ) : null}
               </ul>
               {o.paidOnline ? <p className="rounded-lg bg-success/10 px-3 py-2 text-sm font-medium text-success">💳 Pagado online con {mpMethodLabel(o.paidOnline)}</p> : null}
+              {o.address ? (
+                <p className="rounded-lg bg-muted/60 px-3 py-2 text-sm">
+                  📍 {o.address}
+                  {o.zoneName ? ` (${o.zoneName})` : ""}
+                </p>
+              ) : null}
               {o.note ? <p className="rounded-lg bg-muted/60 px-3 py-2 text-sm">{o.note}</p> : null}
               {o.promoDiscount || o.couponDiscount ? (
                 <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
@@ -240,7 +256,7 @@ export function WebOrdersList({
                   </div>
                   <span className="tabular shrink-0 font-semibold">{money(o.total)}</span>
                 </div>
-                <p className="text-sm text-muted-foreground">{o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}</p>
+                <p className="text-sm text-muted-foreground">{o.items.map((i) => quantityText(i.quantity, i.unit, i.name)).join(", ")}</p>
                 <StageControl order={o} businessName={businessName} />
               </li>
             ))}

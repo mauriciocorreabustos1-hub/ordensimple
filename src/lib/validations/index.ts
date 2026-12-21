@@ -1,3 +1,4 @@
+import { storeConfigSchema } from "@/lib/store-config"
 import { SALE_UNITS } from "@/lib/units"
 import { MAX_CARD_FEE } from "@/lib/card-fees"
 import { RECIPE_UNITS } from "@/lib/recipes"
@@ -293,13 +294,25 @@ export const idSchema = z.string().min(1).max(64)
 
 // ─── Inventario ─────────────────────────────────────────────────────────────
 
+const optionalDate = z.union([dateKey, z.literal("")]).optional()
+const lotCode = optionalText(40)
+
 export const inventoryMovementSchema = z.object({
   productId: z.string().min(1, "Elige un producto"),
   type: z.enum(["IN", "OUT", "ADJUSTMENT", "WASTE"]),
   /** Entrada/salida: unidades que entran o salen. Ajuste: unidades contadas en total. */
   quantity: z.number().min(0).max(10_000_000),
   reason: optionalText(120),
+  /** Entrada: cuándo vence lo que llegó y su número de lote. */
+  expiresAt: optionalDate,
+  lotCode,
+  /** Salida o merma: de qué lote sale. */
+  lotId: z.string().max(64).optional(),
 })
+export const lotEditSchema = z.object({ expiresAt: dateKey, code: lotCode })
+export type LotEditInput = z.input<typeof lotEditSchema>
+export const lotSchema = lotEditSchema.extend({ quantity: z.number({ error: "Ingresa la cantidad" }).positive("Ingresa una cantidad mayor a 0").max(10_000_000) })
+export type LotInput = z.input<typeof lotSchema>
 export type InventoryMovementInput = z.input<typeof inventoryMovementSchema>
 
 // ─── Pagos pendientes a proveedores ─────────────────────────────────────────
@@ -372,7 +385,7 @@ export type PurchaseOrderInput = z.input<typeof purchaseOrderSchema>
 
 export const receiveOrderSchema = z.object({
   /** Lo que llegó en esta entrega (no la suma de las anteriores). */
-  items: z.array(z.object({ id: z.string().min(1).max(64), received: stockQuantity, unitCost: money })).min(1).max(100),
+  items: z.array(z.object({ id: z.string().min(1).max(64), received: stockQuantity, unitCost: money, expiresAt: optionalDate, lotCode })).min(1).max(100),
   /** Lo que falta no va a llegar: el pedido queda terminado. */
   close: z.boolean().default(false),
   updateCosts: z.boolean(),
@@ -584,6 +597,7 @@ export const storeSettingsSchema = z.object({
     .refine((v) => v.replace(/\D/g, "").length >= 8 && v.replace(/\D/g, "").length <= 15, "Escribe un número de WhatsApp válido"),
   title: optionalText(60),
   message: optionalText(200),
+  config: storeConfigSchema.optional(),
 })
 export type StoreSettingsInput = z.input<typeof storeSettingsSchema>
 
@@ -595,8 +609,12 @@ export const webOrderSchema = z.object({
   customerEmail: email,
   delivery: z.boolean(),
   note: optionalText(300),
+  /** Dirección y zona del despacho. */
+  address: optionalText(160),
+  zoneId: optionalText(16),
   items: z
-    .array(z.object({ productId: z.string().min(1).max(40), quantity: z.number().int().min(1).max(99) }))
+    // Con decimales en lo que se vende por kilo, litro o metro (el servidor revisa que la medida lo permita).
+    .array(z.object({ productId: z.string().min(1).max(40), quantity: z.number().positive().max(999) }))
     .min(1, "Agrega al menos un producto")
     .max(30, "Máximo 30 productos por pedido"),
   /** Cupón de descuento del negocio (opcional). */
@@ -698,10 +716,17 @@ export type RecipeMaterialInput = z.input<typeof recipeMaterialSchema>
 export const recipeSchema = z.object({
   name: z.string().trim().min(2, "Escribe el nombre").max(80, "Máximo 80 caracteres"),
   yieldUnits: z.number().int("Debe ser un número entero").min(1, "Rinde al menos 1 unidad").max(100_000),
+  /** Cuánto pesa o mide todo lo que sale (opcional), para usar una parte dentro de otra receta. */
+  batchQty: quantity.nullable().optional(),
+  batchUnit: recipeUnit.nullable().optional(),
   overheadPct: z.number().min(0, "No puede ser negativo").max(1000),
   profitPct: z.number().min(0, "No puede ser negativo").max(10_000),
   items: z
-    .array(z.object({ materialId: z.string().min(1).max(40), quantity, unit: recipeUnit }))
+    .array(
+      z
+        .object({ materialId: z.string().min(1).max(40).optional(), subRecipeId: z.string().min(1).max(40).optional(), quantity, unit: recipeUnit })
+        .refine((i) => Boolean(i.materialId) !== Boolean(i.subRecipeId), "Elige el ingrediente"),
+    )
     .min(1, "Agrega al menos un ingrediente")
     .max(40, "Máximo 40 ingredientes"),
 })

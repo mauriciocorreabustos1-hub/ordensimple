@@ -1,6 +1,7 @@
 "use server"
 
 import { randomBytes, randomUUID } from "node:crypto"
+import { put } from "@vercel/blob"
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
@@ -25,15 +26,26 @@ import { earnLoyalty } from "@/server/loyalty"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 import { notifyIntegrations } from "@/server/webhooks"
 import { ID } from "@/lib/api-v1"
+import { parseImageDataUrl } from "@/lib/image-data"
+import { deletePhoto, isOurPhoto, photosConfigured } from "@/server/product-photos"
+import { deliveryProblem, minimumFor, readStoreConfig, storeOpen, zoneFee } from "@/lib/store-config"
+import { allowsDecimals, lineTotal, validQuantity } from "@/lib/units"
 
 const PRO_ONLY = "La tienda online es parte del plan Pro."
+
+/** Portada subida por este negocio: se mira la ruta exacta del archivo, no si el texto aparece en alguna parte de la dirección. */
+function isOwnBanner(url: string, businessId: string) {
+  if (!isOurPhoto(url)) return false
+  const u = new URL(url)
+  return !u.search && !u.hash && !u.username && new RegExp(`^/tienda/${businessId}/[\\w-]+\\.(webp|jpg|png)$`).test(u.pathname)
+}
 
 /** El dueño o un administrador activa la tienda y elige su dirección y su WhatsApp. */
 export async function updateStoreSettings(input: StoreSettingsInput): Promise<ActionResult> {
   const ctx = await requireBusiness()
   const parsed = storeSettingsSchema.safeParse(input)
   if (!parsed.success) return validationError(parsed.error)
-  const { enabled, slug, whatsapp, title, message } = parsed.data
+  const { enabled, slug, whatsapp, title, message, config } = parsed.data
   try {
     assertCan(ctx, "settings:manage")
     if (!canUseFeature(ctx.business.plan, "store")) return { ok: false, message: PRO_ONLY }
@@ -50,16 +62,47 @@ export async function updateStoreSettings(input: StoreSettingsInput): Promise<Ac
       return { ok: false, message: "Ya cambiaste la dirección de tu tienda varias veces este mes. Escríbenos si necesitas otra." }
     }
     const old = current && current !== slug ? [...ctx.business.storeOldSlugs.filter((s) => s !== current && s !== slug), current] : undefined
+    const before = readStoreConfig(ctx.business.storeConfig)
+    if (config) {
+      if (!config.pickup && !config.delivery) return { ok: false, message: "Deja al menos una forma de entrega: retiro o despacho." }
+      if (new Set(config.zones.map((z) => z.id)).size !== config.zones.length) return { ok: false, message: "Hay zonas repetidas. Recarga la página." }
+      // Solo fotos que subió este negocio, y solo productos y personas suyas.
+      if (config.banner && config.banner !== before.banner && !isOwnBanner(config.banner, ctx.businessId)) return { ok: false, message: "Sube la foto de portada de nuevo." }
+      const [mine, team] = await Promise.all([
+        config.featured.length ? db.product.findMany({ where: { businessId: ctx.businessId, id: { in: config.featured } }, select: { id: true } }) : [],
+        config.bookingStaff.length ? db.businessMember.findMany({ where: { businessId: ctx.businessId, userId: { in: config.bookingStaff } }, select: { userId: true } }) : [],
+      ])
+      config.featured = [...new Set(config.featured)].filter((id) => mine.some((p) => p.id === id))
+      config.bookingStaff = [...new Set(config.bookingStaff)].filter((id) => team.some((m) => m.userId === id))
+    }
     await db.business.update({
       where: { id: ctx.businessId },
-      data: { storeEnabled: enabled, storeSlug: slug, storeWhatsapp: whatsapp, storeTitle: title ?? null, storeMessage: message ?? null, ...(old ? { storeOldSlugs: old } : {}) },
+      data: { ...(config ? { storeConfig: config } : {}), storeEnabled: enabled, storeSlug: slug, storeWhatsapp: whatsapp, storeTitle: title ?? null, storeMessage: message ?? null, ...(old ? { storeOldSlugs: old } : {}) },
     })
+    if (config && before.banner && before.banner !== config.banner && isOwnBanner(before.banner, ctx.businessId)) await deletePhoto(before.banner)
   } catch (error) {
     return toActionError(error)
   }
-  revalidatePath("/dashboard/configuracion")
+  revalidatePath("/dashboard", "layout")
   revalidatePath(`/tienda/${slug}`)
   return { ok: true, message: enabled ? "Tienda publicada" : "Tienda guardada (no está visible)" }
+}
+
+/** Sube la foto de portada (ya achicada en el celular). Se ve en la tienda recién al guardar los cambios. */
+export async function uploadStoreBanner(dataUrl: string): Promise<ActionResult<{ url: string }>> {
+  const ctx = await requireBusiness()
+  if (!photosConfigured()) return { ok: false, message: "Las fotos todavía no están activadas. Escríbenos y las activamos." }
+  const img = parseImageDataUrl(dataUrl, 1536 * 1024)
+  if ("error" in img) return { ok: false, message: img.error! }
+  try {
+    assertCan(ctx, "settings:manage")
+    if (!canUseFeature(ctx.business.plan, "store")) return { ok: false, message: PRO_ONLY }
+    if (!(await allowAttempt(`foto-tienda:${ctx.businessId}`, 30, 60 * 60_000))) return { ok: false, message: "Subiste muchas fotos seguidas. Espera un rato e intenta de nuevo." }
+    const blob = await put(`tienda/${ctx.businessId}/${randomUUID()}.${img.type === "image/png" ? "png" : img.type === "image/jpeg" ? "jpg" : "webp"}`, img.data, { access: "public", contentType: img.type, cacheControlMaxAge: 60 * 60 * 24 * 365 })
+    return { ok: true, data: { url: blob.url } }
+  } catch (error) {
+    return toActionError(error)
+  }
 }
 
 /**
@@ -75,7 +118,9 @@ export type WebOrderResult = {
   total: number
   /** Mesa reconocida (pedido desde la carta QR), o null. */
   table: string | null
-  items: { name: string; quantity: number; unitPrice: number }[]
+  items: { name: string; quantity: number; unitPrice: number; unit?: string }[]
+  /** Despacho: a dónde y cuánto cuesta (null: se conversa con el negocio). */
+  delivery: { address: string; zone: string | null; fee: number } | null
   /** Para el enlace de seguimiento (/pedido/<track>). */
   track: string
   /** El negocio cobra este pedido online al hacerlo: se va a pagar (y el aviso al negocio llega al pagarse). */
@@ -88,13 +133,14 @@ export type WebOrderQuote = {
   subtotal: number
   promos: { name: string; amount: number }[]
   coupon: { code: string; amount: number } | null
+  fee: number
   total: number
 }
 
 export async function createWebOrder(input: WebOrderInput): Promise<ActionResult<WebOrderResult | WebOrderQuote>> {
   const parsed = webOrderSchema.safeParse(input)
   if (!parsed.success) return validationError(parsed.error)
-  const { slug, customerName, customerPhone, customerEmail, note, items, website, couponCode, expectedTotal } = parsed.data
+  const { slug, customerName, customerPhone, customerEmail, note, address, zoneId, items, website, couponCode, expectedTotal } = parsed.data
   // Los robots llenan el campo oculto: no se guarda nada.
   if (website) return { ok: false, message: "No se pudo enviar el pedido." }
   try {
@@ -104,7 +150,7 @@ export async function createWebOrder(input: WebOrderInput): Promise<ActionResult
     }
     const business = await db.business.findUnique({
       where: { storeSlug: slug },
-      select: { id: true, storeEnabled: true, storeWhatsapp: true, plan: true, planExpiresAt: true, currency: true, timezone: true },
+      select: { id: true, storeEnabled: true, storeWhatsapp: true, storeConfig: true, plan: true, planExpiresAt: true, currency: true, timezone: true },
     })
     if (!business || !business.storeEnabled || !business.storeWhatsapp || !canUseFeature(effectivePlan(business), "store")) {
       return { ok: false, message: "Esta tienda no está recibiendo pedidos." }
@@ -112,25 +158,39 @@ export async function createWebOrder(input: WebOrderInput): Promise<ActionResult
     // Pedido desde la carta QR de una mesa: solo si es una mesa del local; se sirve en la mesa (sin despacho).
     const table = parsed.data.table && (await storeTables(business.id)).includes(parsed.data.table) ? parsed.data.table : null
     const delivery = table ? false : parsed.data.delivery
+    // Las reglas del negocio: cómo entrega, a qué zonas y si recibe pedidos con el local cerrado.
+    const config = readStoreConfig(business.storeConfig)
+    const problem = deliveryProblem(config, { delivery, zoneId, table: Boolean(table) })
+    if (problem) return { ok: false, message: problem }
+    if (delivery && (address ?? note ?? "").length < 5) return { ok: false, message: "Escribe la dirección para el despacho." }
+    const zone = delivery ? (config.zones.find((z) => z.id === zoneId) ?? null) : null
+    const opening = storeOpen(config.hours, new Date(), business.timezone)
+    if (!table && opening && !opening.open && !config.ordersWhenClosed) return { ok: false, message: `Ahora no se reciben pedidos. ${opening.label}.` }
     const ids = [...new Set(items.map((i) => i.productId))]
     if (ids.length !== items.length) return { ok: false, message: "Hay productos repetidos en el pedido." }
     const products = await db.product.findMany({
-      where: { businessId: business.id, id: { in: ids }, active: true, price: { gt: 0 } },
-      select: { id: true, name: true, price: true, stock: true, trackStock: true, comboItems: COMBO_STOCK },
+      where: { businessId: business.id, id: { in: ids }, active: true, isService: false, price: { gt: 0 } },
+      select: { id: true, name: true, price: true, saleUnit: true, stock: true, trackStock: true, comboItems: COMBO_STOCK },
     })
     const byId = new Map(products.map((p) => [p.id, p]))
     const lines = items.map((i) => ({ product: byId.get(i.productId), quantity: i.quantity }))
     if (lines.some((l) => !l.product)) return { ok: false, message: "Un producto ya no está disponible. Recarga la página." }
+    const odd = lines.find((l) => !validQuantity(l.quantity, l.product!.saleUnit))
+    if (odd) return { ok: false, message: `Revisa la cantidad de ${odd.product!.name}.` }
     const short = lines.find((l) => (availableStock(l.product!) ?? Infinity) < l.quantity)
     if (short) {
       return { ok: false, message: `De ${short.product!.name} quedan ${availableStock(short.product!)}. Ajusta la cantidad.` }
     }
-    const orderItems = lines.map((l) => ({ productId: l.product!.id, name: l.product!.name, quantity: l.quantity, unitPrice: l.product!.price }))
-    const subtotal = orderItems.reduce((s, i) => s + i.quantity * i.unitPrice, 0)
+    const orderItems = lines.map((l) => ({ productId: l.product!.id, name: l.product!.name, quantity: l.quantity, unitPrice: l.product!.price, unit: l.product!.saleUnit }))
+    const subtotal = orderItems.reduce((s, i) => s + lineTotal(i.quantity, i.unitPrice), 0)
     if (subtotal > MAX_TOTAL) return { ok: false, message: "El pedido es demasiado grande." }
     // Promociones de la tienda y cupón: siempre se calculan aquí, nunca se confía en lo que manda el navegador.
     const plan = effectivePlan(business)
     const promo = await promotionsFor({ businessId: business.id, timezone: business.timezone, business: { plan } }, orderItems, "online")
+    const minimum = table ? 0 : minimumFor(config, zone)
+    if (subtotal - promo.discount < minimum) {
+      return { ok: false, message: `La compra mínima${zone ? ` para ${zone.name}` : ""} es de ${formatMoney(minimum, business.currency)}.` }
+    }
     let coupon: { id: string; code: string; amount: number; maxUses: number | null } | null = null
     if (couponCode && canUseFeature(plan, "promos")) {
       const found = await findCoupon(business.id, couponCode)
@@ -139,13 +199,15 @@ export async function createWebOrder(input: WebOrderInput): Promise<ActionResult
       if (base < found.coupon.minTotal) return { ok: false, message: `El cupón ${found.coupon.code} es para compras desde ${formatMoney(found.coupon.minTotal, business.currency)}.` }
       coupon = { id: found.coupon.id, code: found.coupon.code, amount: couponAmount(found.coupon, base), maxUses: found.coupon.maxUses }
     }
-    const total = subtotal - promo.discount - (coupon?.amount ?? 0)
+    const goods = subtotal - promo.discount - (coupon?.amount ?? 0)
+    const fee = zone ? zoneFee(zone, goods) : 0
+    const total = goods + fee
     // Si una promoción terminó (o empezó) mientras el cliente miraba, no se crea el pedido: se le muestra
     // el total real y él decide si lo envía igual.
     if (expectedTotal !== undefined && expectedTotal !== total) {
       return {
         ok: true,
-        data: { changed: true, subtotal, promos: promo.applied.map((a) => ({ name: a.name, amount: a.amount })), coupon: coupon ? { code: coupon.code, amount: coupon.amount } : null, total },
+        data: { changed: true, subtotal, promos: promo.applied.map((a) => ({ name: a.name, amount: a.amount })), coupon: coupon ? { code: coupon.code, amount: coupon.amount } : null, fee, total },
       }
     }
     // Lo fija el negocio: todo pagado online, solo los despachos, o al retirar o recibir.
@@ -168,6 +230,9 @@ export async function createWebOrder(input: WebOrderInput): Promise<ActionResult
           delivery,
           table,
           note: note ?? null,
+          address: delivery ? (address ?? null) : null,
+          zoneName: zone?.name ?? null,
+          deliveryFee: fee,
           items: orderItems,
           total,
           promoDiscount: promo.discount,
@@ -181,7 +246,7 @@ export async function createWebOrder(input: WebOrderInput): Promise<ActionResult
         select: { id: true, trackToken: true },
       })
     })
-    const count = orderItems.reduce((s, i) => s + i.quantity, 0)
+    const count = orderItems.reduce((s, i) => s + (allowsDecimals(i.unit) ? 1 : i.quantity), 0)
     // Confirmación al cliente con su enlace de seguimiento (si se paga online, llega al pagarse).
     if (customerEmail && !paymentRequired) after(() => sendOrderConfirmation(order.id, false).catch((e) => console.error("[pedido] correo", e)))
     // Si hay que pagarlo online, el aviso al negocio llega cuando se paga (no por pedidos que nadie pagó).
@@ -204,7 +269,8 @@ export async function createWebOrder(input: WebOrderInput): Promise<ActionResult
         coupon: coupon ? { code: coupon.code, amount: coupon.amount } : null,
         total,
         table,
-        items: orderItems.map(({ name, quantity, unitPrice }) => ({ name, quantity, unitPrice })),
+        items: orderItems.map(({ name, quantity, unitPrice, unit }) => ({ name, quantity, unitPrice, unit })),
+        delivery: delivery ? { address: address ?? "", zone: zone?.name ?? null, fee } : null,
         track: order.trackToken,
         payNow: paymentRequired,
       },
@@ -215,7 +281,10 @@ export async function createWebOrder(input: WebOrderInput): Promise<ActionResult
   }
 }
 
-type OrderItem = { productId: string; name: string; quantity: number; unitPrice: number }
+type OrderItem = { productId: string; name: string; quantity: number; unitPrice: number; unit?: string }
+
+/** El despacho cobrado, como una línea más de la venta (no es un producto: no mueve stock). */
+const deliveryLabel = (o: { zoneName: string | null }) => `Despacho${o.zoneName ? ` a ${o.zoneName}` : ""}`
 
 async function loadOrder(businessId: string, id: string) {
   const order = await db.webOrder.findFirst({ where: { id, businessId, status: "NEW" } })
@@ -271,7 +340,10 @@ export async function acceptWebOrderAsSale(id: string, paymentMethod: z.input<ty
     if (!order) return { ok: false, message: HANDLED }
     const lines = await buildLines(
       ctx,
-      order.items.map((i) => ({ productId: i.productId, description: i.name, quantity: i.quantity, unitPrice: i.unitPrice })),
+      [
+        ...order.items.map((i) => ({ productId: i.productId as string | undefined, description: i.name, quantity: i.quantity, unitPrice: i.unitPrice })),
+        ...(order.deliveryFee ? [{ productId: undefined, description: deliveryLabel(order), quantity: 1, unitPrice: order.deliveryFee }] : []),
+      ],
     )
     if (!lines) return { ok: false, message: "Un producto del pedido ya no existe. Regístralo como venta a mano." }
     await db.$transaction(async (tx) => {
@@ -291,7 +363,7 @@ export async function acceptWebOrderAsSale(id: string, paymentMethod: z.input<ty
         },
       })
       await applyStock(tx, ctx, sale.id, lines, "Pedido web")
-      await earnLoyalty(tx, ctx, sale.id, customerId, order.total)
+      await earnLoyalty(tx, ctx, sale.id, customerId, order.total - order.deliveryFee)
       // Qué promociones y cupón tuvo el pedido, para los reportes.
       const promos = Array.isArray(order.promos) ? (order.promos as { promotionId: string; name: string; amount: number }[]) : []
       await linkPromotions(tx, sale.id, [
@@ -321,8 +393,12 @@ export async function acceptWebOrderAsComanda(id: string): Promise<ActionResult>
     }
     const order = await loadOrder(ctx.businessId, id)
     if (!order) return { ok: false, message: HANDLED }
+    if (order.items.some((i) => !Number.isInteger(i.quantity))) return { ok: false, message: "Este pedido lleva productos por peso: regístralo como venta." }
     const note = order.table ? "Pedido desde la carta" : order.delivery ? "Despacho" : "Para retirar"
-    const lines = order.items.map((i) => ({
+    const lines = [
+      ...order.items,
+      ...(order.deliveryFee ? [{ productId: null, name: deliveryLabel(order), quantity: 1, unitPrice: order.deliveryFee }] : []),
+    ].map((i) => ({
       id: randomUUID(),
       productId: i.productId,
       description: i.name,

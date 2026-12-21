@@ -1,5 +1,6 @@
 "use server"
 
+import { randomBytes } from "node:crypto"
 import { headers } from "next/headers"
 import { after } from "next/server"
 import { z } from "zod"
@@ -30,7 +31,7 @@ export async function getBookingSlots(input: { slug: string; productId: string; 
   const b = await getBookableBusiness(slug)
   if (!b) return { ok: false, message: NOT_AVAILABLE }
   if (!bookableDays(b).includes(day)) return { ok: true, data: { times: [] } }
-  const [services, staff] = await Promise.all([bookableServices(b.id), bookableStaff(b.id)])
+  const [services, staff] = await Promise.all([bookableServices(b.id), bookableStaff(b.id, b.config.bookingStaff)])
   const service = services.find((s) => s.id === productId)
   if (!service) return { ok: false, message: "Ese servicio ya no está disponible." }
   if (staffId && !staff.some((s) => s.id === staffId)) return { ok: false, message: "Esa persona ya no atiende aquí." }
@@ -58,7 +59,7 @@ const bookingSchema = z.object({
 /** El cliente reserva su hora desde la página del negocio. Se revisa de nuevo que la hora siga libre. */
 export async function createBooking(
   input: z.input<typeof bookingSchema>,
-): Promise<ActionResult<{ code: string; serviceName: string; staffName: string | null; dayLabel: string; time: string; whatsapp: string; businessName: string }>> {
+): Promise<ActionResult<{ code: string; /** Enlace para ver, cambiar o cancelar la hora. */ manage: string; confirmed: boolean; serviceName: string; staffName: string | null; dayLabel: string; time: string; whatsapp: string; businessName: string }>> {
   const parsed = bookingSchema.safeParse(input)
   if (!parsed.success) return validationError(parsed.error)
   const d = parsed.data
@@ -70,7 +71,7 @@ export async function createBooking(
   const b = await getBookableBusiness(d.slug)
   if (!b) return { ok: false, message: NOT_AVAILABLE }
   if (!bookableDays(b).includes(d.day)) return { ok: false, message: "Ese día no hay atención. Elige otro." }
-  const [services, staff] = await Promise.all([bookableServices(b.id), bookableStaff(b.id)])
+  const [services, staff] = await Promise.all([bookableServices(b.id), bookableStaff(b.id, b.config.bookingStaff)])
   const service = services.find((s) => s.id === d.productId)
   if (!service) return { ok: false, message: "Ese servicio ya no está disponible." }
   if (d.staffId && !staff.some((s) => s.id === d.staffId)) return { ok: false, message: "Esa persona ya no atiende aquí." }
@@ -82,6 +83,13 @@ export async function createBooking(
   const result = await db.$transaction(async (tx) => {
     // El mismo candado que la Agenda del negocio: dos personas no pueden tomar la misma hora.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"agenda:" + b.id}))`
+    // La misma persona no toma dos horas encimadas (por ejemplo, si envía el formulario dos veces).
+    const digits = d.customerPhone.replace(/\D/g, "").slice(-8)
+    const same = await tx.appointment.findMany({
+      where: { businessId: b.id, status: { in: ["SCHEDULED", "CONFIRMED"] }, startAt: { lt: endAt }, endAt: { gt: startAt }, customerPhone: { not: null } },
+      select: { customerPhone: true },
+    })
+    if (same.some((a) => a.customerPhone!.replace(/\D/g, "").slice(-8) === digits)) return "DUPLICATE" as const
     const slot = (await freeSlots(tx, b, d.day, service.durationMin!, staff.map((s) => s.id), d.staffId)).find((s) => s.time === d.time)
     if (!slot) return null
     const staffId = slot.staffIds[0]
@@ -100,11 +108,14 @@ export async function createBooking(
         endAt,
         note: d.note ?? null,
         source: "ONLINE",
+        status: b.config.bookingAutoConfirm ? "CONFIRMED" : "SCHEDULED",
+        manageToken: randomBytes(18).toString("base64url"),
       },
-      select: { id: true },
+      select: { id: true, manageToken: true },
     })
-    return { id: a.id, staffId }
+    return { id: a.id, manage: a.manageToken!, staffId }
   })
+  if (result === "DUPLICATE") return { ok: false, message: "Ya tienes una reserva a esa hora con este teléfono." }
   if (!result) return { ok: false, message: "Alguien acaba de tomar esa hora. Elige otra, por favor." }
 
   const staffName = staff.find((s) => s.id === result.staffId)?.name ?? null
@@ -123,6 +134,8 @@ export async function createBooking(
     message: "Hora reservada",
     data: {
       code: result.id.slice(-5).toUpperCase(),
+      manage: result.manage,
+      confirmed: b.config.bookingAutoConfirm,
       serviceName: service.name,
       staffName: staffName ? staffName.split(" ")[0] : null,
       dayLabel,

@@ -190,6 +190,8 @@ model Business {
   /// Título de la franja de bienvenida de la tienda (ej.: "Pide desde tu casa"). Null: el texto por defecto.
   storeTitle             String?
   storeMessage           String?
+  /// Diseño, secciones, horario, despacho y reglas de la tienda (ver src/lib/store-config.ts). Null: lo de siempre.
+  storeConfig            Json?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
@@ -261,6 +263,8 @@ model Business {
   sellerCommissions SellerCommission[]
   planPayments      SubscriptionPayment[]
   supportTickets    SupportTicket[]
+  productLots       ProductLot[]
+  storeEvents       StoreEvent[]
 
   @@index([sellerId])
   @@map("business")
@@ -407,7 +411,10 @@ model Product {
   benefits       String?
   /// Foto del producto (Vercel Blob, ya achicada en el celular). Se muestra en la tienda online, al vender y en Productos.
   imageUrl       String?
-  /// Próximo vencimiento del stock (para avisar lo que está por vencer).
+  /// Más fotos del producto para su ficha en la tienda (la principal es imageUrl).
+  gallery        String[]  @default([])
+  /// Próximo vencimiento del stock (para avisar lo que está por vencer). Si usa lotes, la base de datos lo mantiene
+  /// con la fecha del que vence antes.
   expiresAt      DateTime?
   /// Servicio (corte, consulta, clase…): no lleva stock, se agenda y se reserva. Los productos son lo demás.
   isService      Boolean   @default(false)
@@ -436,6 +443,7 @@ model Product {
   inCombos     ComboItem[]         @relation("ComboComponent")
   priceChanges PriceChange[]
   orderItems   PurchaseOrderItem[]
+  lots         ProductLot[]
 
   @@unique([businessId, sku])
   @@index([businessId, active])
@@ -637,6 +645,27 @@ model Supplier {
 
 // ─── Inventario ─────────────────────────────────────────────────────────────
 
+/// Una parte del stock con su fecha de vencimiento. Cuando baja `product.stock` (venta, merma, transformación…), un
+/// disparador de la base de datos descuenta lo que corresponde: primero lo sin fecha y después lo que vence antes.
+model ProductLot {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// Número de lote del envase (opcional).
+  code       String?
+  expiresAt  DateTime
+  /// Cuánto llegó y cuánto queda.
+  quantity   Float
+  remaining  Float
+  createdAt  DateTime @default(now())
+
+  @@index([productId, expiresAt])
+  @@index([businessId, expiresAt])
+  @@map("product_lot")
+}
+
 model InventoryMovement {
   id               String                @id @default(cuid())
   businessId       String
@@ -819,6 +848,8 @@ model Appointment {
   remindedAt    DateTime?
   /// APP (la agendó el negocio) u ONLINE (la reservó el cliente en la página del negocio).
   source        String            @default("APP")
+  /// Enlace del cliente (/reserva/<manageToken>) para ver, cambiar o cancelar su hora.
+  manageToken   String?           @unique
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
 
@@ -954,6 +985,10 @@ model WebOrder {
   stage           WebOrderStage @default(RECEIVED)
   /// Cuándo pasó a cada etapa: { PREPARING: iso, READY: iso, DELIVERED: iso }.
   stageTimes      Json?
+  /// Despacho: dirección, zona elegida y su costo (el total ya lo incluye).
+  address         String?
+  zoneName        String?
+  deliveryFee     Int           @default(0)
   /// Hay que pagarlo online antes de atenderlo (según lo que eligió el negocio): mientras no se pague, espera aparte.
   paymentRequired Boolean       @default(false)
 
@@ -1958,6 +1993,9 @@ model Recipe {
   name        String
   /// Cuántas unidades salen de la receta.
   yieldUnits  Int          @default(1)
+  /// Cuánto pesa o mide todo lo que sale (para usar una parte dentro de otra receta: 500 g de masa).
+  batchQty    Float?
+  batchUnit   String?
   /// Porcentaje adicional sobre el costo (mano de obra, gas, luz…).
   overheadPct Float        @default(0)
   /// Porcentaje de ganancia sobre el costo total.
@@ -1965,7 +2003,9 @@ model Recipe {
   /// Producto del catálogo al que se le pasó el precio y el costo.
   productId   String?
   product     Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
-  items       RecipeItem[]
+  items       RecipeItem[] @relation("RecipeItems")
+  /// Recetas que llevan esta como ingrediente.
+  usedIn      RecipeItem[] @relation("SubRecipe")
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
@@ -1974,17 +2014,21 @@ model Recipe {
 }
 
 model RecipeItem {
-  id         String         @id @default(cuid())
-  recipeId   String
-  recipe     Recipe         @relation(fields: [recipeId], references: [id], onDelete: Cascade)
-  materialId String
+  id          String          @id @default(cuid())
+  recipeId    String
+  recipe      Recipe          @relation("RecipeItems", fields: [recipeId], references: [id], onDelete: Cascade)
+  /// Un ingrediente es un material o el resultado de otra receta (sub-receta), nunca los dos.
+  materialId  String?
   /// Si se borra el material, se quita de las recetas.
-  material   RecipeMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
-  quantity   Float
+  material    RecipeMaterial? @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  quantity    Float
+  subRecipeId String?
+  subRecipe   Recipe?         @relation("SubRecipe", fields: [subRecipeId], references: [id], onDelete: Cascade)
   /// Medida en que se anotó (compatible con la del material: g/kg, ml/l o u).
-  unit       String
+  unit        String
 
   @@index([recipeId])
+  @@index([subRecipeId])
   @@index([materialId])
   @@map("recipe_item")
 }
@@ -2456,4 +2500,28 @@ model PaymentDeposit {
 
   @@index([businessId, date])
   @@map("payment_deposit")
+}
+
+enum StoreEventKind {
+  VIEW
+  PRODUCT
+  CART
+  CHECKOUT
+}
+
+/// Visitas de la tienda online. Sin cookies ni IP: "visitor" es una huella anónima que cambia cada día.
+model StoreEvent {
+  id         String         @id @default(cuid())
+  businessId String
+  business   Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  kind       StoreEventKind
+  productId  String?
+  visitor    String
+  source     String?
+  device     String?
+  createdAt  DateTime       @default(now())
+
+  @@index([businessId, createdAt])
+  @@index([businessId, visitor, kind, createdAt])
+  @@map("store_event")
 }

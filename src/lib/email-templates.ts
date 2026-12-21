@@ -1,6 +1,7 @@
 import "server-only"
 import { getAppUrl } from "@/lib/app-url"
 import { formatMoney } from "@/lib/currency"
+import { lineTotal, quantityText } from "@/lib/units"
 import { WHATSAPP } from "@/lib/contact"
 
 // Plantillas HTML de correo. Usan tablas y estilos en línea porque los clientes de correo
@@ -940,7 +941,9 @@ export function orderConfirmationEmail(d: {
   customerName: string
   businessName: string
   code: string
-  items: { name: string; quantity: number; unitPrice: number }[]
+  items: { name: string; quantity: number; unitPrice: number; unit?: string }[]
+  /** Costo del despacho (ya va en el total). */
+  fee?: number
   total: number
   currency: string
   /** "Despacho a domicilio", "Retiro en el local" o la mesa. */
@@ -962,8 +965,8 @@ export function orderConfirmationEmail(d: {
       h1(d.paid ? "¡Recibimos tu pedido y tu pago!" : "¡Recibimos tu pedido!"),
       p(`${escapeHtml(hello)}, ${business} recibió tu pedido <strong>n.º ${escapeHtml(d.code)}</strong>.`),
       `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 8px;">${d.items
-        .map((i) => statRow(`${i.quantity} × ${escapeHtml(i.name)}`, money(i.quantity * i.unitPrice)))
-        .join("")}${statRow("<strong>Total</strong>", money(d.total))}</table>`,
+        .map((i) => statRow(escapeHtml(quantityText(i.quantity, i.unit, i.name)), money(lineTotal(i.quantity, i.unitPrice))))
+        .join("")}${d.fee ? statRow("Despacho", money(d.fee)) : ""}${statRow("<strong>Total</strong>", money(d.total))}</table>`,
       p(`${escapeHtml(d.delivery)}${d.paid ? " · Pagado con Mercado Pago" : ""}`),
       button(d.trackUrl, "Ver en qué va mi pedido"),
       small(`En ese enlace ves si tu pedido está recibido, en preparación, listo o en camino, y entregado. Se actualiza solo.${d.whatsappUrl ? ` Si tienes dudas, <a href="${d.whatsappUrl}" style="color:${MUTED};">escríbele a ${business} por WhatsApp</a>.` : ""}`),
@@ -973,7 +976,7 @@ export function orderConfirmationEmail(d: {
   })
   const text = [
     `${hello}, ${d.businessName} recibió tu pedido n.º ${d.code}${d.paid ? " y tu pago" : ""}.`,
-    d.items.map((i) => `${i.quantity} × ${i.name}: ${money(i.quantity * i.unitPrice)}`).join("\n"),
+    [...d.items.map((i) => `${quantityText(i.quantity, i.unit, i.name)}: ${money(lineTotal(i.quantity, i.unitPrice))}`), ...(d.fee ? [`Despacho: ${money(d.fee)}`] : [])].join("\n"),
     `Total: ${money(d.total)}`,
     d.delivery,
     `Ve en qué va tu pedido: ${d.trackUrl}`,

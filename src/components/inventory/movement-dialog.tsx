@@ -15,7 +15,7 @@ import { formatNumber } from "@/lib/currency"
 import { cn } from "@/lib/utils"
 import { createInventoryMovement } from "@/server/actions/inventory"
 
-export type MovementProduct = { id: string; name: string; stock: number; trackStock: boolean; codes?: string[]; saleUnit?: string }
+export type MovementProduct = { id: string; name: string; stock: number; trackStock: boolean; codes?: string[]; saleUnit?: string; /** Lotes con stock, primero el que vence antes ("AAAA-MM-DD"). */ lots?: { id: string; code: string | null; remaining: number; date: string }[] }
 type MovementType = "IN" | "OUT" | "ADJUSTMENT" | "WASTE"
 
 const TYPES: { value: MovementType; label: string; help: string; icon: typeof Plus }[] = [
@@ -32,6 +32,7 @@ export function MovementDialog({
   products,
   defaultProductId,
   defaultType = "IN",
+  defaultLotId,
   compact = false,
   label,
   allowWaste = true,
@@ -41,6 +42,8 @@ export function MovementDialog({
   products: MovementProduct[]
   defaultProductId?: string
   defaultType?: MovementType
+  /** Lote del que sale (para botar uno en particular). */
+  defaultLotId?: string
   /** Botón pequeño para usar dentro de una fila de producto. */
   compact?: boolean
   /** Texto del botón compacto. */
@@ -51,9 +54,14 @@ export function MovementDialog({
   const [type, setType] = React.useState<MovementType>(defaultType)
   const [quantity, setQuantity] = React.useState("")
   const [reason, setReason] = React.useState(defaultType === "WASTE" ? WASTE_REASONS[0] : "")
+  const [expiresAt, setExpiresAt] = React.useState("")
+  const [lotCode, setLotCode] = React.useState("")
+  const [lotId, setLotId] = React.useState(defaultLotId ?? "")
   const [pending, startTransition] = React.useTransition()
 
   const product = products.find((p) => p.id === productId)
+  const lots = type === "OUT" || type === "WASTE" ? (product?.lots ?? []) : []
+  const lot = lots.find((l) => l.id === lotId)
   const qty = quantity === "" ? 0 : (parseQuantity(quantity, product?.saleUnit) ?? 0)
   const stockText = (n: number) => (allowsDecimals(product?.saleUnit) ? formatQuantity(n, product?.saleUnit) : `${formatNumber(n)} unidades`)
   const result = product
@@ -68,6 +76,9 @@ export function MovementDialog({
     setProductId(defaultProductId ?? "")
     setType(defaultType)
     setQuantity("")
+    setExpiresAt("")
+    setLotCode("")
+    setLotId(defaultLotId ?? "")
     setReason(defaultType === "WASTE" ? WASTE_REASONS[0] : "")
   }
 
@@ -75,8 +86,9 @@ export function MovementDialog({
     e.preventDefault()
     if (!productId) return toast.error("Elige un producto")
     if (quantity === "" || (type !== "ADJUSTMENT" && qty <= 0)) return toast.error("Ingresa la cantidad")
+    if (lot && qty > lot.remaining) return toast.error(`De ese lote quedan ${stockText(lot.remaining)}`)
     startTransition(async () => {
-      const r = await createInventoryMovement({ productId, type, quantity: qty, reason })
+      const r = await createInventoryMovement({ productId, type, quantity: qty, reason, ...(type === "IN" ? { expiresAt, lotCode: expiresAt ? lotCode : "" } : { lotId: lot?.id }) })
       if (!r.ok) return void toast.error(r.message)
       toast.success(r.message ?? "Movimiento registrado")
       setOpen(false)
@@ -173,6 +185,24 @@ export function MovementDialog({
               </div>
             </Field>
           ) : null}
+          {lots.length ? (
+            <Field label="¿De cuál sale?">
+              <div role="radiogroup" aria-label="De qué lote sale" className="grid gap-2">
+                {[...lots, null].map((l) => (
+                  <button
+                    key={l?.id ?? "auto"}
+                    type="button"
+                    role="radio"
+                    aria-checked={(lot?.id ?? "") === (l?.id ?? "")}
+                    onClick={() => setLotId(l?.id ?? "")}
+                    className={cn("rounded-lg border bg-card px-3 py-2 text-left text-sm hover:border-primary/50", (lot?.id ?? "") === (l?.id ?? "") && "border-primary bg-accent text-accent-foreground ring-1 ring-primary")}
+                  >
+                    {l ? `Vence el ${l.date.split("-").reverse().join("-")}${l.code ? `, lote ${l.code}` : ""}: quedan ${stockText(l.remaining)}` : "No sé: descontar en el orden normal"}
+                  </button>
+                ))}
+              </div>
+            </Field>
+          ) : null}
           <div className="grid grid-cols-2 gap-3">
             <Field label={type === "ADJUSTMENT" ? (allowsDecimals(product?.saleUnit) ? "¿Cuánto contaste?" : "¿Cuántas unidades contaste?") : "Cantidad"} htmlFor="mv-qty">
               <div className="relative">
@@ -193,6 +223,18 @@ export function MovementDialog({
               <Input id="mv-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={120} className="h-10" />
             </Field>
           </div>
+          {type === "IN" ? (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Vence el" htmlFor="mv-exp" optional>
+                <Input id="mv-exp" type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} className="h-10" />
+              </Field>
+              {expiresAt ? (
+                <Field label="N° de lote" htmlFor="mv-lot" optional>
+                  <Input id="mv-lot" value={lotCode} onChange={(e) => setLotCode(e.target.value)} maxLength={40} className="h-10" />
+                </Field>
+              ) : null}
+            </div>
+          ) : null}
           {product && quantity !== "" && result !== null ? (
             <p
               className={cn(

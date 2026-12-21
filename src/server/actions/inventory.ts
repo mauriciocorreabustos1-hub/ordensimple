@@ -6,6 +6,7 @@ import { formatNumber } from "@/lib/currency"
 import { canUseFeature } from "@/lib/plans"
 import { formatQuantity, roundQuantity, SALE_UNIT_INFO, saleUnitOf, validQuantity } from "@/lib/units"
 import { inventoryMovementSchema, type InventoryMovementInput } from "@/lib/validations"
+import { addLot, lotDate } from "@/server/lots"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -15,7 +16,7 @@ export async function createInventoryMovement(input: InventoryMovementInput): Pr
   const ctx = await requireBusiness()
   const parsed = inventoryMovementSchema.safeParse(input)
   if (!parsed.success) return validationError(parsed.error)
-  const { productId, type, quantity, reason } = parsed.data
+  const { productId, type, quantity, reason, expiresAt, lotCode, lotId } = parsed.data
 
   if (type !== "ADJUSTMENT" && quantity <= 0) return { ok: false, message: "Ingresa una cantidad mayor a 0." }
 
@@ -49,13 +50,19 @@ export async function createInventoryMovement(input: InventoryMovementInput): Pr
 
     if (delta === 0) return { ok: true, message: "El stock ya coincide con tu conteo" }
 
-    await db.$transaction([
-      db.product.update({
+    const lotFailed = await db.$transaction(async (tx) => {
+      // Si se dice de qué lote sale, se descuenta de ese (y no del que vence antes).
+      if (lotId && delta < 0 && type !== "ADJUSTMENT") {
+        const { count } = await tx.productLot.updateMany({ where: { id: lotId, productId: product.id, businessId: ctx.businessId, remaining: { gte: quantity } }, data: { remaining: { decrement: quantity } } })
+        if (!count) return true
+      }
+      await tx.product.update({
         where: { id: product.id },
         // Registrar un movimiento activa el control de stock si estaba apagado.
         data: { stock: { increment: delta }, trackStock: true },
-      }),
-      db.inventoryMovement.create({
+      })
+      if (type === "IN" && expiresAt) await addLot(tx, ctx.businessId, product.id, { quantity, expiresAt: lotDate(expiresAt, ctx.timezone), code: lotCode })
+      await tx.inventoryMovement.create({
         data: {
           businessId: ctx.businessId,
           productId: product.id,
@@ -66,8 +73,10 @@ export async function createInventoryMovement(input: InventoryMovementInput): Pr
           reason: reason ?? DEFAULT_REASON[type],
           createdById: ctx.user.id,
         },
-      }),
-    ])
+      })
+      return false
+    })
+    if (lotFailed) return { ok: false, message: "En ese lote no queda esa cantidad. Revisa o elige otro." }
   } catch (error) {
     return toActionError(error)
   }

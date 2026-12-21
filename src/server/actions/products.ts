@@ -211,10 +211,12 @@ export async function updateProduct(id: string, input: ProductInput): Promise<Ac
     const prepared = await prepareCodes(ctx, codes, data.sku, current.id)
     if ("error" in prepared) return { ok: false, message: prepared.error! }
     const categoryId = await resolveCategory(ctx, categoryName)
+    const lots = await db.productLot.count({ where: { productId: current.id, businessId: ctx.businessId, remaining: { gt: 0 } } })
     await db.$transaction(async (tx) => {
       await tx.product.update({
         where: { id: current.id },
-        data: { ...data, sku: prepared.sku, expiresAt: expiryDate(data.expiresAt, ctx.timezone), categoryId },
+        // Con lotes, el próximo vencimiento lo dan ellos: no se cambia desde aquí.
+        data: { ...data, sku: prepared.sku, expiresAt: lots ? undefined : expiryDate(data.expiresAt, ctx.timezone), categoryId },
       })
       const after = { cost: data.cost, price: data.price }
       await recordPriceChange(tx, ctx.businessId, current, after, "Edición", { userId: ctx.user.id })
@@ -285,11 +287,11 @@ export async function deleteProduct(id: string): Promise<ActionResult> {
     const inCombo = await db.comboItem.findFirst({ where: { businessId: ctx.businessId, productId: parsedId.data }, select: { combo: { select: { name: true } } } })
     if (inCombo) return { ok: false, message: `Este producto es parte del combo “${inCombo.combo.name}”. Quítalo del combo o desactívalo.` }
     // Las ventas antiguas conservan el nombre y precio; solo pierden el vínculo con el producto.
-    const photo = await db.product.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { imageUrl: true } })
+    const photo = await db.product.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { imageUrl: true, gallery: true } })
     const { count } = await db.product.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId } })
     if (count === 0) return { ok: false, message: "Producto no encontrado." }
     // Su foto ya no se usa: se borra para no pagar por guardarla.
-    await deletePhoto(photo?.imageUrl)
+    for (const url of [photo?.imageUrl, ...(photo?.gallery ?? [])]) await deletePhoto(url)
   } catch (error) {
     return toActionError(error)
   }

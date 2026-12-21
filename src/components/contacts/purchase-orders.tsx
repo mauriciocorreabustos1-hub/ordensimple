@@ -341,7 +341,7 @@ function ReceiveForm({ order, currency, timezone, chargesVat, onDone }: { order:
   const [items, setItems] = React.useState(() =>
     order.items.map((i) => {
       const left = roundQuantity(Math.max(0, i.quantity - i.received), i.unit)
-      return { ...i, left, now: left }
+      return { ...i, left, now: left, dated: false, expiresAt: "", lotCode: "" }
     }),
   )
   const [payment, setPayment] = React.useState<(typeof PAYMENTS)[number]["value"]>("PENDING")
@@ -354,7 +354,7 @@ function ReceiveForm({ order, currency, timezone, chargesVat, onDone }: { order:
   const [pending, startTransition] = React.useTransition()
   const total = items.reduce((s, i) => s + lineTotal(i.now, i.unitCost), 0)
   const missing = items.some((i) => i.now + 1e-9 < i.left)
-  const set = (id: string, patch: { now?: number; unitCost?: number }) => setItems((l) => l.map((i) => (i.id === id ? { ...i, ...patch } : i)))
+  const set = (id: string, patch: { now?: number; unitCost?: number; dated?: boolean; expiresAt?: string; lotCode?: string }) => setItems((l) => l.map((i) => (i.id === id ? { ...i, ...patch } : i)))
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -362,7 +362,7 @@ function ReceiveForm({ order, currency, timezone, chargesVat, onDone }: { order:
     startTransition(async () => {
       const invoiced = chargesVat && hasInvoice && payment !== "NONE"
       const r = await receivePurchaseOrder(order.id, {
-        items: items.map((i) => ({ id: i.id, received: i.now, unitCost: i.unitCost })),
+        items: items.map((i) => ({ id: i.id, received: i.now, unitCost: i.unitCost, ...(i.dated && i.expiresAt ? { expiresAt: i.expiresAt, lotCode: i.lotCode } : {}) })),
         updateCosts,
         close: close && missing,
         payment,
@@ -390,6 +390,22 @@ function ReceiveForm({ order, currency, timezone, chargesVat, onDone }: { order:
             </div>
             <QuantityInput unit={i.unit} value={i.now} onValueChange={(now) => set(i.id, { now })} aria-label={`Cuánto llegó de ${i.description}`} />
             <MoneyInput value={i.unitCost} onValueChange={(unitCost) => set(i.id, { unitCost })} currency={currency} aria-label={`Costo de ${i.description}`} />
+            {i.productId && i.now > 0 ? (
+              i.dated ? (
+                <div className="col-span-full grid grid-cols-2 gap-2">
+                  <Field label="Vence el" htmlFor={`rc-exp-${i.id}`}>
+                    <Input id={`rc-exp-${i.id}`} type="date" value={i.expiresAt} onChange={(e) => set(i.id, { expiresAt: e.target.value })} className="h-10" />
+                  </Field>
+                  <Field label="N° de lote" htmlFor={`rc-lot-${i.id}`} optional>
+                    <Input id={`rc-lot-${i.id}`} value={i.lotCode} onChange={(e) => set(i.id, { lotCode: e.target.value })} maxLength={40} className="h-10" />
+                  </Field>
+                </div>
+              ) : (
+                <button type="button" onClick={() => set(i.id, { dated: true })} className="col-span-full justify-self-start text-xs font-medium text-primary hover:underline">
+                  Anotar cuándo vence
+                </button>
+              )
+            ) : null}
           </li>
         ))}
         <li className="flex justify-between gap-3 p-3 text-sm font-semibold">

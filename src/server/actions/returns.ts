@@ -8,8 +8,9 @@ import { db } from "@/lib/db"
 import { formatMoney } from "@/lib/currency"
 import { businessManagers, sendPush } from "@/server/push"
 import { canApproveDiscounts } from "@/lib/roles"
-import { idSchema, returnRequestSchema, type ReturnRequestInput } from "@/lib/validations"
-import { roundStock, type Tx } from "@/server/sale-core"
+import { exchangeSchema, idSchema, returnRequestSchema, type ExchangeInput, type ReturnRequestInput } from "@/lib/validations"
+import { unitPriceFor } from "@/lib/wholesale"
+import { applyStock, buildLines, lineData, MAX_TOTAL, quantityError, roundStock, type Tx } from "@/server/sale-core"
 import { assertCan, PermissionError, requireBusiness, type BusinessContext } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -36,7 +37,7 @@ async function loadSale(ctx: BusinessContext, saleId: string) {
     where: { id: saleId, businessId: ctx.businessId, returnOfId: null },
     include: {
       items: { orderBy: { createdAt: "asc" } },
-      customer: { select: { name: true } },
+      customer: { select: { name: true, wholesale: true } },
       returnRequests: { where: { status: { in: ["PENDING", "APPROVED"] } }, select: { items: true, status: true } },
     },
   })
@@ -59,6 +60,8 @@ export type ReturnableSale = {
   paymentMethod: PaymentMethod
   customerName: string | null
   total: number
+  /** Si el cliente paga precio por mayor (para lo que se lleve en un cambio). */
+  wholesaleCustomer: boolean
   ratio: number
   tooOld: boolean
   hasPending: boolean
@@ -83,6 +86,7 @@ export async function getReturnable(saleId: string): Promise<ActionResult<Return
         paymentMethod: sale.paymentMethod,
         customerName: sale.customer?.name ?? null,
         total: sale.total,
+        wholesaleCustomer: sale.customer?.wholesale ?? false,
         ratio,
         tooOld,
         hasPending: pending,
@@ -187,6 +191,22 @@ async function applyReturn(tx: Tx, ctx: BusinessContext, ret: { id: string; sale
   await tx.saleReturn.update({ where: { id: ret.id }, data: { returnSaleId: returnSale.id } })
 }
 
+/** Arma lo que se devuelve y cuánto vale, o dice por qué no se puede. */
+function pickItems({ sale, taken, ratio }: NonNullable<Awaited<ReturnType<typeof loadSale>>>, asked: { saleItemId: string; quantity: number }[]) {
+  const byId = new Map(sale.items.map((i) => [i.id, i]))
+  const items: ReturnItem[] = []
+  for (const r of asked) {
+    const it = byId.get(r.saleItemId)
+    if (!it) return { error: "Uno de los productos no es de esta venta. Recarga la página." }
+    if (!validQuantity(r.quantity, it.unit)) return { error: it.unit === "u" ? `“${it.description}” se devuelve por unidad: usa una cantidad entera.` : `La cantidad de “${it.description}” no es válida.` }
+    if (r.quantity > it.quantity - (taken.get(it.id) ?? 0) + 1e-9) return { error: `De “${it.description}” no se pueden devolver tantas unidades.` }
+    items.push({ saleItemId: it.id, productId: it.productId, description: it.description, quantity: r.quantity, unitPrice: it.unitPrice, unit: it.unit })
+  }
+  const amount = Math.round(items.reduce((s, i) => s + refundValue(taken.get(i.saleItemId) ?? 0, i.quantity, i.unitPrice), 0) * ratio)
+  if (amount <= 0) return { error: "No hay nada que devolver." }
+  return { items, amount }
+}
+
 /** Pide (empleado) o hace directo (dueño o administrador) una devolución. */
 export async function requestReturn(input: ReturnRequestInput): Promise<ActionResult<{ applied: boolean }>> {
   const ctx = await requireBusiness()
@@ -197,7 +217,7 @@ export async function requestReturn(input: ReturnRequestInput): Promise<ActionRe
     assertCan(ctx, "sales:create")
     const loaded = await loadSale(ctx, saleId)
     if (!loaded) return { ok: false, message: "Venta no encontrada." }
-    const { sale, taken, ratio } = loaded
+    const { sale } = loaded
     const approver = canApproveDiscounts(ctx.role)
     if (!approver && sale.date.getTime() < Date.now() - EMPLOYEE_DAYS * 86_400_000) {
       return { ok: false, message: `Solo se pueden devolver ventas de los últimos ${EMPLOYEE_DAYS} días. Pídele al encargado.` }
@@ -205,17 +225,9 @@ export async function requestReturn(input: ReturnRequestInput): Promise<ActionRe
     if (refundMethod === "FIADO" && (sale.paymentMethod !== "FIADO" || !sale.customerId)) {
       return { ok: false, message: "Solo se puede rebajar del fiado si la venta fue fiada." }
     }
-    const byId = new Map(sale.items.map((i) => [i.id, i]))
-    const items: ReturnItem[] = []
-    for (const r of parsed.data.items) {
-      const it = byId.get(r.saleItemId)
-      if (!it) return { ok: false, message: "Uno de los productos no es de esta venta. Recarga la página." }
-      if (!validQuantity(r.quantity, it.unit)) return { ok: false, message: it.unit === "u" ? `“${it.description}” se devuelve por unidad: usa una cantidad entera.` : `La cantidad de “${it.description}” no es válida.` }
-      if (r.quantity > it.quantity - (taken.get(it.id) ?? 0) + 1e-9) return { ok: false, message: `De “${it.description}” no se pueden devolver tantas unidades.` }
-      items.push({ saleItemId: it.id, productId: it.productId, description: it.description, quantity: r.quantity, unitPrice: it.unitPrice, unit: it.unit })
-    }
-    const amount = Math.round(items.reduce((s, i) => s + refundValue(taken.get(i.saleItemId) ?? 0, i.quantity, i.unitPrice), 0) * ratio)
-    if (amount <= 0) return { ok: false, message: "No hay nada que devolver." }
+    const picked = pickItems(loaded, parsed.data.items)
+    if (picked.error !== undefined) return { ok: false, message: picked.error }
+    const { items, amount } = picked
 
     const base = {
       businessId: ctx.businessId,
@@ -257,6 +269,87 @@ export async function requestReturn(input: ReturnRequestInput): Promise<ActionRe
   }
   revalidate()
   return { ok: true, message: "Devolución registrada", data: { applied: true } }
+}
+
+/**
+ * Cambio de producto (dueño o administrador): la devolución y la venta de lo nuevo se guardan juntas y con el mismo
+ * medio de pago, así en la caja solo se mueve la diferencia. Si la venta fue fiada, puede ir a la deuda.
+ */
+export async function exchangeSale(input: ExchangeInput): Promise<ActionResult<{ saleId: string }>> {
+  const ctx = await requireBusiness()
+  const parsed = exchangeSchema.safeParse(input)
+  if (!parsed.success) return validationError(parsed.error)
+  const { saleId, reason, refundMethod, restock, newItems, difference } = parsed.data
+  try {
+    assertCan(ctx, "sales:create")
+    if (!canApproveDiscounts(ctx.role)) return { ok: false, message: "Los cambios los hace el encargado. Pídele que lo registre." }
+    const loaded = await loadSale(ctx, saleId)
+    if (!loaded) return { ok: false, message: "Venta no encontrada." }
+    const { sale } = loaded
+    if (refundMethod === "FIADO" && (sale.paymentMethod !== "FIADO" || !sale.customerId)) {
+      return { ok: false, message: "La diferencia solo puede ir al fiado si la venta fue fiada." }
+    }
+    const picked = pickItems(loaded, parsed.data.items)
+    if (picked.error !== undefined) return { ok: false, message: picked.error }
+    const { items, amount } = picked
+
+    const wholesale = sale.customer?.wholesale ?? false
+    const products = await db.product.findMany({ where: { businessId: ctx.businessId, active: true, id: { in: newItems.map((i) => i.productId) } } })
+    const byId = new Map(products.map((p) => [p.id, p]))
+    if (newItems.some((i) => !byId.has(i.productId))) return { ok: false, message: "Uno de los productos ya no está disponible. Recarga la página." }
+    const wanted = newItems.map((i) => {
+      const p = byId.get(i.productId)!
+      return { ...i, description: p.name, unitPrice: unitPriceFor(p, i.quantity, wholesale) }
+    })
+    const lines = await buildLines(ctx, wanted, wholesale)
+    if (!lines) return { ok: false, message: "Uno de los productos ya no existe. Recarga la página." }
+    const badQuantity = quantityError(lines)
+    if (badQuantity) return { ok: false, message: badQuantity }
+    const total = lines.reduce((s, l) => s + l.subtotal, 0)
+    if (total <= 0 || total > MAX_TOTAL) return { ok: false, message: "Revisa lo que se lleva el cliente." }
+    // Si un precio cambió mientras tanto, no se cobra algo distinto de lo que se mostró.
+    if (total - amount !== difference) return { ok: false, message: "Un precio cambió mientras hacías el cambio. Recarga la página y revisa la diferencia." }
+
+    const newId = await db.$transaction(async (tx) => {
+      await assertAvailable(tx, saleId, items)
+      const ret = await tx.saleReturn.create({
+        data: {
+          businessId: ctx.businessId,
+          saleId,
+          items,
+          amount,
+          reason,
+          refundMethod,
+          restock,
+          requestedById: ctx.user.id,
+          requestedByName: ctx.user.name,
+          status: "APPROVED",
+          decidedById: ctx.user.id,
+          decidedByName: ctx.user.name,
+          decidedAt: new Date(),
+        },
+      })
+      await applyReturn(tx, ctx, { ...ret, items })
+      const created = await tx.sale.create({
+        data: {
+          businessId: ctx.businessId,
+          total,
+          paymentMethod: refundMethod,
+          customerId: sale.customerId,
+          note: `Cambio · ${reason}`.slice(0, 200),
+          createdById: ctx.user.id,
+          items: { create: lines.map(lineData) },
+        },
+      })
+      await applyStock(tx, ctx, created.id, lines, "Cambio")
+      return created.id
+    })
+    revalidate()
+    return { ok: true, message: "Cambio registrado", data: { saleId: newId } }
+  } catch (error) {
+    if (error instanceof ReturnConflict) return { ok: false, message: error.message }
+    return toActionError(error)
+  }
 }
 
 export type PendingReturn = {

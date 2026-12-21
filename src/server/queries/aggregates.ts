@@ -58,9 +58,19 @@ export async function seriesBetween(
     hasCardFees(fees)
       ? db.$queryRaw<Row[]>`
       SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, ${format}) AS bucket,
-             SUM(CASE WHEN "paymentMethod" = 'DEBIT' THEN "total" * ${fees.debit}::float8 ELSE "total" * ${fees.credit}::float8 END) / 100 AS total
-      FROM "sale"
-      WHERE "businessId" = ${businessId} AND "date" >= ${from} AND "date" < ${to} AND "paymentMethod" IN ('DEBIT', 'CREDIT')
+             SUM(CASE WHEN "method" = 'DEBIT' THEN "amount" * ${fees.debit}::float8 ELSE "amount" * ${fees.credit}::float8 END) / 100 AS total
+      FROM (
+        SELECT "date", "paymentMethod" AS "method", "total" AS "amount" FROM "sale"
+        WHERE "businessId" = ${businessId} AND "date" >= ${from} AND "date" < ${to}
+        UNION ALL
+        -- Pagos divididos: cada parte pasa del medio principal al que se usó.
+        SELECT s."date", p."method", p."amount" FROM "sale_payment" p JOIN "sale" s ON s."id" = p."saleId"
+        WHERE s."businessId" = ${businessId} AND s."date" >= ${from} AND s."date" < ${to}
+        UNION ALL
+        SELECT s."date", s."paymentMethod", -p."amount" FROM "sale_payment" p JOIN "sale" s ON s."id" = p."saleId"
+        WHERE s."businessId" = ${businessId} AND s."date" >= ${from} AND s."date" < ${to}
+      ) t
+      WHERE "method" IN ('DEBIT', 'CREDIT')
       GROUP BY bucket`
       : Promise.resolve([] as Row[]),
   ])

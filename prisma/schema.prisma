@@ -381,41 +381,44 @@ model Category {
 }
 
 model Product {
-  id           String    @id @default(cuid())
-  businessId   String
-  business     Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  name         String
-  sku          String?
-  categoryId   String?
-  category     Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  cost         Int       @default(0)
-  price        Int       @default(0)
+  id             String    @id @default(cuid())
+  businessId     String
+  business       Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name           String
+  sku            String?
+  categoryId     String?
+  category       Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  cost           Int       @default(0)
+  price          Int       @default(0)
+  /// Precio por mayor (null: no tiene) y desde qué cantidad se cobra solo (null: solo a clientes mayoristas).
+  wholesalePrice Int?
+  wholesaleMin   Float?
   /// Cómo se vende: "u" por unidad, "kg" por kilo, "l" por litro o "m" por metro. En kilos, litros y metros el
   /// precio es por esa medida, y el stock y las cantidades llevan decimales (1,5 m, 0,350 kg o 0,750 l).
-  saleUnit     String    @default("u")
-  stock        Float     @default(0)
-  minStock     Float     @default(0)
-  trackStock   Boolean   @default(true)
+  saleUnit       String    @default("u")
+  stock          Float     @default(0)
+  minStock       Float     @default(0)
+  trackStock     Boolean   @default(true)
   /// Descripción para la tienda online (medidas, materiales, sabores…). Null = sin descripción.
-  description  String?
+  description    String?
   /// Usos y beneficios para la ficha de la tienda online (opcionales): un punto por línea.
-  uses         String?
-  benefits     String?
+  uses           String?
+  benefits       String?
   /// Foto del producto (Vercel Blob, ya achicada en el celular). Se muestra en la tienda online, al vender y en Productos.
-  imageUrl     String?
+  imageUrl       String?
   /// Próximo vencimiento del stock (para avisar lo que está por vencer).
-  expiresAt    DateTime?
+  expiresAt      DateTime?
   /// Servicio (corte, consulta, clase…): no lleva stock, se agenda y se reserva. Los productos son lo demás.
-  isService    Boolean   @default(false)
+  isService      Boolean   @default(false)
   /// Servicios: cuánto dura (minutos), para la Agenda.
-  durationMin  Int?
-  active       Boolean   @default(true)
+  durationMin    Int?
+  active         Boolean   @default(true)
   /// Variantes (talla, color, sabor…): los productos con el mismo grupo son el mismo artículo en otra versión.
   /// Cada una lleva su propio stock, código y precio.
-  variantGroup String?
-  variantName  String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  variantGroup   String?
+  variantName    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   saleItems SaleItem[]
   movements InventoryMovement[]
@@ -475,6 +478,10 @@ model Sale {
   returnOfId        String?
   returnOf          Sale?                    @relation("SaleReturnOf", fields: [returnOfId], references: [id], onDelete: SetNull)
   returnedBy        Sale[]                   @relation("SaleReturnOf")
+  /// Pago dividido: lo que se pagó con un medio distinto de paymentMethod (que paga el resto).
+  payments          SalePayment[]
+  /// Venta fiada: lo que el cliente pagó al llevársela.
+  downPayments      CustomerPayment[]
   returnRequests    SaleReturn[]             @relation("ReturnRequests")
   returnRecord      SaleReturn?              @relation("ReturnSale")
   /// Descuento de promociones automáticas (2×1, %…) y cupones; el total ya lo tiene restado. Detalle en `promotions`.
@@ -487,6 +494,19 @@ model Sale {
   @@index([customerId])
   @@index([businessId, updatedAt])
   @@map("sale")
+}
+
+/// Parte de una venta pagada con otro medio. Se resta del medio principal al sumar por medio de pago.
+model SalePayment {
+  id        String        @id @default(cuid())
+  saleId    String
+  sale      Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  method    PaymentMethod
+  amount    Int
+  createdAt DateTime      @default(now())
+
+  @@index([saleId])
+  @@map("sale_payment")
 }
 
 model SaleItem {
@@ -573,6 +593,8 @@ model Customer {
   phone        String?
   email        String?
   notes        String?
+  /// Cliente mayorista: siempre se le cobra el precio por mayor.
+  wholesale    Boolean           @default(false)
   sales        Sale[]
   payments     CustomerPayment[]
   appointments Appointment[]
@@ -702,12 +724,16 @@ model CustomerPayment {
   date          DateTime      @default(now())
   paymentMethod PaymentMethod @default(CASH)
   note          String?
+  /// Si lo pagó al llevarse una venta fiada, esa venta (se borra con ella).
+  saleId        String?
+  sale          Sale?         @relation(fields: [saleId], references: [id], onDelete: Cascade)
   createdById   String?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
   @@index([businessId, date])
   @@index([customerId])
+  @@index([saleId])
   @@map("customer_payment")
 }
 

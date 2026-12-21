@@ -172,7 +172,7 @@ export default async function CashPage({ searchParams }: PageProps<"/dashboard/c
                     Comisión de la máquina
                     <span className="block text-xs text-muted-foreground">Estimada con la comisión anotada en Configuración, sección Impuestos y gastos.</span>
                   </span>
-                  <span className="tabular font-medium">−{money(cardFeeTotal)}</span>
+                  <span className="tabular shrink-0 whitespace-nowrap font-medium">−{money(cardFeeTotal)}</span>
                 </li>
               ) : null}
               {d.tipsTotal ? (

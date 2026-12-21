@@ -8,6 +8,7 @@ import type { BusinessContext } from "@/server/session"
 import { applyPromotions, type AppliedPromo, type PromoRule } from "@/lib/promotions"
 import { convert, isRecipeUnit } from "@/lib/recipes"
 import { comboCost } from "@/server/price-history"
+import { unitPriceFor } from "@/lib/wholesale"
 import { lineTotal, SALE_UNIT_INFO, saleUnitOf, validQuantity, type SaleUnit } from "@/lib/units"
 
 // Piezas comunes para guardar una venta: las usan las ventas y el cobro de comandas.
@@ -28,6 +29,12 @@ export async function resolveCustomer(tx: Tx, businessId: string, name: string |
   return existing ? existing.id : (await tx.customer.create({ data: { businessId, name } })).id
 }
 
+/** Si el cliente está marcado como mayorista (paga siempre el precio por mayor). */
+export async function isWholesaleCustomer(businessId: string, name: string | undefined) {
+  if (!name) return false
+  return (await db.customer.count({ where: { businessId, wholesale: true, name: { equals: name, mode: "insensitive" } } })) > 0
+}
+
 export type Line = {
   productId: string | null
   description: string
@@ -36,7 +43,7 @@ export type Line = {
   unitCost: number
   subtotal: number
   trackStock: boolean
-  /** Precio de lista del producto (null si no es un producto guardado). */
+  /** Precio de lista del producto para esa cantidad y ese cliente (null si no es un producto guardado). */
   listPrice: number | null
   /** Cómo se vende: por unidad, kilo, litro o metro (lo escrito a mano, por unidad). */
   unit: SaleUnit
@@ -45,7 +52,7 @@ export type Line = {
 }
 
 /** Valida que los productos sean de este negocio y arma las líneas con su costo. */
-export async function buildLines(ctx: BusinessContext, items: SaleInput["items"]): Promise<Line[] | null> {
+export async function buildLines(ctx: BusinessContext, items: SaleInput["items"], wholesaleCustomer = false): Promise<Line[] | null> {
   const productIds = [...new Set(items.map((i) => i.productId).filter((id): id is string => Boolean(id)))]
   const products = productIds.length
     ? await db.product.findMany({
@@ -66,7 +73,7 @@ export async function buildLines(ctx: BusinessContext, items: SaleInput["items"]
       unitCost: product?.comboItems.length ? comboCost(product.comboItems) : (product?.cost ?? 0),
       subtotal: lineTotal(item.quantity, item.unitPrice),
       trackStock: product?.trackStock ?? false,
-      listPrice: product?.price ?? null,
+      listPrice: product ? unitPriceFor(product, item.quantity, wholesaleCustomer) : null,
       unit: saleUnitOf(product?.saleUnit),
       components: product?.comboItems.map((c) => ({ productId: c.product.id, quantity: c.quantity, trackStock: c.product.trackStock })),
     }

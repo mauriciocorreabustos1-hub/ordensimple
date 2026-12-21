@@ -10,7 +10,7 @@ import { LoadMore } from "@/components/app/load-more"
 import { OpenQuickAction } from "@/components/app/open-quick-action"
 import { PageHeader } from "@/components/app/page-header"
 import { StatCard, STAT_GROUP } from "@/components/app/stat-card"
-import { PAYMENT_LABEL } from "@/lib/constants"
+import { paymentText, salePartsOf } from "@/lib/split-payment"
 import { formatMoney } from "@/lib/currency"
 import { addDays, formatDate, formatTime } from "@/lib/dates"
 import { can, canApproveDiscounts } from "@/lib/roles"
@@ -62,7 +62,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/dashboard/
     canEdit
       ? db.product.findMany({
           where: { businessId: ctx.businessId },
-          select: { id: true, name: true, price: true, stock: true, trackStock: true, saleUnit: true },
+          select: { id: true, name: true, price: true, wholesalePrice: true, wholesaleMin: true, stock: true, trackStock: true, saleUnit: true },
           orderBy: { name: "asc" },
         })
       : Promise.resolve([]),
@@ -92,6 +92,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/dashboard/
     isQuick: s.isQuick,
     total: s.total,
     paymentMethod: s.paymentMethod,
+    split: salePartsOf(s),
     date: toDateKey(s.date, ctx.timezone),
     customerName: s.customer?.name ?? "",
     note: s.note ?? "",
@@ -195,7 +196,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/dashboard/
                             <span className={cn("tabular shrink-0 font-semibold", s.total < 0 && "text-danger")}>{money(s.total)}</span>
                           </p>
                           <p className="line-clamp-2 text-xs text-muted-foreground">
-                            {formatTime(s.date, ctx.timezone)} · {PAYMENT_LABEL[s.paymentMethod]}
+                            {formatTime(s.date, ctx.timezone)} · {paymentText(s.total, s.paymentMethod, salePartsOf(s), money)}
                             {s.customer ? ` · ${s.customer.name}` : ""}
                             {s.createdBy && s.createdBy.id !== ctx.user.id ? ` · por ${s.createdBy.name.split(" ")[0]}` : ""}
                           </p>
@@ -279,7 +280,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/dashboard/
                           </span>
                         </TableCell>
                         <TableCell>
-                          {PAYMENT_LABEL[s.paymentMethod]}
+                          {paymentText(s.total, s.paymentMethod, salePartsOf(s), money)}
                           {s.createdBy && s.createdBy.id !== ctx.user.id ? (
                             <span className="block text-xs text-muted-foreground">por {s.createdBy.name.split(" ")[0]}</span>
                           ) : null}

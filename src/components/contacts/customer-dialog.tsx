@@ -4,21 +4,22 @@ import * as React from "react"
 import { Loader2, Pencil, Plus } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { AppModal } from "@/components/app/app-modal"
 import { Field } from "@/components/app/field"
 import { saveCustomer } from "@/server/actions/contacts"
 
-type Values = { name: string; phone: string; email: string; notes: string }
-const EMPTY: Values = { name: "", phone: "", email: "", notes: "" }
+type Values = { name: string; phone: string; email: string; notes: string; wholesale: boolean }
+const EMPTY: Values = { name: "", phone: "", email: "", notes: "", wholesale: false }
 
 export function CustomerDialog({ id, initial }: { id?: string; initial?: Values }) {
   const [open, setOpen] = React.useState(false)
   const [v, setV] = React.useState<Values>(initial ?? EMPTY)
   const [errors, setErrors] = React.useState<Record<string, string | undefined>>({})
   const [pending, startTransition] = React.useTransition()
-  const set = (k: keyof Values, value: string) => setV((s) => ({ ...s, [k]: value }))
+  const set = <K extends keyof Values>(k: K, value: Values[K]) => setV((s) => ({ ...s, [k]: value }))
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -66,6 +67,13 @@ export function CustomerDialog({ id, initial }: { id?: string; initial?: Values 
           <Field label="Notas" htmlFor="c-notes" optional>
             <Textarea id="c-notes" value={v.notes} onChange={(e) => set("notes", e.target.value)} maxLength={300} rows={3} placeholder="Ej: prefiere pagar con transferencia" />
           </Field>
+          <label htmlFor="c-wholesale" className="flex cursor-pointer items-start gap-3 text-sm">
+            <Checkbox id="c-wholesale" checked={v.wholesale} onCheckedChange={(c) => set("wholesale", c === true)} className="mt-0.5" />
+            <span>
+              Cliente mayorista
+              <span className="block text-xs text-muted-foreground">Al elegirlo en una venta, se cobra el precio por mayor de los productos que lo tengan.</span>
+            </span>
+          </label>
           <Button type="submit" size="lg" className="h-11 text-base" disabled={pending}>
             {pending ? <Loader2 className="animate-spin" /> : null}
             {id ? "Guardar cambios" : "Crear cliente"}

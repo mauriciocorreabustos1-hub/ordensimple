@@ -86,6 +86,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
       "Hasta 20 productos",
       "Inventario por unidad, kilo, litro o metro, con alertas de stock y vencimientos",
       "Combos y variantes (talla, color, sabor)",
+      "Pago dividido, ventas en espera y precio por mayor",
       "Recetas: costo y precio de venta",
       "Cuánto te quedó hoy y en el mes",
       "Clientes y fiado, con cobro por WhatsApp",

@@ -1,5 +1,7 @@
 import { db } from "@/lib/db"
 import { PAYMENT_LABEL } from "@/lib/constants"
+import { paymentText, salePartsOf } from "@/lib/split-payment"
+import { SPLIT_SELECT } from "@/server/split-payment"
 import { formatMoney, formatNumber, formatPercent, getCurrency } from "@/lib/currency"
 import { addDays, formatDate, toDateKey, zonedParts } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
@@ -40,6 +42,7 @@ async function salesIn(ctx: BusinessContext, from: Date, to: Date, take: number)
       date: true,
       total: true,
       paymentMethod: true,
+      ...SPLIT_SELECT,
       returnOfId: true,
       customer: { select: { name: true } },
       items: { select: { description: true, quantity: true } },
@@ -51,7 +54,7 @@ async function salesIn(ctx: BusinessContext, from: Date, to: Date, take: number)
       date: s.date,
       detail: s.returnOfId ? `Devolución: ${items}` : items || "Venta rápida",
       customer: s.customer?.name ?? "",
-      method: PAYMENT_LABEL[s.paymentMethod],
+      method: paymentText(s.total, s.paymentMethod, salePartsOf(s), (n) => formatMoney(n, ctx.currency)),
       total: s.total,
     }
   })

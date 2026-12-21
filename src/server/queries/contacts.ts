@@ -1,5 +1,6 @@
 import "server-only"
 import { db } from "@/lib/db"
+import { SPLIT_SELECT } from "@/server/split-payment"
 import { addDays, startOfDay } from "@/lib/dates"
 
 export type CustomerSegment = "todos" | "deben" | "frecuentes" | "nuevos" | "top"
@@ -77,7 +78,7 @@ export async function getCustomerDetail(businessId: string, id: string) {
       where: { businessId, customerId: id },
       orderBy: { date: "desc" },
       take: 30,
-      select: { id: true, date: true, total: true, paymentMethod: true, items: { select: { description: true, quantity: true } } },
+      select: { id: true, date: true, total: true, paymentMethod: true, ...SPLIT_SELECT, items: { select: { description: true, quantity: true } } },
     }),
   ])
   return {

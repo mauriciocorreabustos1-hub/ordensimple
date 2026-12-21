@@ -51,6 +51,18 @@ export function useSuppliers() {
   return React.useContext(SuppliersContext)
 }
 
+/** Productos activos para vender (los mismos de "Registrar venta"), para los cambios. */
+const SaleProductsContext = React.createContext<ProductOption[]>([])
+export function useSaleProducts() {
+  return React.useContext(SaleProductsContext)
+}
+
+/** Nombres de los clientes mayoristas: se les cobra el precio por mayor. */
+const WholesaleCustomersContext = React.createContext<string[]>([])
+export function useWholesaleCustomers() {
+  return React.useContext(WholesaleCustomersContext)
+}
+
 /** Promociones vigentes del negocio (para mostrar el descuento al vender; el servidor las recalcula al guardar). */
 const PromotionsContext = React.createContext<PromoRule[]>([])
 export function usePromotions() {
@@ -76,6 +88,7 @@ export function QuickActionsProvider({
   loyalty = false,
   chile = false,
   customers,
+  wholesaleCustomers = [],
   suppliers = [],
   continuousScan = true,
   fiado = true,
@@ -103,6 +116,8 @@ export function QuickActionsProvider({
   /** Negocio en Chile: boletas de honorarios con retención. */
   chile?: boolean
   customers: string[]
+  /** Los que pagan siempre precio por mayor. */
+  wholesaleCustomers?: string[]
   /** Proveedores registrados, los más usados primero. */
   suppliers?: string[]
   /** El plan incluye escaneo continuo al vender. */
@@ -146,6 +161,8 @@ export function QuickActionsProvider({
       <SuppliersContext.Provider value={suppliers}>
       <DiscountRoleContext.Provider value={canApproveDiscounts}>
       <PromotionsContext.Provider value={promotions}>
+      <SaleProductsContext.Provider value={products}>
+      <WholesaleCustomersContext.Provider value={wholesaleCustomers}>
       <SalesVatContext.Provider value={vat}>
       <CardFeesProvider value={cardFees}>
       <LoyaltyActiveContext.Provider value={loyalty}>
@@ -201,6 +218,8 @@ export function QuickActionsProvider({
       </LoyaltyActiveContext.Provider>
       </CardFeesProvider>
       </SalesVatContext.Provider>
+      </WholesaleCustomersContext.Provider>
+      </SaleProductsContext.Provider>
       </PromotionsContext.Provider>
       </DiscountRoleContext.Provider>
       </SuppliersContext.Provider>

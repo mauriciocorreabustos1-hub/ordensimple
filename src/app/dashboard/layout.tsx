@@ -35,7 +35,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
   const [products, categories, customers, memberships, suppliers, teamSize, promotions, notices] = await Promise.all([
     db.product.findMany({
       where: { businessId: ctx.businessId, active: true },
-      select: { id: true, name: true, price: true, stock: true, trackStock: true, saleUnit: true, categoryId: true, sku: true, barcodes: { select: { code: true } } },
+      select: { id: true, name: true, price: true, wholesalePrice: true, wholesaleMin: true, stock: true, trackStock: true, saleUnit: true, categoryId: true, sku: true, barcodes: { select: { code: true } } },
       orderBy: { name: "asc" },
       take: 500,
     }),
@@ -46,7 +46,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
     }),
     db.customer.findMany({
       where: { businessId: ctx.businessId },
-      select: { name: true },
+      select: { name: true, wholesale: true },
       orderBy: { name: "asc" },
       take: 500,
     }),
@@ -95,6 +95,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
         loyalty={canUseFeature(ctx.business.plan, "loyalty") && ctx.settings.loyaltyEnabled}
         chile={ctx.business.country === "CL"}
         customers={customers.map((c) => c.name)}
+        wholesaleCustomers={customers.filter((c) => c.wholesale).map((c) => c.name)}
         suppliers={suppliers.map((s) => s.name)}
       >
         {/* data-app-chrome: menú y barras, que se esconden en los primeros pasos (ver globals.css, [data-foco]). */}

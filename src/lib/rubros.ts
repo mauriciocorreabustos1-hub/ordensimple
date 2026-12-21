@@ -252,7 +252,7 @@ export const RUBROS: Rubro[] = [
     features: [
       { title: "Etiquetas para cada prenda", text: "Imprime nombre, precio y código de barras en hojas de stickers A4 o en una impresora de etiquetas." },
       { title: "Stock por talla", text: "Creas cada talla como un producto (por ejemplo, “Polera negra M”) con su código y su stock." },
-      { title: "Devoluciones", text: "Eliges la prenda que vuelve: se descuenta de las ventas y regresa al stock, o queda como pérdida si llegó dañada." },
+      { title: "Cambios y devoluciones", text: "Eliges la prenda que vuelve y, si es un cambio, la que se lleva. Se descuenta de las ventas y regresa al stock, o queda como pérdida si llegó dañada." },
       { title: "Catálogo con fotos", text: "Sacas la foto con el celular y la prenda aparece en tu tienda online. Los pedidos te llegan por WhatsApp.", pro: true },
       { title: "Liquidaciones", text: "Un porcentaje de descuento a toda una categoría, con fecha de inicio y de término.", pro: true },
       { title: "Cupones", text: "Códigos de descuento para tu tienda online, con límite de usos y vencimiento.", pro: true },
@@ -262,7 +262,7 @@ export const RUBROS: Rubro[] = [
     faq: [
       { q: "¿Puedo manejar tallas y colores?", a: "Sí, creando cada combinación como un producto, por ejemplo “Jeans azul 42”. Todavía no existe una ficha única que agrupe todas las tallas de un modelo. Si tienes muchas combinaciones, necesitarás el plan Pro, porque el plan Gratis llega a 20 productos." },
       { q: "¿Necesito una impresora especial para las etiquetas?", a: "No. Sirve una impresora normal con hojas de stickers A4. Si tienes una impresora de etiquetas, también funciona." },
-      { q: "¿Cómo anoto un cambio de talla?", a: "Registras la devolución de la prenda que vuelve y una venta nueva con la talla que se lleva. Así el stock de las dos tallas queda al día." },
+      { q: "¿Cómo anoto un cambio de talla?", a: "En la venta tocas “Devolver o cambiar”, eliges la prenda que vuelve y la talla que se lleva. El stock de las dos queda al día y ves si hay una diferencia que cobrar o devolver." },
     ],
     related: [
       { href: "/calculadoras/precio-de-venta", label: "Calculadora de precio de venta" },

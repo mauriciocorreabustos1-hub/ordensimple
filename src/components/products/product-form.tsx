@@ -38,6 +38,9 @@ export type ProductFormValues = {
   benefits: string
   cost: number
   price: number
+  /** Precio por mayor (0: no tiene) y desde qué cantidad se cobra solo (0: solo a clientes mayoristas). */
+  wholesalePrice: number
+  wholesaleMin: number
   /** Por unidad ("u"), por kilo ("kg"), por litro ("l") o por metro ("m"). */
   saleUnit: SaleUnit
   stock: number
@@ -57,6 +60,8 @@ export const EMPTY_PRODUCT: ProductFormValues = {
   benefits: "",
   cost: 0,
   price: 0,
+  wholesalePrice: 0,
+  wholesaleMin: 0,
   saleUnit: "u",
   stock: 0,
   minStock: 0,
@@ -87,12 +92,13 @@ export function ProductForm({
   const [errors, setErrors] = React.useState<Record<string, string | undefined>>({})
   // Usos y beneficios son opcionales: se muestran solo si ya tienen algo o si se piden.
   const [showExtras, setShowExtras] = React.useState(Boolean(initial.uses || initial.benefits))
+  const [showWholesale, setShowWholesale] = React.useState(Boolean(initial.wholesalePrice))
   const [pending, startTransition] = React.useTransition()
   const set = <K extends keyof ProductFormValues>(k: K, value: ProductFormValues[K]) => setV((s) => ({ ...s, [k]: value }))
   const per = SALE_UNIT_INFO[v.saleUnit].per
   // Al pasar a "por unidad", el stock vuelve a enteros.
   const setUnit = (u: SaleUnit) =>
-    setV((s) => ({ ...s, saleUnit: u, ...(u === "u" ? { stock: Math.round(s.stock), minStock: Math.round(s.minStock) } : {}) }))
+    setV((s) => ({ ...s, saleUnit: u, ...(u === "u" ? { stock: Math.round(s.stock), minStock: Math.round(s.minStock), wholesaleMin: Math.round(s.wholesaleMin) } : {}) }))
   // Simple, con variantes o combo. Al editar solo se puede cambiar lo que ya es.
   const wasCombo = Boolean(extras.combo?.length)
   const [kind, setKind] = React.useState<"simple" | "variants" | "combo">(wasCombo ? "combo" : "simple")
@@ -138,6 +144,7 @@ export function ProductForm({
     const errs: Record<string, string> = {}
     if (v.name.trim().length < 2) errs.name = "Escribe el nombre"
     if (v.price <= 0) errs.price = "Ingresa el precio de venta"
+    if (v.wholesalePrice && v.wholesalePrice >= v.price) errs.wholesalePrice = "Tiene que ser menor que el precio normal"
     setErrors(errs)
     if (Object.keys(errs).length) return
     const parts = combo.filter((c) => c.productId || c.quantity > 0)
@@ -381,6 +388,28 @@ export function ProductForm({
           </p>
         )
       ) : null}
+
+      {showWholesale ? (
+        <div className="grid gap-3 rounded-xl border border-dashed p-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Precio por mayor" optional error={errors.wholesalePrice}>
+              <MoneyInput value={v.wholesalePrice} onValueChange={(n) => set("wholesalePrice", n)} currency={currency} aria-label="Precio por mayor" />
+            </Field>
+            <Field label="Desde" htmlFor="p-wmin" optional>
+              <QuantityInput key={`w-${v.saleUnit}`} id="p-wmin" unit={v.saleUnit} value={v.wholesaleMin} onValueChange={(n) => set("wholesaleMin", n)} />
+            </Field>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Se cobra solo al llegar a esa cantidad, y siempre a los clientes que marques como mayoristas. Tu tienda online sigue con el precio normal.
+          </p>
+          {v.wholesalePrice > 0 && cost > 0 && v.wholesalePrice <= cost ? <p className="text-sm text-danger">A ese precio no ganas: te cuesta {money(cost)}.</p> : null}
+        </div>
+      ) : (
+        <button type="button" onClick={() => setShowWholesale(true)} className="-mt-1 flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
+          <Plus className="size-4" />
+          Agregar precio por mayor (opcional)
+        </button>
+      )}
 
       {extras.variantName ? (
         <label htmlFor="p-all-variants" className="flex cursor-pointer items-start gap-3 text-sm">

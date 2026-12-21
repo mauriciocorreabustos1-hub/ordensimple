@@ -1,6 +1,7 @@
 import "server-only"
 import { cardFeesBetween } from "@/server/queries/card-fees"
 import { db } from "@/lib/db"
+import { SPLIT_SELECT } from "@/server/split-payment"
 import { addDays, dateKeyToUtc, startOfDay, startOfMonth, toDateKey } from "@/lib/dates"
 import { totalsBetween } from "@/server/queries/aggregates"
 
@@ -42,6 +43,7 @@ export async function listSales(businessId: string, from: Date, to: Date, take: 
         discountRequest: { select: { requestedByName: true, decidedByName: true, reason: true } },
         createdBy: { select: { id: true, name: true } },
         returnedBy: { select: { total: true } },
+        ...SPLIT_SELECT,
         returnRequests: { where: { status: "PENDING" }, select: { id: true } },
       },
     }),

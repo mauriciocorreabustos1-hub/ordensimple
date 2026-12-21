@@ -1,6 +1,8 @@
 import "server-only"
 import type { PaymentMethod } from "@/generated/prisma/enums"
 import { db } from "@/lib/db"
+import { applyMoves } from "@/lib/split-payment"
+import { splitMoves } from "@/server/split-payment"
 import { addDays, dateKeyToUtc } from "@/lib/dates"
 
 /** Gastos cuyo dinero salió en ese rango: una factura queda en su mes, pero sale de la caja el día que se paga. */
@@ -12,7 +14,7 @@ export async function getCashDay(businessId: string, timezone: string, day: stri
   const to = addDays(from, 1, timezone)
   const range = { gte: from, lt: to }
 
-  const [sales, payments, expenses, closing, history, withdrawals, deposits] = await Promise.all([
+  const [sales, payments, expenses, closing, history, withdrawals, deposits, moves] = await Promise.all([
     db.sale.groupBy({ by: ["paymentMethod"], where: { businessId, date: range }, _sum: { total: true, tip: true }, _count: true }),
     db.customerPayment.groupBy({ by: ["paymentMethod"], where: { businessId, date: range }, _sum: { amount: true }, _count: true }),
     db.expense.aggregate({ where: { businessId, ...paidIn(range) }, _sum: { amount: true }, _count: true }),
@@ -22,9 +24,12 @@ export async function getCashDay(businessId: string, timezone: string, day: stri
     db.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: "MONEY", source: "CASH" }, _sum: { amount: true } }),
     // Plata que el dueño puso en la caja ese día (sencillo, ahorros).
     db.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: "DEPOSIT", source: "CASH" }, _sum: { amount: true } }),
+    splitMoves(businessId, from, to),
   ])
 
-  const salesBy = Object.fromEntries(sales.map((s) => [s.paymentMethod, { total: s._sum.total ?? 0, count: s._count }])) as Partial<
+  const salesBy = Object.fromEntries(
+    applyMoves(sales.map((s) => ({ method: s.paymentMethod, total: s._sum.total ?? 0, count: s._count })), moves).map((r) => [r.method, { total: r.total, count: r.count }]),
+  ) as Partial<
     Record<PaymentMethod, { total: number; count: number }>
   >
   const paymentsBy = Object.fromEntries(
@@ -55,9 +60,9 @@ export async function getCashDay(businessId: string, timezone: string, day: stri
 export type CashDay = Awaited<ReturnType<typeof getCashDay>>
 
 /** Lo que pasó en la caja entre dos momentos (un turno). Mismas reglas que el cierre del día. */
-export async function getCashWindow(businessId: string, from: Date, to: Date, client: Pick<typeof db, "sale" | "customerPayment" | "expense" | "ownerWithdrawal"> = db) {
+export async function getCashWindow(businessId: string, from: Date, to: Date, client: Pick<typeof db, "sale" | "customerPayment" | "expense" | "ownerWithdrawal" | "$queryRaw"> = db) {
   const range = { gte: from, lt: to }
-  const [sales, count, cash, payments, expenses, withdrawals, deposits] = await Promise.all([
+  const [sales, count, cash, payments, expenses, withdrawals, deposits, moves] = await Promise.all([
     client.sale.aggregate({ where: { businessId, date: range }, _sum: { total: true } }),
     client.sale.count({ where: { businessId, date: range, returnOfId: null } }),
     client.sale.aggregate({ where: { businessId, date: range, paymentMethod: "CASH" }, _sum: { total: true, tip: true } }),
@@ -65,11 +70,14 @@ export async function getCashWindow(businessId: string, from: Date, to: Date, cl
     client.expense.aggregate({ where: { businessId, ...paidIn(range) }, _sum: { amount: true } }),
     client.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: "MONEY", source: "CASH" }, _sum: { amount: true } }),
     client.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: "DEPOSIT", source: "CASH" }, _sum: { amount: true } }),
+    splitMoves(businessId, from, to, client),
   ])
+  // Lo pagado en efectivo dentro de ventas divididas, menos lo que se pagó con otro medio en ventas en efectivo.
+  const splitCash = moves.reduce((s, m) => s + (m.to === "CASH" ? m.amount : 0) - (m.from === "CASH" ? m.amount : 0), 0)
   return {
     salesTotal: sales._sum.total ?? 0,
     salesCount: count,
-    cashSales: cash._sum.total ?? 0,
+    cashSales: (cash._sum.total ?? 0) + splitCash,
     tipsCash: cash._sum.tip ?? 0,
     cashPayments: payments._sum.amount ?? 0,
     expensesTotal: expenses._sum.amount ?? 0,

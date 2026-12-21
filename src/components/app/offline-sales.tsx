@@ -55,6 +55,8 @@ export function newClientId() {
 type SaveResult = { ok: true; offline: boolean; message?: string; data?: { saleId: string } } | { ok: false; message: string }
 
 type OfflineSalesValue = {
+  /** El negocio en que se está vendiendo (las ventas en espera se guardan por negocio). */
+  businessId: string
   /** Guarda la venta: en línea va directo; sin internet queda pendiente en este equipo. */
   save: (
     sale: { kind: "quick"; input: QuickSaleInput; total: number } | { kind: "detail"; input: SaleInput; total: number },
@@ -73,6 +75,7 @@ const send = (s: Pick<PendingSale, "kind" | "input">) =>
 export function OfflineSalesProvider({ businessId, children }: { businessId: string; children: React.ReactNode }) {
   const value = React.useMemo<OfflineSalesValue>(
     () => ({
+      businessId,
       async save(sale) {
         const clientId = sale.input.clientId ?? newClientId()
         const input = { ...sale.input, clientId }

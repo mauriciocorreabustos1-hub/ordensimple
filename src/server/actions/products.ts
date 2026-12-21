@@ -36,6 +36,17 @@ async function checkCombo(ctx: BusinessContext, items: { productId: string; quan
   return { cost: comboCost(items.map((i) => ({ quantity: i.quantity, product: byId.get(i.productId)! }))) }
 }
 
+/** Deja listo el precio por mayor (0 o vacío: no tiene) o dice por qué no sirve. */
+function wholesaleProblem(data: { price: number; wholesalePrice?: number | null; wholesaleMin?: number | null }) {
+  if (data.wholesalePrice === undefined) {
+    delete data.wholesaleMin
+    return null
+  }
+  data.wholesalePrice = data.wholesalePrice || null
+  data.wholesaleMin = data.wholesalePrice ? data.wholesaleMin || null : null
+  return data.wholesalePrice && data.wholesalePrice >= data.price ? "El precio por mayor tiene que ser menor que el precio normal." : null
+}
+
 async function resolveCategory(ctx: BusinessContext, name: string | undefined) {
   if (!name) return null
   const category = await db.category.upsert({
@@ -95,6 +106,8 @@ export async function createProduct(input: ProductInput): Promise<ActionResult> 
   if (data.saleUnit === "u" && (!Number.isInteger(data.stock) || !Number.isInteger(data.minStock))) {
     return { ok: false, message: "Este producto se vende por unidad: el stock va en números enteros.", fieldErrors: { stock: ["Usa números enteros"] } }
   }
+  const badWholesale = wholesaleProblem(data)
+  if (badWholesale) return { ok: false, message: badWholesale, fieldErrors: { wholesalePrice: [badWholesale] } }
   data.stock = roundQuantity(data.stock, data.saleUnit)
   data.minStock = roundQuantity(data.minStock, data.saleUnit)
 
@@ -178,6 +191,8 @@ export async function updateProduct(id: string, input: ProductInput): Promise<Ac
   if (data.saleUnit === "u" && (!Number.isInteger(data.stock) || !Number.isInteger(data.minStock))) {
     return { ok: false, message: "Este producto se vende por unidad: el stock va en números enteros.", fieldErrors: { stock: ["Usa números enteros"] } }
   }
+  const badWholesale = wholesaleProblem(data)
+  if (badWholesale) return { ok: false, message: badWholesale, fieldErrors: { wholesalePrice: [badWholesale] } }
   data.stock = roundQuantity(data.stock, data.saleUnit)
   data.minStock = roundQuantity(data.minStock, data.saleUnit)
 
@@ -205,7 +220,7 @@ export async function updateProduct(id: string, input: ProductInput): Promise<Ac
       await recordPriceChange(tx, ctx.businessId, current, after, "Edición", { userId: ctx.user.id })
       if (applyToVariants && current.variantGroup) {
         const others = await tx.product.findMany({ where: { businessId: ctx.businessId, variantGroup: current.variantGroup, id: { not: current.id } }, select: { id: true, cost: true, price: true } })
-        await tx.product.updateMany({ where: { businessId: ctx.businessId, id: { in: others.map((o) => o.id) } }, data: after })
+        await tx.product.updateMany({ where: { businessId: ctx.businessId, id: { in: others.map((o) => o.id) } }, data: { ...after, wholesalePrice: data.wholesalePrice, wholesaleMin: data.wholesaleMin } })
         for (const o of others) await recordPriceChange(tx, ctx.businessId, o, after, "Edición", { userId: ctx.user.id })
       }
       if (combo !== undefined) {

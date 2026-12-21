@@ -5,7 +5,9 @@ import { Prisma } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
 import { canApproveDiscounts } from "@/lib/roles"
 import { dateKeyToInstant, formatDate, formatTime, toDateKey } from "@/lib/dates"
-import { PAYMENT_LABEL } from "@/lib/constants"
+import { formatMoney } from "@/lib/currency"
+import { paymentText, salePartsOf, splitError } from "@/lib/split-payment"
+import { saveSplit, SPLIT_SELECT } from "@/server/split-payment"
 import type { SaleReceiptData } from "@/lib/sale-receipt"
 import {
   idSchema,
@@ -29,6 +31,7 @@ import {
   priceBelowList,
   productsOnly,
   QUICK_SALE_BLOCKED,
+  isWholesaleCustomer,
   resolveCustomer,
   revertMaterials,
   revertStock,
@@ -76,12 +79,14 @@ export async function createQuickSale(input: QuickSaleInput): Promise<ActionResu
   const ctx = await requireBusiness()
   const parsed = quickSaleSchema.safeParse(input)
   if (!parsed.success) return validationError(parsed.error)
-  const { amount, date, paymentMethod, customerName, note, clientId, soldAt } = parsed.data
+  const { amount, date, paymentMethod, split = [], customerName, note, clientId, soldAt } = parsed.data
 
   try {
     assertCan(ctx, "sales:create")
     if (productsOnly(ctx)) return { ok: false, message: QUICK_SALE_BLOCKED }
     if (fiadoBlocked(ctx, paymentMethod)) return { ok: false, message: FIADO_PRO }
+    const badSplit = splitError(amount, paymentMethod, split)
+    if (badSplit) return { ok: false, message: badSplit }
     if (await alreadySynced(ctx, clientId)) return { ok: true, message: "Venta guardada" }
     let loyal: LoyaltyEarned | null = null
     let saleId = ""
@@ -100,8 +105,9 @@ export async function createQuickSale(input: QuickSaleInput): Promise<ActionResu
           createdById: ctx.user.id,
           items: { create: { description: "Venta rápida", quantity: 1, unitPrice: amount, subtotal: amount } },
         },
-        select: { id: true },
+        select: { id: true, date: true },
       })
+      await saveSplit(tx, { ...sale, businessId: ctx.businessId, customerId, createdById: ctx.user.id }, paymentMethod, split)
       loyal = await earnLoyalty(tx, ctx, sale.id, customerId, amount)
       saleId = sale.id
     })
@@ -124,10 +130,13 @@ export async function updateQuickSale(id: string, input: QuickSaleInput): Promis
 
   try {
     assertCan(ctx, "sales:edit")
-    const sale = await db.sale.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId } })
+    const sale = await db.sale.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, include: SPLIT_SELECT })
     if (sale && fiadoBlocked(ctx, parsed.data.paymentMethod, sale.paymentMethod)) return { ok: false, message: FIADO_PRO }
     if (!sale) return { ok: false, message: "Venta no encontrada." }
     if (!sale.isQuick) return { ok: false, message: "Esta venta tiene detalle de productos." }
+    const split = parsed.data.split ?? (paymentMethod === sale.paymentMethod ? salePartsOf(sale) : [])
+    const badSplit = splitError(amount, paymentMethod, split)
+    if (badSplit) return { ok: false, message: badSplit }
 
     await db.$transaction(async (tx) => {
       const customerId = await resolveCustomer(tx, ctx.businessId, customerName)
@@ -145,6 +154,7 @@ export async function updateQuickSale(id: string, input: QuickSaleInput): Promis
           items: { create: { description: "Venta rápida", quantity: 1, unitPrice: amount, subtotal: amount } },
         },
       })
+      await saveSplit(tx, { id: sale.id, businessId: ctx.businessId, customerId, date: resolveDate(date, ctx, sale.date), createdById: ctx.user.id }, paymentMethod, split)
     })
   } catch (error) {
     return toActionError(error)
@@ -167,6 +177,7 @@ export async function getSaleReceipt(id: string): Promise<ActionResult<SaleRecei
         items: { orderBy: { createdAt: "asc" }, select: { description: true, quantity: true, unit: true, unitPrice: true, subtotal: true } },
         customer: { select: { name: true, phone: true } },
         createdBy: { select: { name: true } },
+        ...SPLIT_SELECT,
       },
     })
     if (!sale) return { ok: false, message: "Venta no encontrada." }
@@ -206,7 +217,7 @@ export async function getSaleReceipt(id: string): Promise<ActionResult<SaleRecei
         discount: sale.discount,
         tip: sale.tip,
         total: sale.total,
-        paymentLabel: PAYMENT_LABEL[sale.paymentMethod],
+        paymentLabel: paymentText(sale.total, sale.paymentMethod, salePartsOf(sale), (n) => formatMoney(n, ctx.currency)),
         isReturn: Boolean(sale.returnOfId),
         currency: ctx.currency,
       },
@@ -220,13 +231,13 @@ export async function createSale(input: SaleInput): Promise<ActionResult<{ saleI
   const ctx = await requireBusiness()
   const parsed = saleSchema.safeParse(input)
   if (!parsed.success) return validationError(parsed.error)
-  const { items, date, paymentMethod, customerName, note, clientId, soldAt } = parsed.data
+  const { items, date, paymentMethod, split = [], customerName, note, clientId, soldAt } = parsed.data
 
   try {
     assertCan(ctx, "sales:create")
     if (fiadoBlocked(ctx, paymentMethod)) return { ok: false, message: FIADO_PRO }
     if (await alreadySynced(ctx, clientId)) return { ok: true, message: "Venta guardada" }
-    const lines = await buildLines(ctx, items)
+    const lines = await buildLines(ctx, items, await isWholesaleCustomer(ctx.businessId, customerName))
     const badQuantity = lines ? quantityError(lines) : null
     if (badQuantity) return { ok: false, message: badQuantity }
     if (!lines) return { ok: false, message: "Uno de los productos ya no existe. Recarga la página." }
@@ -241,6 +252,8 @@ export async function createSale(input: SaleInput): Promise<ActionResult<{ saleI
     const promo = await promotionsFor(ctx, lines, "store", canApproveDiscounts(ctx.role) ? when : new Date())
     const disc = await checkDiscount(ctx, parsed.data, subtotal - promo.discount, "Venta")
     if (!disc.ok) return { ok: false, message: disc.message }
+    const badSplit = splitError(subtotal - promo.discount - disc.discount, paymentMethod, split)
+    if (badSplit) return { ok: false, message: badSplit }
 
     let loyal: LoyaltyEarned | null = null
     let saleId = ""
@@ -264,6 +277,7 @@ export async function createSale(input: SaleInput): Promise<ActionResult<{ saleI
       await applyStock(tx, ctx, sale.id, lines, "Venta")
       await linkPromotions(tx, sale.id, promo.applied)
       await disc.link(tx, sale.id)
+      await saveSplit(tx, { id: sale.id, businessId: ctx.businessId, customerId, date: when, createdById: ctx.user.id }, paymentMethod, split)
       loyal = await earnLoyalty(tx, ctx, sale.id, customerId, sale.total)
       saleId = sale.id
     })
@@ -287,7 +301,7 @@ export async function updateSale(id: string, input: SaleInput): Promise<ActionRe
 
   try {
     assertCan(ctx, "sales:edit")
-    const sale = await db.sale.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId } })
+    const sale = await db.sale.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, include: SPLIT_SELECT })
     if (sale && fiadoBlocked(ctx, parsed.data.paymentMethod, sale.paymentMethod)) return { ok: false, message: FIADO_PRO }
     if (!sale) return { ok: false, message: "Venta no encontrada." }
     if (sale.returnOfId) return { ok: false, message: "Una devolución no se edita. Si te equivocaste, elimínala y hazla de nuevo." }
@@ -308,6 +322,9 @@ export async function updateSale(id: string, input: SaleInput): Promise<ActionRe
     const total = lines.reduce((sum, l) => sum + l.subtotal, 0) - promo.discount - sale.discount
     if (total > MAX_TOTAL) return { ok: false, message: "El total de la venta es demasiado alto." }
     if (total <= 0) return { ok: false, message: "Con el descuento que tiene esta venta, el total quedaría en cero. Revisa los productos." }
+    const split = parsed.data.split ?? (paymentMethod === sale.paymentMethod ? salePartsOf(sale) : [])
+    const badSplit = splitError(total, paymentMethod, split)
+    if (badSplit) return { ok: false, message: badSplit }
 
     await db.$transaction(async (tx) => {
       // Se deshace el stock de la versión anterior y se aplica el de la nueva.
@@ -330,6 +347,7 @@ export async function updateSale(id: string, input: SaleInput): Promise<ActionRe
       })
       await applyStock(tx, ctx, sale.id, lines, "Venta (editada)")
       await linkPromotions(tx, sale.id, promo.applied)
+      await saveSplit(tx, { id: sale.id, businessId: ctx.businessId, customerId, date: newDate, createdById: ctx.user.id }, paymentMethod, split)
       // La tarjeta de fidelidad se recalcula con el total y el cliente nuevos.
       await relinkLoyalty(tx, ctx, sale.id, customerId, total)
     })

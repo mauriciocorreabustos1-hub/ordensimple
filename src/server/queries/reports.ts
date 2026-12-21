@@ -1,5 +1,7 @@
 import "server-only"
 import { db } from "@/lib/db"
+import { applyMoves } from "@/lib/split-payment"
+import { splitMoves } from "@/server/split-payment"
 import { addDays, formatDate, toDateKey } from "@/lib/dates"
 import { seriesBetween, totalsBetween } from "@/server/queries/aggregates"
 import { expensesByCategory } from "@/server/queries/records"
@@ -31,7 +33,7 @@ export async function getReport(businessId: string, from: Date, to: Date, timezo
   const prevFrom = against?.from ?? new Date(from.getTime() - length)
   const prevTo = against?.to ?? from
 
-  const [current, previous, byDay, products, categories, payments, quickTotal] = await Promise.all([
+  const [current, previous, byDay, products, categories, payments, quickTotal, moves] = await Promise.all([
     totalsBetween(businessId, from, to),
     totalsBetween(businessId, prevFrom, prevTo),
     seriesBetween(businessId, from, to, timezone, "day"),
@@ -44,6 +46,7 @@ export async function getReport(businessId: string, from: Date, to: Date, timezo
       _count: true,
     }),
     db.sale.aggregate({ where: { businessId, isQuick: true, date: { gte: from, lt: to } }, _sum: { total: true } }),
+    splitMoves(businessId, from, to),
   ])
 
   // Serie diaria; si el período es largo se agrupa por semana para que el gráfico siga legible.
@@ -83,7 +86,7 @@ export async function getReport(businessId: string, from: Date, to: Date, timezo
       .sort((a, b) => b.profit - a.profit)
       .slice(0, 8),
     categories,
-    payments: payments.map((p) => ({ method: p.paymentMethod, total: p._sum.total ?? 0, count: p._count })).sort((a, b) => b.total - a.total),
+    payments: applyMoves(payments.map((p) => ({ method: p.paymentMethod, total: p._sum.total ?? 0, count: p._count })), moves).sort((a, b) => b.total - a.total),
     quickSalesTotal: quickTotal._sum.total ?? 0,
   }
 }

@@ -14,6 +14,8 @@ import { MoneyInput } from "@/components/app/money-input"
 import { CashChange } from "@/components/sales/cash-change"
 import { CardFeeNote } from "@/components/sales/card-fee-note"
 import { PaymentChips } from "@/components/app/payment-chips"
+import { SplitPayment } from "@/components/sales/split-payment"
+import { allParts, splitError, type SplitPart } from "@/lib/split-payment"
 import { formatMoney } from "@/lib/currency"
 import { toDateKey } from "@/lib/dates"
 import { createQuickSale, updateQuickSale } from "@/server/actions/sales"
@@ -24,6 +26,7 @@ export type QuickSaleEdit = {
   id: string
   amount: number
   paymentMethod: PaymentMethod
+  split: SplitPart[]
   date: string
   customerName: string
   note: string
@@ -47,6 +50,9 @@ export function QuickSaleForm({
 }) {
   const [amount, setAmount] = React.useState(editing?.amount ?? 0)
   const [paymentMethod, setPaymentMethod] = React.useState<PaymentMethod>(editing?.paymentMethod ?? defaultPayment)
+  const [split, setSplit] = React.useState<SplitPart[]>(editing?.split ?? [])
+  const parts = allParts(amount, paymentMethod, split)
+  const cashPart = parts.find((p) => p.method === "CASH")?.amount ?? 0
   const [date, setDate] = React.useState(() => editing?.date ?? toDateKey(new Date(), timezone))
   const [customerName, setCustomerName] = React.useState(editing?.customerName ?? "")
   const [note, setNote] = React.useState(editing?.note ?? "")
@@ -62,10 +68,12 @@ export function QuickSaleForm({
     const errs: Record<string, string> = {}
     if (amount <= 0) errs.amount = "Ingresa el monto de la venta"
     if (fiado && !customerName.trim()) errs.customerName = "¿A quién le fiaste? Escribe su nombre"
+    const badSplit = amount > 0 ? splitError(amount, paymentMethod, split) : null
+    if (badSplit) errs.split = badSplit
     setErrors(errs)
     if (Object.keys(errs).length) return
     startTransition(async () => {
-      const input = { amount, paymentMethod, date, customerName, note }
+      const input = { amount, paymentMethod, split, date, customerName, note }
       const result = editing
         ? await updateQuickSale(editing.id, input)
         : offline
@@ -88,6 +96,7 @@ export function QuickSaleForm({
         window.dispatchEvent(new Event(GUIDE_SALE_SAVED))
         setAmount(0)
         setNote("")
+        setSplit([])
         setCustomerName("")
         setRound((r) => r + 1)
       }
@@ -102,10 +111,20 @@ export function QuickSaleForm({
         <MoneyInput value={amount} onValueChange={setAmount} currency={currency} size="lg" autoFocus aria-label="Monto" />
       </Field>
       <Field label="¿Cómo te pagaron?">
-        <PaymentChips value={paymentMethod} onChange={setPaymentMethod} />
+        <PaymentChips
+          value={paymentMethod}
+          onChange={(m) => {
+            setPaymentMethod(m)
+            setSplit((s) => s.filter((p) => p.method !== m))
+          }}
+        />
       </Field>
-      {!editing && paymentMethod === "CASH" ? <CashChange key={`vuelto-${round}`} total={amount} currency={currency} /> : null}
-      <CardFeeNote total={amount} method={paymentMethod} currency={currency} />
+      <SplitPayment total={amount} main={paymentMethod} value={split} onChange={setSplit} currency={currency} />
+      {errors.split ? <p className="-mt-2 text-sm text-destructive">{errors.split}</p> : null}
+      {!editing && cashPart > 0 ? <CashChange key={`vuelto-${round}`} total={cashPart} currency={currency} /> : null}
+      {parts.map((p) => (
+        <CardFeeNote key={p.method} total={p.amount} method={p.method} currency={currency} />
+      ))}
       {fiado || loyalty ? (
         <Field
           label={fiado ? "¿A quién le fiaste?" : "Cliente"}

@@ -9,6 +9,7 @@ import { ProGate } from "@/components/app/pro-gate"
 import { StatCard, STAT_GROUP } from "@/components/app/stat-card"
 import { CustomerDialog } from "@/components/contacts/customer-dialog"
 import { PAYMENT_LABEL } from "@/lib/constants"
+import { paymentText, salePartsOf } from "@/lib/split-payment"
 import { formatMoney } from "@/lib/currency"
 import { formatDate, formatDateTime } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
@@ -81,7 +82,7 @@ export default async function CustomerDetailPage({ params }: PageProps<"/dashboa
         </div>
         {canManage ? (
           <div className="flex items-center gap-2">
-            <CustomerDialog id={c.id} initial={{ name: c.name, phone: c.phone ?? "", email: c.email ?? "", notes: c.notes ?? "" }} />
+            <CustomerDialog id={c.id} initial={{ name: c.name, phone: c.phone ?? "", email: c.email ?? "", notes: c.notes ?? "", wholesale: c.wholesale }} />
             <ConfirmDelete
               title="¿Eliminar este cliente?"
               description="Sus compras se mantienen en tu historial de ventas, pero sin el nombre del cliente."
@@ -213,7 +214,7 @@ export default async function CustomerDetailPage({ params }: PageProps<"/dashboa
                       {s.items.map((i) => (i.quantity > 1 ? `${i.quantity} × ${i.description}` : i.description)).join(", ")}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {formatDateTime(s.date, ctx.timezone)} · {PAYMENT_LABEL[s.paymentMethod]}
+                      {formatDateTime(s.date, ctx.timezone)} · {paymentText(s.total, s.paymentMethod, salePartsOf(s))}
                     </p>
                   </div>
                   <span className="tabular font-semibold">{money(s.total)}</span>

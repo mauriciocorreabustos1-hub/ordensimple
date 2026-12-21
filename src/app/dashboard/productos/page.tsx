@@ -114,6 +114,8 @@ export default async function ProductsPage() {
     benefits: p.benefits ?? "",
     cost: p.cost,
     price: p.price,
+    wholesalePrice: p.wholesalePrice ?? 0,
+    wholesaleMin: p.wholesaleMin ?? 0,
     saleUnit: saleUnitOf(p.saleUnit),
     stock: p.stock,
     minStock: p.minStock,

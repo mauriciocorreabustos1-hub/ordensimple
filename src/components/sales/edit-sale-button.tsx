@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Pencil } from "lucide-react"
 import type { PaymentMethod } from "@/generated/prisma/enums"
+import type { SplitPart } from "@/lib/split-payment"
 import { Button } from "@/components/ui/button"
 import { AppModal } from "@/components/app/app-modal"
 import { QuickSaleForm } from "@/components/sales/quick-sale-form"
@@ -13,6 +14,7 @@ export type EditableSale = {
   isQuick: boolean
   total: number
   paymentMethod: PaymentMethod
+  split: SplitPart[]
   date: string
   customerName: string
   note: string
@@ -54,6 +56,7 @@ export function EditSaleButton({
                 id: sale.id,
                 amount: sale.total,
                 paymentMethod: sale.paymentMethod,
+                split: sale.split,
                 date: sale.date,
                 customerName: sale.customerName,
                 note: sale.note,
@@ -71,6 +74,7 @@ export function EditSaleButton({
                 id: sale.id,
                 lines,
                 paymentMethod: sale.paymentMethod,
+                split: sale.split,
                 date: sale.date,
                 customerName: sale.customerName,
                 note: sale.note,

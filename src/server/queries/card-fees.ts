@@ -1,6 +1,8 @@
 import "server-only"
 import { cache } from "react"
 import { db } from "@/lib/db"
+import { applyMoves } from "@/lib/split-payment"
+import { splitMoves } from "@/server/split-payment"
 import { hasCardFees, NO_CARD_FEES, type CardFees } from "@/lib/card-fees"
 
 /** La comisión de la máquina de tarjetas que anotó el negocio (una consulta por petición). */
@@ -16,12 +18,12 @@ export const cardFeesOf = cache(async (businessId: string): Promise<CardFees> =>
 export async function cardFeesBetween(businessId: string, from: Date, to: Date) {
   const fees = await cardFeesOf(businessId)
   if (!hasCardFees(fees)) return 0
-  const groups = await db.sale.groupBy({
-    by: ["paymentMethod"],
-    where: { businessId, date: { gte: from, lt: to }, paymentMethod: { in: ["DEBIT", "CREDIT"] } },
-    _sum: { total: true },
-  })
-  return Math.max(0, groups.reduce((s, g) => s + Math.round(((g._sum.total ?? 0) * (g.paymentMethod === "DEBIT" ? fees.debit : fees.credit)) / 100), 0))
+  const [groups, moves] = await Promise.all([
+    db.sale.groupBy({ by: ["paymentMethod"], where: { businessId, date: { gte: from, lt: to } }, _sum: { total: true } }),
+    splitMoves(businessId, from, to),
+  ])
+  const rows = applyMoves(groups.map((g) => ({ method: g.paymentMethod, total: g._sum.total ?? 0, count: 0 })), moves)
+  return Math.max(0, rows.reduce((s, r) => s + Math.round((r.total * (r.method === "DEBIT" ? fees.debit : r.method === "CREDIT" ? fees.credit : 0)) / 100), 0))
 }
 
 

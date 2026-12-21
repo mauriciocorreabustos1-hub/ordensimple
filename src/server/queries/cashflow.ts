@@ -1,5 +1,7 @@
 import "server-only"
 import { db } from "@/lib/db"
+import { applyMoves } from "@/lib/split-payment"
+import { splitMoves } from "@/server/split-payment"
 import { addDays, formatDate, startOfDay, toDateKey } from "@/lib/dates"
 import type { ChartPoint } from "@/components/dashboard/sales-expenses-chart"
 import { getDebtors } from "@/server/queries/fiado"
@@ -12,7 +14,7 @@ type Row = { bucket: string; total: bigint | number | null }
  * hasta que lo pagan) y la que salió (gastos, el día en que se pagaron y no el de la factura), día a día.
  */
 export async function getCashFlow(businessId: string, from: Date, to: Date, timezone: string) {
-  const [salesIn, paymentsIn, out, byMethod, abonosBy, byCategory, fiadoSold, withdrawalsOut, depositsIn] = await Promise.all([
+  const [salesIn, paymentsIn, out, byMethod, abonosBy, byCategory, fiadoSold, withdrawalsOut, depositsIn, moves] = await Promise.all([
     db.$queryRaw<Row[]>`
       SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS bucket, SUM("total") AS total
       FROM "sale" WHERE "businessId" = ${businessId} AND "date" >= ${from} AND "date" < ${to} AND "paymentMethod" <> 'FIADO'
@@ -47,6 +49,7 @@ export async function getCashFlow(businessId: string, from: Date, to: Date, time
       SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS bucket, SUM("amount") AS total
       FROM "owner_withdrawal" WHERE "businessId" = ${businessId} AND "date" >= ${from} AND "date" < ${to} AND "kind" = 'DEPOSIT'
       GROUP BY bucket`,
+    splitMoves(businessId, from, to),
   ])
 
   const map = (rows: Row[]) => new Map(rows.map((r) => [r.bucket, Number(r.total ?? 0)]))
@@ -85,7 +88,7 @@ export async function getCashFlow(businessId: string, from: Date, to: Date, time
     net: inflow - outflow,
     salesIn: [...sIn.values()].reduce((s, n) => s + n, 0),
     abonos: abonosBy._sum.amount ?? 0,
-    byMethod: byMethod.map((m) => ({ method: m.paymentMethod, total: m._sum.total ?? 0 })).sort((a, b) => b.total - a.total),
+    byMethod: applyMoves(byMethod.map((m) => ({ method: m.paymentMethod, total: m._sum.total ?? 0, count: 0 })), moves).sort((a, b) => b.total - a.total),
     byCategory: byCategory.map((c) => ({ name: c.name ?? "Sin categoría", total: Number(c.total ?? 0) })),
     /** Retiros del dueño en plata (salen de la caja o del banco). */
     withdrawals: [...wOut.values()].reduce((s, n) => s + n, 0),

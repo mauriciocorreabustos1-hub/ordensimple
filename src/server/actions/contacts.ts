@@ -20,6 +20,7 @@ export async function saveCustomer(id: string | null, input: CustomerInput): Pro
     phone: parsed.data.phone ?? null,
     email: parsed.data.email ?? null,
     notes: parsed.data.notes ?? null,
+    wholesale: parsed.data.wholesale,
   }
 
   try {

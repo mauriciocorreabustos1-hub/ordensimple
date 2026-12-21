@@ -3,7 +3,7 @@
 import { allowsDecimals, formatQuantity, lineTotal, SALE_UNIT_INFO, saleUnitOf, validQuantity } from "@/lib/units"
 import { QuantityInput } from "@/components/app/quantity-input"
 import * as React from "react"
-import { Loader2, Minus, Plus, Trash2 } from "lucide-react"
+import { Loader2, Minus, PauseCircle, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { GUIDE_SALE_SAVED } from "@/components/app/guided-tour"
 import type { PaymentMethod } from "@/generated/prisma/enums"
@@ -17,25 +17,32 @@ import { Field } from "@/components/app/field"
 import { MoneyInput } from "@/components/app/money-input"
 import { PaymentChips } from "@/components/app/payment-chips"
 import { formatMoney } from "@/lib/currency"
-import { toDateKey } from "@/lib/dates"
+import { formatTime, toDateKey } from "@/lib/dates"
 import { createSale, updateSale } from "@/server/actions/sales"
 import { afterSaleSaved } from "@/components/sales/sale-receipt"
 import { useOfflineSales } from "@/components/app/offline-sales"
-import { useCanApproveDiscounts, usePromotions } from "@/components/app/quick-actions"
+import { useCanApproveDiscounts, usePromotions, useWholesaleCustomers } from "@/components/app/quick-actions"
 import { applyPromotions } from "@/lib/promotions"
 import { DiscountField, type DiscountValue } from "@/components/sales/discount-field"
 import { CashChange } from "@/components/sales/cash-change"
 import { CardFeeNote } from "@/components/sales/card-fee-note"
 import { earnedPart } from "@/lib/loyalty"
+import { QuickAdd } from "@/components/sales/quick-add"
+import { SplitPayment } from "@/components/sales/split-payment"
+import { newClientId } from "@/components/app/offline-sales"
+import { dropHeld, heldSales, holdSale, type HeldSale } from "@/lib/held-sales"
+import { allParts, splitError, type SplitPart } from "@/lib/split-payment"
+import { isWholesale, unitPriceFor } from "@/lib/wholesale"
 
-export type ProductOption = { id: string; name: string; price: number; stock: number; trackStock: boolean; codes?: string[]; categoryId?: string | null; /** "u", "kg" o "m". */ saleUnit?: string }
+export type ProductOption = { id: string; name: string; price: number; stock: number; trackStock: boolean; codes?: string[]; categoryId?: string | null; /** "u", "kg" o "m". */ saleUnit?: string; wholesalePrice?: number | null; wholesaleMin?: number | null }
 
-type Line = { key: number; productId: string; description: string; quantity: number; unitPrice: number }
+type Line = { key: number; productId: string; description: string; quantity: number; unitPrice: number; /** El precio se escribió a mano: no se cambia solo al llegar al por mayor. */ manual?: boolean }
 
 export type SaleEdit = {
   id: string
   lines: { productId: string | null; description: string; quantity: number; unitPrice: number }[]
   paymentMethod: PaymentMethod
+  split: SplitPart[]
   date: string
   customerName: string
   note: string
@@ -77,7 +84,7 @@ export function SaleForm({
     quantity: 1,
     unitPrice: 0,
   })
-  const [lines, setLines] = React.useState<Line[]>(() =>
+  const [rawLines, setLines] = React.useState<Line[]>(() =>
     editing?.lines.length
       ? editing.lines.map((l) => ({
           key: ++lineKey,
@@ -85,10 +92,12 @@ export function SaleForm({
           description: l.description,
           quantity: l.quantity,
           unitPrice: l.unitPrice,
+          manual: true,
         }))
       : [newLine()],
   )
   const [paymentMethod, setPaymentMethod] = React.useState<PaymentMethod>(editing?.paymentMethod ?? defaultPayment)
+  const [split, setSplit] = React.useState<SplitPart[]>(editing?.split ?? [])
   const [date, setDate] = React.useState(() => editing?.date ?? toDateKey(new Date(), timezone))
   const [customerName, setCustomerName] = React.useState(editing?.customerName ?? "")
   const fiado = paymentMethod === "FIADO"
@@ -96,6 +105,20 @@ export function SaleForm({
   const [pending, startTransition] = React.useTransition()
   const offline = useOfflineSales()
   const byId = React.useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  // Precio por mayor: se pone solo según la cantidad o el cliente, salvo que el precio se haya escrito a mano.
+  const wholesaleNames = useWholesaleCustomers()
+  const wholesaleCustomer = wholesaleNames.some((n) => n.toLowerCase() === customerName.trim().toLowerCase())
+  const lines = React.useMemo(
+    () =>
+      rawLines.map((l) => {
+        const p = l.manual ? undefined : byId.get(l.productId)
+        return p ? { ...l, unitPrice: unitPriceFor(p, l.quantity, wholesaleCustomer) } : l
+      }),
+    [rawLines, byId, wholesaleCustomer],
+  )
+  // Ventas en espera de este equipo (el formulario se arma recién al abrirse, así que se leen una vez).
+  const businessId = offline?.businessId ?? ""
+  const [held, setHeld] = React.useState<HeldSale[]>(() => (editing || !businessId ? [] : heldSales(businessId)))
 
   const gross = lines.reduce((sum, l) => sum + lineTotal(l.quantity, l.unitPrice), 0)
   // Promociones vigentes (2×1, %, happy hour): se ven al tiro; al guardar, el servidor las vuelve a calcular.
@@ -116,16 +139,18 @@ export function SaleForm({
   const [discKey, setDiscKey] = React.useState(0)
   const total = subtotal - (disc.value?.discount ?? 0)
 
+  const parts = allParts(total, paymentMethod, split)
+  const cashPart = parts.find((p) => p.method === "CASH")?.amount ?? 0
+
   function update(key: number, patch: Partial<Line>) {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
   }
 
   function chooseProduct(key: number, productId: string) {
     const p = byId.get(productId)
-    update(key, p ? { productId, description: p.name, unitPrice: p.price } : { productId: CUSTOM, description: "" })
+    update(key, p ? { productId, description: p.name, unitPrice: p.price, manual: false } : { productId: CUSTOM, description: "" })
   }
 
-  /** Producto escaneado: si ya está en la venta suma una unidad; si no, ocupa una línea vacía o agrega una. */
   const scanNoted = React.useRef(false)
   function addScanned(code: string): ScanFeedback {
     if (!scanNoted.current) {
@@ -134,17 +159,67 @@ export function SaleForm({
     }
     const p = findByCode(products, code)
     if (!p) return { ok: false, message: `No hay un producto con el código ${code}. Agrégalo en Productos con ese código.` }
+    return addProduct(p)
+  }
+
+  /** Suma un producto: si ya está en la venta agrega una unidad; si no, ocupa una línea vacía o agrega una. */
+  function addProduct(p: ProductOption): ScanFeedback {
     const inSale = (lines.find((l) => l.productId === p.id)?.quantity ?? 0) + 1
     setLines((ls) => {
       const same = ls.find((l) => l.productId === p.id)
       if (same) return ls.map((l) => (l.key === same.key ? { ...l, quantity: l.quantity + 1 } : l))
       const empty = ls.find((l) => !l.productId)
-      const filled = { productId: p.id, description: p.name, unitPrice: p.price, quantity: 1 }
+      const filled = { productId: p.id, description: p.name, unitPrice: p.price, quantity: 1, manual: false }
       if (empty) return ls.map((l) => (l.key === empty.key ? { ...l, ...filled } : l))
       return [...ls, { ...newLine(), ...filled }]
     })
     const stock = p.trackStock ? ` · quedan ${formatQuantity(p.stock - inSale, p.saleUnit)}` : ""
-    return { ok: true, message: `${p.name} ×${formatQuantity(inSale, p.saleUnit)} · ${formatMoney(p.price, currency)}${stock}` }
+    return { ok: true, message: `${p.name} ×${formatQuantity(inSale, p.saleUnit)} · ${formatMoney(unitPriceFor(p, inSale, wholesaleCustomer), currency)}${stock}` }
+  }
+
+  const filled = lines.filter((l) => l.description.trim())
+
+  function clear() {
+    setLines([newLine()])
+    setCustomerName("")
+    setSplit([])
+    setError(null)
+    setDiscKey((k) => k + 1)
+    setDisc({ value: null, blocked: null })
+  }
+
+  /** Guarda la venta a medio hacer en este equipo, para atender a otra persona. */
+  function hold() {
+    const sale: HeldSale = {
+      id: newClientId(),
+      businessId,
+      savedAt: new Date().toISOString(),
+      customerName: customerName.trim(),
+      total: subtotal,
+      lines: filled.map(({ productId, description, quantity, unitPrice, manual }) => ({ productId, description, quantity, unitPrice, manual })),
+    }
+    if (!holdSale(sale)) {
+      toast.error("No se pudo dejar en espera. Termina o quita alguna de las que ya tienes.")
+      return false
+    }
+    clear()
+    setHeld(heldSales(businessId))
+    return true
+  }
+
+  /** Retoma una venta en espera. Lo que hubiera en pantalla queda en espera en su lugar. */
+  function resume(sale: HeldSale) {
+    const usable = sale.lines.filter((l) => l.productId === CUSTOM || byId.has(l.productId))
+    dropHeld(sale.id)
+    if (filled.length && !hold()) {
+      holdSale(sale)
+      return
+    }
+    setHeld(heldSales(businessId))
+    setLines(usable.length ? usable.map((l) => ({ ...l, key: ++lineKey })) : [newLine()])
+    setCustomerName(sale.customerName)
+    setSplit([])
+    if (usable.length < sale.lines.length) toast.info("Quitamos un producto que ya no está disponible.")
   }
 
   function submit(e: React.FormEvent) {
@@ -156,6 +231,11 @@ export function SaleForm({
     }
     if (fiado && !customerName.trim()) {
       setError("Para fiar, escribe el nombre del cliente.")
+      return
+    }
+    const badSplit = splitError(total, paymentMethod, split)
+    if (badSplit) {
+      setError(badSplit)
       return
     }
     if (!editing && disc.blocked) {
@@ -172,6 +252,7 @@ export function SaleForm({
           unitPrice: l.unitPrice,
         })),
         paymentMethod,
+        split,
         date,
         customerName,
         note: editing?.note,
@@ -193,10 +274,7 @@ export function SaleForm({
       }
       if (!editing) {
         window.dispatchEvent(new Event(GUIDE_SALE_SAVED))
-        setLines([newLine()])
-        setCustomerName("")
-        setDiscKey((k) => k + 1)
-        setDisc({ value: null, blocked: null })
+        clear()
       }
       onDone?.()
       if (!editing && "data" in result && result.data && "saleId" in result.data) void afterSaleSaved(result.data.saleId)
@@ -212,7 +290,41 @@ export function SaleForm({
             : "Todavía no hay productos guardados. Pídele al encargado que los agregue en Productos para poder vender."}
         </p>
       ) : null}
+      {held.length ? (
+        <section aria-label="Ventas en espera" className="grid gap-2 rounded-xl border border-dashed p-3">
+          <p className="text-sm font-medium">En espera</p>
+          <ul className="grid gap-2">
+            {held.map((h) => (
+              <li key={h.id} className="flex items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{h.customerName || h.lines[0]?.description || "Venta"}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {formatMoney(h.total, currency)}, desde las {formatTime(new Date(h.savedAt), timezone)}
+                  </span>
+                </span>
+                <Button type="button" variant="outline" size="sm" onClick={() => resume(h)}>
+                  Retomar
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Descartar la venta en espera de ${h.customerName || h.lines[0]?.description || "alguien"}`}
+                  onClick={() => {
+                    if (!window.confirm("¿Descartar esta venta en espera?")) return
+                    dropHeld(h.id)
+                    setHeld(heldSales(businessId))
+                  }}
+                >
+                  <Trash2 />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <div className="grid gap-3">
+        {products.length ? <QuickAdd products={products} onCode={addScanned} onPick={addProduct} currency={currency} /> : null}
         {products.length ? (
           <div className="flex *:h-11 *:w-full *:text-base">
             <ScanButton
@@ -305,7 +417,7 @@ export function SaleForm({
                 )}
                 <MoneyInput
                   value={line.unitPrice}
-                  onValueChange={(v) => update(line.key, { unitPrice: v })}
+                  onValueChange={(v) => update(line.key, { unitPrice: v, manual: true })}
                   currency={currency}
                   aria-label={allowsDecimals(product?.saleUnit) ? `Precio por ${SALE_UNIT_INFO[saleUnitOf(product?.saleUnit)].per}` : "Precio unitario"}
                   // Los empleados no cambian el precio de un producto guardado: para cobrar menos, piden un descuento.
@@ -314,6 +426,15 @@ export function SaleForm({
                   className="[&_input]:bg-background [&_input:read-only]:text-muted-foreground"
                 />
               </div>
+              {product && !line.manual && isWholesale(product, line.quantity, wholesaleCustomer) ? (
+                <p className="text-xs font-medium text-primary">
+                  Precio por mayor. El normal es {formatMoney(product.price, currency)}.
+                </p>
+              ) : product?.wholesalePrice && product.wholesaleMin && !line.manual ? (
+                <p className="text-xs text-muted-foreground">
+                  Desde {formatQuantity(product.wholesaleMin, product.saleUnit)}: {formatMoney(product.wholesalePrice, currency)} cada {SALE_UNIT_INFO[saleUnitOf(product.saleUnit)].per}.
+                </p>
+              ) : null}
               {lowStock ? (
                 <p className="text-xs text-warning">Solo te quedan {product.saleUnit && product.saleUnit !== "u" ? formatQuantity(product.stock, product.saleUnit) : `${product.stock} unidades`} registradas de este producto.</p>
               ) : product?.trackStock && !editing ? (
@@ -332,8 +453,15 @@ export function SaleForm({
       </div>
 
       <Field label="¿Cómo te pagaron?">
-        <PaymentChips value={paymentMethod} onChange={setPaymentMethod} />
+        <PaymentChips
+          value={paymentMethod}
+          onChange={(m) => {
+            setPaymentMethod(m)
+            setSplit((s) => s.filter((p) => p.method !== m))
+          }}
+        />
       </Field>
+      <SplitPayment total={total} main={paymentMethod} value={split} onChange={setSplit} currency={currency} />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Fecha" htmlFor="s-date">
           <Input id="s-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-10" />
@@ -402,12 +530,20 @@ export function SaleForm({
           <span className="tabular text-xl font-semibold">{formatMoney(total, currency)}</span>
         </div>
       </div>
-      {!editing && paymentMethod === "CASH" ? <CashChange key={`vuelto-${discKey}`} total={total} currency={currency} /> : null}
-      <CardFeeNote total={total} method={paymentMethod} currency={currency} />
+      {!editing && cashPart > 0 ? <CashChange key={`vuelto-${discKey}`} total={cashPart} currency={currency} /> : null}
+      {parts.map((p) => (
+        <CardFeeNote key={p.method} total={p.amount} method={p.method} currency={currency} />
+      ))}
       <Button type="submit" size="lg" className="h-12 text-base" disabled={pending}>
         {pending ? <Loader2 className="animate-spin" /> : null}
         {editing ? "Guardar cambios" : fiado ? "Anotar fiado" : "Guardar venta"}
       </Button>
+      {!editing && businessId && filled.length ? (
+        <Button type="button" variant="ghost" className="-mt-2 h-10" disabled={pending} onClick={() => hold() && toast.success("Quedó en espera en este equipo. Ya puedes atender a otra persona.")}>
+          <PauseCircle />
+          Dejar en espera
+        </Button>
+      ) : null}
     </form>
   )
 }

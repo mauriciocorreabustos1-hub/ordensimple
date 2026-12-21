@@ -1,5 +1,7 @@
 import { db } from "@/lib/db"
 import { PAYMENT_LABEL } from "@/lib/constants"
+import { paymentText, salePartsOf } from "@/lib/split-payment"
+import { SPLIT_SELECT } from "@/server/split-payment"
 import { getCurrency } from "@/lib/currency"
 import { toDateKey, zonedParts } from "@/lib/dates"
 import { ROLE_LABEL } from "@/lib/roles"
@@ -72,7 +74,7 @@ export async function GET() {
     const where = { businessId: b.id }
 
     const [sales, items, expenses, products, customers, payments, suppliers, closings, movements, team, orders, priceChanges, transformations, deposits, combos] = await Promise.all([
-      db.sale.findMany({ where, orderBy: { date: "asc" }, include: { customer: { select: { name: true } } } }),
+      db.sale.findMany({ where, orderBy: { date: "asc" }, include: { customer: { select: { name: true } }, ...SPLIT_SELECT } }),
       db.saleItem.findMany({ where: { sale: where }, orderBy: { createdAt: "asc" }, include: { sale: { select: { date: true } } } }),
       db.expense.findMany({ where, orderBy: { date: "asc" }, include: { category: { select: { name: true } }, supplier: { select: { name: true } } } }),
       db.product.findMany({ where, orderBy: { name: "asc" }, include: { category: { select: { name: true } } } }),
@@ -92,11 +94,11 @@ export async function GET() {
     const add = (name: string, header: string[], rows: (string | number | boolean | null | undefined)[][]) =>
       files.push({ name: `${folder}/${name}`, content: csv(header, rows) })
 
-    add("ventas.csv", ["Fecha", "Hora", "Total", "Forma de pago", "Cliente", "Nota", "Código"], sales.map((s) => [day(s.date), time(s.date), money(s.total), PAYMENT_LABEL[s.paymentMethod], s.customer?.name, s.note, s.id]))
+    add("ventas.csv", ["Fecha", "Hora", "Total", "Forma de pago", "Cliente", "Nota", "Código"], sales.map((s) => [day(s.date), time(s.date), money(s.total), paymentText(s.total, s.paymentMethod, salePartsOf(s), money), s.customer?.name, s.note, s.id]))
     add("detalle-ventas.csv", ["Fecha", "Código de venta", "Producto o descripción", "Cantidad", "Precio unitario", "Costo unitario", "Subtotal"], items.map((i) => [day(i.sale.date), i.saleId, i.description, i.quantity, money(i.unitPrice), money(i.unitCost), money(i.subtotal)]))
     add("gastos.csv", ["Fecha", "Monto", "Categoría", "Descripción", "Proveedor"], expenses.map((e) => [day(e.date), money(e.amount), e.category?.name, e.description, e.supplier?.name]))
-    add("productos.csv", ["Nombre", "Código (SKU)", "Categoría", "Costo", "Precio", "Stock", "Stock mínimo", "Controla stock", "Activo"], products.map((p) => [p.name, p.sku, p.category?.name, money(p.cost), money(p.price), p.stock, p.minStock, p.trackStock, p.active]))
-    add("clientes.csv", ["Nombre", "Teléfono", "Correo", "Notas"], customers.map((c) => [c.name, c.phone, c.email, c.notes]))
+    add("productos.csv", ["Nombre", "Código (SKU)", "Categoría", "Costo", "Precio", "Precio por mayor", "Por mayor desde", "Stock", "Stock mínimo", "Controla stock", "Activo"], products.map((p) => [p.name, p.sku, p.category?.name, money(p.cost), money(p.price), money(p.wholesalePrice), p.wholesaleMin, p.stock, p.minStock, p.trackStock, p.active]))
+    add("clientes.csv", ["Nombre", "Teléfono", "Correo", "Notas", "Mayorista"], customers.map((c) => [c.name, c.phone, c.email, c.notes, c.wholesale]))
     add("abonos-fiado.csv", ["Fecha", "Cliente", "Monto", "Forma de pago", "Nota"], payments.map((p) => [day(p.date), p.customer.name, money(p.amount), PAYMENT_LABEL[p.paymentMethod], p.note]))
     add("proveedores.csv", ["Nombre", "Teléfono", "Correo", "Productos", "Costo de despacho", "Notas"], suppliers.map((s) => [s.name, s.phone, s.email, s.products, money(s.deliveryCost), s.notes]))
     add("cierres-de-caja.csv", ["Día", "Efectivo inicial", "Ventas en efectivo", "Abonos en efectivo", "Gastos pagados con caja", "Debería haber", "Contado", "Diferencia", "Nota"], closings.map((c) => [c.day, money(c.opening), money(c.cashSales), money(c.cashIn), money(c.cashOut), money(c.expected), money(c.counted), money(c.difference), c.note]))

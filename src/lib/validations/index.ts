@@ -140,6 +140,9 @@ export const saleItemSchema = z.object({
   unitPrice: positiveMoney,
 })
 
+/** Pago dividido: lo que se pagó con otro medio (el resto va con paymentMethod). Si no viene al editar, se conserva. */
+const splitField = z.array(z.object({ method: paymentMethod, amount: positiveMoney })).max(2, "Un pago se divide en hasta 3 partes").optional()
+
 /** Descuento sobre el total: si lo pide un empleado, debe venir aprobado (discountRequestId). */
 const discountFields = {
   discount: money.optional(),
@@ -153,6 +156,7 @@ export const saleSchema = z
     items: z.array(saleItemSchema).min(1, "Agrega al menos un producto o servicio").max(50),
     date: dateKey,
     paymentMethod,
+    split: splitField,
     customerName: optionalText(80),
     note: optionalText(200),
     /** Para ventas guardadas sin internet: evita duplicarlas al reintentar y conserva la hora real. */
@@ -167,6 +171,7 @@ export const quickSaleSchema = z
     amount: positiveMoney,
     date: dateKey,
     paymentMethod,
+    split: splitField,
     customerName: optionalText(80),
     note: optionalText(200),
     /** Para ventas guardadas sin internet: evita duplicarlas al reintentar y conserva la hora real. */
@@ -213,6 +218,9 @@ export const productSchema = z.object({
   benefits: storeText,
   cost: money,
   price: positiveMoney,
+  /** Precio por mayor y desde qué cantidad. Vacío (null o 0): no tiene. Si no viene, no se toca. */
+  wholesalePrice: money.nullable().optional(),
+  wholesaleMin: z.number().min(0).max(1_000_000).nullable().optional(),
   /** Por unidad, kilo, litro o metro. En kilos, litros y metros, el stock lleva decimales. */
   saleUnit: z.enum(SALE_UNITS).default("u"),
   stock: z.number().min(0).max(10_000_000),
@@ -374,6 +382,8 @@ export const customerSchema = z.object({
   phone,
   email,
   notes: optionalText(300),
+  /** Cliente mayorista: siempre paga el precio por mayor. */
+  wholesale: z.boolean().optional(),
 })
 export type CustomerInput = z.input<typeof customerSchema>
 
@@ -620,6 +630,17 @@ export const returnRequestSchema = z.object({
   restock: z.boolean(),
 })
 export type ReturnRequestInput = z.input<typeof returnRequestSchema>
+
+/** Cambio: lo que se devuelve y lo que se lleva. `difference` es lo que se le mostró a quien atiende. */
+export const exchangeSchema = returnRequestSchema.extend({
+  newItems: z
+    .array(z.object({ productId: z.string().min(1).max(64), quantity: amountQuantity }))
+    .min(1, "Elige qué se lleva el cliente")
+    .max(20)
+    .refine((items) => new Set(items.map((i) => i.productId)).size === items.length, "Hay productos repetidos en lo que se lleva"),
+  difference: z.number().int(),
+})
+export type ExchangeInput = z.input<typeof exchangeSchema>
 
 // ─── Recetas ────────────────────────────────────────────────────────────────
 

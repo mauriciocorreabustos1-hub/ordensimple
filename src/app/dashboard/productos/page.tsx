@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button"
 import { productCodes } from "@/lib/barcodes"
 import { availableStock } from "@/lib/combos"
 import { formatDate, toDateKey } from "@/lib/dates"
-import { AlertTriangle, Barcode, Boxes, FileUp, Package, PackageX, Scissors } from "lucide-react"
+import { AlertTriangle, Barcode, Boxes, FileUp, ListChecks, Package, PackageX, Scissors, Search } from "lucide-react"
+import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ConfirmDelete } from "@/components/app/confirm-delete"
@@ -56,7 +57,9 @@ function StockBadge({ state, stock, unit }: { state: StockState; stock: number; 
   return <span className="tabular text-sm">{unit && unit !== "u" ? formatQuantity(stock, unit) : formatNumber(stock)}</span>
 }
 
-export default async function ProductsPage() {
+const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+
+export default async function ProductsPage({ searchParams }: PageProps<"/dashboard/productos">) {
   const ctx = await requireBusiness()
   requirePermission(ctx, "products:manage")
   const [products, categories, changes] = await Promise.all([
@@ -70,6 +73,13 @@ export default async function ProductsPage() {
     db.category.findMany({ where: { businessId: ctx.businessId, products: { some: { isService: false } } }, select: { name: true }, orderBy: { name: "asc" } }),
     db.priceChange.findMany({ where: { businessId: ctx.businessId }, orderBy: { createdAt: "desc" }, take: 500 }),
   ])
+  const params = await searchParams
+  const q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : ""
+  const words = plain(q).split(/\s+/).filter(Boolean)
+  const visible = products.filter((p) => {
+    const text = plain([p.name, p.category?.name, ...productCodes(p)].join(" "))
+    return words.every((w) => text.includes(w))
+  })
   const money = (n: number) => formatMoney(n, ctx.currency)
   const canManage = can(ctx.role, "products:manage")
   const photos = canManage && photosConfigured()
@@ -192,8 +202,30 @@ export default async function ProductsPage() {
         />
       ) : (
         <>
+          <div className="flex gap-2">
+            <form className="relative flex-1" role="search">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input key={q} name="q" type="search" defaultValue={q} placeholder="Buscar por nombre, código o categoría" aria-label="Buscar productos" maxLength={100} className="h-10 pl-9" />
+            </form>
+            {canManage ? (
+              <Button variant="outline" size="lg" className="h-10 px-4" asChild>
+                <Link href="/dashboard/productos/editar">
+                  <ListChecks />
+                  Editar varios
+                </Link>
+              </Button>
+            ) : null}
+          </div>
+          {q ? (
+            <p className="text-sm text-muted-foreground">
+              {visible.length === 1 ? "1 producto" : `${visible.length} productos`} con “{q}”.{" "}
+              <Link href="/dashboard/productos" className="font-medium text-primary hover:underline">
+                Ver todos
+              </Link>
+            </p>
+          ) : null}
           <ul className="grid grid-cols-1 gap-2 md:hidden">
-            {products.map((p) => {
+            {visible.map((p) => {
               const profit = p.price - p.cost
               return (
                 <li key={p.id} className={`space-y-3 rounded-xl border bg-card p-3 ${p.active ? "" : "opacity-60"}`}>
@@ -237,7 +269,7 @@ export default async function ProductsPage() {
             })}
           </ul>
 
-          <div className="hidden overflow-hidden rounded-xl border bg-card md:block">
+          <div className={visible.length ? "hidden overflow-hidden rounded-xl border bg-card md:block" : "hidden"}>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -252,7 +284,7 @@ export default async function ProductsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {products.map((p) => {
+                {visible.map((p) => {
                   const profit = p.price - p.cost
                   return (
                     <TableRow key={p.id} className={p.active ? "" : "opacity-60"}>

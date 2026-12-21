@@ -2,32 +2,39 @@
 
 import { revalidatePath } from "next/cache"
 import { db } from "@/lib/db"
-import { dateKeyToInstant, toDateKey, zonedParts } from "@/lib/dates"
+import { formatMoney } from "@/lib/currency"
+import { can } from "@/lib/roles"
+import { claimFixedMonth } from "@/server/fixed-expenses"
+import { dateKeyToInstant, startOfMonth, toDateKey, zonedParts } from "@/lib/dates"
 import { isHonorarium } from "@/lib/income-statement"
 import { honorariumRetentionRate } from "@/lib/vat"
 import { expenseSchema, idSchema, type ExpenseInput } from "@/lib/validations"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
-export async function createExpense(input: ExpenseInput): Promise<ActionResult> {
+/** `notice`: con este gasto la categoría pasó su presupuesto del mes. */
+type Saved = ActionResult<{ notice?: string }>
+
+export async function createExpense(input: ExpenseInput): Promise<Saved> {
   return saveExpense(null, input)
 }
 
-export async function updateExpense(id: string, input: ExpenseInput): Promise<ActionResult> {
+export async function updateExpense(id: string, input: ExpenseInput): Promise<Saved> {
   const parsedId = idSchema.safeParse(id)
   if (!parsedId.success) return { ok: false, message: "Gasto no encontrado." }
   return saveExpense(parsedId.data, input)
 }
 
-async function saveExpense(id: string | null, input: ExpenseInput): Promise<ActionResult> {
+async function saveExpense(id: string | null, input: ExpenseInput): Promise<Saved> {
   const ctx = await requireBusiness()
   const parsed = expenseSchema.safeParse(input)
   if (!parsed.success) return validationError(parsed.error)
-  const { description, categoryId, amount, date, supplierName, hasInvoice, specificTax = 0, withholds } = parsed.data
+  const { description, categoryId, amount, date, supplierName, hasInvoice, specificTax = 0, withholds, fixed } = parsed.data
 
   let createdSupplier: string | null = null
+  let notice: string | undefined
   try {
-    assertCan(ctx, id ? "expenses:edit" : "expenses:create")
+    assertCan(ctx, id || fixed ? "expenses:edit" : "expenses:create")
     const current = id ? await db.expense.findFirst({ where: { id, businessId: ctx.businessId } }) : null
     if (id && !current) return { ok: false, message: "Gasto no encontrado." }
 
@@ -35,7 +42,9 @@ async function saveExpense(id: string | null, input: ExpenseInput): Promise<Acti
     if (categoryId && !category) return { ok: false, message: "Esa categoría ya no existe. Recarga la página." }
     if (specificTax > amount) return { ok: false, message: "Los impuestos específicos no pueden ser más que el total de la factura." }
 
-    await db.$transaction(async (tx) => {
+    const saved = await db.$transaction(async (tx) => {
+      // Confirma un gasto fijo: si otra persona ya lo anotó, no se repite.
+      if (fixed && !id && !(await claimFixedMonth(tx, ctx.businessId, fixed.id, fixed.month))) return false
       let supplierId: string | null = null
       if (supplierName) {
         const existing = await tx.supplier.findFirst({
@@ -68,14 +77,22 @@ async function saveExpense(id: string | null, input: ExpenseInput): Promise<Acti
       }
       if (current) await tx.expense.update({ where: { id: current.id }, data })
       else await tx.expense.create({ data: { ...data, businessId: ctx.businessId, createdById: ctx.user.id } })
+      return true
     })
+    if (!saved) return { ok: false, message: "Ese gasto fijo ya se anotó o cambió. Recarga la página." }
+    if (category?.monthlyBudget && can(ctx.role, "expenses:edit")) {
+      const day = dateKeyToInstant(date, ctx.timezone)
+      const { _sum } = await db.expense.aggregate({ where: { businessId: ctx.businessId, categoryId: category.id, date: { gte: startOfMonth(day, ctx.timezone), lt: startOfMonth(day, ctx.timezone, 1) } }, _sum: { amount: true } })
+      const spent = _sum.amount ?? 0
+      if (spent > category.monthlyBudget) notice = `${category.name} pasó su presupuesto del mes: ${formatMoney(spent, ctx.currency)} de ${formatMoney(category.monthlyBudget, ctx.currency)}.`
+    }
   } catch (error) {
     return toActionError(error)
   }
   revalidatePath("/dashboard", "layout")
   const saved = id ? "Gasto actualizado" : "Gasto guardado"
   // Si el proveedor es nuevo, se avisa que quedó su ficha en Proveedores.
-  return { ok: true, message: createdSupplier ? `${saved}. Creamos la ficha de ${createdSupplier} en Proveedores.` : saved }
+  return { ok: true, data: { notice }, message: createdSupplier ? `${saved}. Creamos la ficha de ${createdSupplier} en Proveedores.` : saved }
 }
 
 export async function deleteExpense(id: string): Promise<ActionResult> {

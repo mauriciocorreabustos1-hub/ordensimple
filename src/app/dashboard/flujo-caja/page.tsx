@@ -257,7 +257,7 @@ export default async function CashFlowPage({ searchParams }: PageProps<"/dashboa
                 </div>
                 <div className="rounded-xl border p-3">
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <CalendarClock className="size-3.5" /> Pagos a proveedores
+                    <CalendarClock className="size-3.5" /> Pagos por hacer
                   </p>
                   <p className={cn("tabular mt-1 text-xl font-semibold", outlook.payablesTotal ? "text-danger" : "text-muted-foreground")}>
                     {outlook.payablesTotal ? "−" : ""}
@@ -285,7 +285,7 @@ export default async function CashFlowPage({ searchParams }: PageProps<"/dashboa
                         <span className="min-w-0">
                           <span className="block truncate">{p.description}</span>
                           <span className={cn("text-xs", days < 0 ? "text-danger" : "text-muted-foreground")}>
-                            {p.supplier?.name ? `${p.supplier.name} · ` : ""}
+                            {p.detail ? `${p.detail} · ` : ""}
                             {days < 0
                               ? `Atrasado ${-days} ${days === -1 ? "día" : "días"}`
                               : days === 0
@@ -300,7 +300,7 @@ export default async function CashFlowPage({ searchParams }: PageProps<"/dashboa
                 </ul>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  No tienes pagos a proveedores anotados.{" "}
+                  No tienes pagos por vencer ni gastos fijos anotados.{" "}
                   <Link href="/dashboard/proveedores#pagos" className="text-primary hover:underline">
                     Anota tus facturas por pagar
                   </Link>{" "}

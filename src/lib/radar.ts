@@ -176,6 +176,57 @@ export function payableAlerts(overdue: { name: string; amount: number; days: num
   return alerts
 }
 
+/** Gastos fijos que ya tocaron y esperan que alguien confirme el monto. */
+export function fixedPendingAlert(items: { name: string; amount: number }[], currency: string): RadarAlert | null {
+  if (!items.length) return null
+  const total = sum(items.map((i) => i.amount))
+  return {
+    id: "fijos-por-confirmar",
+    kind: "pagos",
+    level: "atento",
+    title: items.length === 1 ? `Falta confirmar un gasto fijo: ${items[0].name}` : `Faltan ${items.length} gastos fijos por confirmar`,
+    detail: `${items.length > 1 ? `${names(items.map((i) => i.name))}. ` : ""}Son unos ${formatMoney(total, currency)} que todavía no se restan de lo que te queda este mes.`,
+    amount: total,
+    href: "/dashboard/gastos",
+    action: "Confirmar",
+  }
+}
+
+/** Desde qué parte del presupuesto se avisa que queda poco. */
+export const BUDGET_NEAR = 0.9
+
+/** Categorías que pasaron su presupuesto del mes, o que están por llegar. */
+export function budgetAlert(items: { name: string; spent: number; budget: number }[], daysLeft: number, currency: string): RadarAlert | null {
+  const over = items.filter((i) => i.budget > 0 && i.spent > i.budget).sort((a, b) => b.spent - b.budget - (a.spent - a.budget))
+  if (over.length) {
+    const extra = sum(over.map((i) => i.spent - i.budget))
+    const [first] = over
+    return {
+      id: "presupuesto-pasado",
+      kind: "resultado",
+      level: "atento",
+      title: over.length === 1 ? `${first.name} pasó su presupuesto del mes` : `${over.length} categorías pasaron su presupuesto del mes`,
+      detail: over.length === 1 ? `Llevas ${formatMoney(first.spent, currency)} de ${formatMoney(first.budget, currency)}: ${formatMoney(extra, currency)} de más.` : `${names(over.map((i) => i.name))}. En total, ${formatMoney(extra, currency)} de más.`,
+      amount: extra,
+      href: "/dashboard/gastos",
+      action: "Ver gastos",
+    }
+  }
+  // Un gasto fijo que justo cumple su presupuesto no es un problema: solo se avisa si queda algo por gastar.
+  const near = items.filter((i) => i.budget > 0 && i.spent < i.budget && i.spent >= i.budget * BUDGET_NEAR)
+  if (!near.length || daysLeft < 5) return null
+  return {
+    id: "presupuesto-justo",
+    kind: "resultado",
+    level: "atento",
+    title: near.length === 1 ? `Queda poco presupuesto en ${near[0].name}` : `Queda poco presupuesto en ${near.length} categorías`,
+    detail: `${near.length === 1 ? `Te quedan ${formatMoney(near[0].budget - near[0].spent, currency)}` : names(near.map((i) => i.name))} y faltan ${days(daysLeft)} para terminar el mes.`,
+    amount: sum(near.map((i) => i.budget - i.spent)),
+    href: "/dashboard/gastos",
+    action: "Ver gastos",
+  }
+}
+
 export function debtAlert(debtors: { name: string; balance: number; days: number }[], limitDays: number, currency: string): RadarAlert | null {
   if (!debtors.length) return null
   const total = sum(debtors.map((d) => d.balance))

@@ -156,7 +156,7 @@ export function QuotesBoard({
           {shown.length ? (
             <ul className="grid gap-3 md:grid-cols-2">
               {shown.map((q) => (
-                <li key={q.id} className="space-y-3 rounded-2xl border bg-card p-4">
+                <li key={q.id} id={`cotizacion-${q.id}`} className="scroll-mt-20 space-y-3 target:ring-2 target:ring-primary/40 rounded-2xl border bg-card p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate font-semibold">{q.customerName}</p>

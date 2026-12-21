@@ -7,6 +7,7 @@ import { Logo } from "@/components/app/logo"
 import { SignOutButton, UserMenu, type BusinessOption } from "@/components/app/user-menu"
 import type { Role } from "@/generated/prisma/enums"
 import { groupNav, isActive, navItemsFor, type NavProfile } from "@/lib/navigation"
+import { SearchButton } from "@/components/app/global-search"
 import { BusinessLogo } from "@/components/app/business-logo"
 import { SocialLinks, WhatsAppButton } from "@/components/landing/social-links"
 import { cn } from "@/lib/utils"
@@ -148,6 +149,7 @@ export function AppSidebar({
             <span className="block text-xs text-muted-foreground">Tu negocio</span>
           </span>
         </p>
+        <SearchButton />
       </div>
       <div className="flex-1 overflow-y-auto pt-1 pb-4 pl-3 [scrollbar-width:thin]">
         <div className="pr-3">

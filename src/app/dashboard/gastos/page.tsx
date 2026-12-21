@@ -1,7 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { PieChart, Receipt, Wallet } from "lucide-react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ConfirmDelete } from "@/components/app/confirm-delete"
 import { DateRangeFilter } from "@/components/app/date-range-filter"
@@ -12,9 +11,13 @@ import { PageHeader } from "@/components/app/page-header"
 import { StatCard, STAT_GROUP } from "@/components/app/stat-card"
 import { formatMoney, formatPercent } from "@/lib/currency"
 import { formatDate, startOfMonth } from "@/lib/dates"
+import { nextDue } from "@/lib/fixed-expenses"
 import { canUseFeature } from "@/lib/plans"
 import { can } from "@/lib/roles"
 import { deleteExpense } from "@/server/actions/expenses"
+import { BudgetCard } from "@/components/expenses/budget-card"
+import { FixedExpensesCard, PendingFixed, type FixedRow } from "@/components/expenses/fixed-expenses"
+import { getFixedExpenses } from "@/server/fixed-expenses"
 import { EditExpenseButton } from "@/components/expenses/edit-expense-button"
 import { db } from "@/lib/db"
 import { toDateKey } from "@/lib/dates"
@@ -39,18 +42,46 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/dashboa
     ) : (
       sup.name
     )
-  const [[today, month], list, byCategory, categories] = await Promise.all([
+  const [[today, month], list, byCategory, previous, allCategories, fixed] = await Promise.all([
     periodTotals(ctx.businessId, ctx.timezone, now),
     listExpenses(ctx.businessId, range.from, range.to, range.take),
     expensesByCategory(ctx.businessId, startOfMonth(now, ctx.timezone), startOfMonth(now, ctx.timezone, 1)),
-    canEdit
-      ? db.expenseCategory.findMany({
-          where: { businessId: ctx.businessId },
-          select: { id: true, name: true },
-          orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
-        })
-      : Promise.resolve([]),
+    canEdit ? expensesByCategory(ctx.businessId, startOfMonth(now, ctx.timezone, -1), startOfMonth(now, ctx.timezone)) : Promise.resolve([]),
+    db.expenseCategory.findMany({
+      where: { businessId: ctx.businessId },
+      select: { id: true, name: true, monthlyBudget: true },
+      orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    }),
+    canEdit ? getFixedExpenses(ctx.businessId) : Promise.resolve([]),
   ])
+  const categories = canEdit ? allCategories.map(({ id, name }) => ({ id, name })) : []
+  // Lo gastado por categoría, con su presupuesto; también las que tienen presupuesto y aún no gastan.
+  const budgetOf = new Map(allCategories.map((c) => [c.id, c.monthlyBudget]))
+  const budgetRows = [
+    ...byCategory.map((c) => ({ id: c.id, name: c.name, spent: c.total, budget: budgetOf.get(c.id) ?? null })),
+    ...allCategories.filter((c) => c.monthlyBudget && !byCategory.some((x) => x.id === c.id)).map((c) => ({ id: c.id, name: c.name, spent: 0, budget: c.monthlyBudget })),
+  ]
+  const budgetCategories = canEdit ? allCategories.map((c) => ({ id: c.id, name: c.name, budget: c.monthlyBudget, previous: previous.find((x) => x.id === c.id)?.total ?? 0 })) : []
+  const todayKey = toDateKey(now, ctx.timezone)
+  const fixedRows = fixed.map((f): FixedRow => {
+    const due = nextDue(f, ctx.timezone)
+    return {
+      id: f.id,
+      description: f.description,
+      amount: f.amount,
+      day: f.day,
+      automatic: f.automatic,
+      hasInvoice: f.hasInvoice,
+      categoryId: f.categoryId ?? undefined,
+      categoryName: f.category?.name,
+      supplierName: f.supplier?.name ?? "",
+      month: due.month,
+      dueKey: due.key,
+      dueLabel: formatDate(due.date, ctx.timezone, { day: "numeric", month: "long" }),
+      pending: !f.automatic && due.key <= todayKey,
+    }
+  })
+  const shared = { currency: ctx.currency, timezone: ctx.timezone, categories, chargesVat: ctx.settings.chargesVat, chile: ctx.business.country === "CL" }
   const editButton = (e: (typeof list.rows)[number]) =>
     canEdit ? (
       <EditExpenseButton
@@ -75,7 +106,6 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/dashboa
   const money = (n: number) => formatMoney(n, ctx.currency)
   const canDelete = can(ctx.role, "expenses:delete")
   const top = byCategory[0]
-  const maxCat = top?.total ?? 0
 
   return (
     <div className="space-y-6">
@@ -103,6 +133,8 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/dashboa
           hint={top ? `${money(top.total)} este mes` : "Aún no hay gastos este mes"}
         />
       </div>
+
+      <PendingFixed rows={fixedRows.filter((f) => f.pending)} {...shared} />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <section className="min-w-0 space-y-4">
@@ -135,6 +167,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/dashboa
                       </p>
                       <p className="line-clamp-2 text-xs text-muted-foreground">
                         {formatDate(e.date, ctx.timezone)} · {e.category?.name ?? "Sin categoría"}
+                        {e.automatic ? " · Anotado solo" : ""}
                         {e.supplier ? <> · {supplierName(e.supplier)}</> : null}
                       </p>
                     </div>
@@ -165,7 +198,10 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/dashboa
                     {list.rows.map((e) => (
                       <TableRow key={e.id}>
                         <TableCell className="pl-4 text-muted-foreground">{formatDate(e.date, ctx.timezone)}</TableCell>
-                        <TableCell className="max-w-64 truncate">{e.description}</TableCell>
+                        <TableCell className="max-w-64">
+                          <span className="block truncate">{e.description}</span>
+                          {e.automatic ? <span className="block text-xs text-muted-foreground">Gasto fijo, anotado solo</span> : null}
+                        </TableCell>
                         <TableCell>{e.category?.name ?? "—"}</TableCell>
                         <TableCell className="text-muted-foreground">{e.supplier ? supplierName(e.supplier) : "—"}</TableCell>
                         <TableCell className="tabular text-right font-medium">{money(e.amount)}</TableCell>
@@ -200,34 +236,10 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/dashboa
           )}
         </section>
 
-        <Card className="h-fit">
-          <CardHeader>
-            <CardTitle>¿En qué se va tu dinero?</CardTitle>
-            <CardDescription>Gastos de este mes por categoría.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {byCategory.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Aún no hay gastos este mes.</p>
-            ) : (
-              <ul className="space-y-3">
-                {byCategory.map((c) => (
-                  <li key={c.id} className="space-y-1.5">
-                    <div className="flex items-baseline justify-between gap-2 text-sm">
-                      <span className="truncate">{c.name}</span>
-                      <span className="tabular shrink-0 font-medium">{money(c.total)}</span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-muted">
-                      <div className="h-full rounded-full bg-chart-2" style={{ width: `${Math.max(3, (c.total / maxCat) * 100)}%` }} />
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {formatPercent(month.expenses ? c.total / month.expenses : 0, 0)} de tus gastos del mes
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+        <div className="space-y-6">
+          <BudgetCard rows={budgetRows} categories={budgetCategories} currency={ctx.currency} canEdit={canEdit} />
+          {canEdit ? <FixedExpensesCard rows={fixedRows} today={todayKey} {...shared} /> : null}
+        </div>
       </div>
     </div>
   )

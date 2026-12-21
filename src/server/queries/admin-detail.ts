@@ -31,7 +31,7 @@ export async function getFeatureAdoption(now = new Date()) {
     await Promise.all([
       db.business.count({ where: { onboardingCompleted: true } }),
       db.sale.groupBy({ by: ["businessId"], where: { createdAt: { gte: since } } }),
-      db.expense.groupBy({ by: ["businessId"], where: { createdAt: { gte: since } } }),
+      db.expense.groupBy({ by: ["businessId"], where: { automatic: false, createdAt: { gte: since } } }),
       db.sale.groupBy({ by: ["businessId"], where: { createdAt: { gte: since }, paymentMethod: "FIADO" } }),
       db.customerPayment.groupBy({ by: ["businessId"], where: { date: { gte: since } } }),
       db.$queryRaw<{ businessId: string }[]>`
@@ -136,7 +136,7 @@ async function getBusinessUsage(businessId: string, timezone: string, now = new 
       FROM (
         SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS day FROM "sale" WHERE "businessId" = ${businessId} AND "date" >= ${d84}
         UNION
-        SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') FROM "expense" WHERE "businessId" = ${businessId} AND "date" >= ${d84}
+        SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') FROM "expense" WHERE NOT "automatic" AND "businessId" = ${businessId} AND "date" >= ${d84}
       ) d
       LEFT JOIN (
         SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS day, COUNT(*) AS sales, SUM("total") AS total
@@ -144,7 +144,7 @@ async function getBusinessUsage(businessId: string, timezone: string, now = new 
       ) s ON s.day = d.day
       LEFT JOIN (
         SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS day, COUNT(*) AS expenses
-        FROM "expense" WHERE "businessId" = ${businessId} AND "date" >= ${d84} GROUP BY 1
+        FROM "expense" WHERE NOT "automatic" AND "businessId" = ${businessId} AND "date" >= ${d84} GROUP BY 1
       ) e ON e.day = d.day`,
     db.$queryRaw<{ name: string; qty: bigint; revenue: bigint }[]>`
       SELECT i."description" AS name, SUM(i."quantity") AS qty, SUM(i."subtotal") AS revenue

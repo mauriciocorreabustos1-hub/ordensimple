@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { AppSidebar } from "@/components/app/app-sidebar"
+import { GlobalSearch, SearchButton } from "@/components/app/global-search"
 import { Logo } from "@/components/app/logo"
 import { MobileNav } from "@/components/app/mobile-nav"
 import { productCodes } from "@/lib/barcodes"
@@ -117,7 +118,10 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
         <div data-app-content className="min-h-dvh bg-background lg:pl-64">
           <header data-app-chrome className="sticky top-safe z-30 flex h-14 items-center justify-between border-b bg-background/90 px-4 backdrop-blur lg:hidden">
             <Logo href="/" />
-            <UserMenu name={ctx.user.name} email={ctx.user.email} image={ctx.user.image} businesses={businesses} isAdmin={isAdmin} />
+            <div className="flex items-center gap-1">
+              <SearchButton compact />
+              <UserMenu name={ctx.user.name} email={ctx.user.email} image={ctx.user.image} businesses={businesses} isAdmin={isAdmin} />
+            </div>
           </header>
           <main className="mx-auto w-full max-w-6xl px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">
             {ctx.user.emailVerified ? null : <EmailVerifyBanner email={ctx.user.email} />}
@@ -132,6 +136,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
         <div data-app-chrome>
           <MobileNav userName={ctx.user.name} userEmail={ctx.user.email} role={ctx.role} profile={profile} showPro={ctx.business.plan === "FREE"} />
         </div>
+        <GlobalSearch role={ctx.role} profile={profile} />
         {/* Tutorial de bienvenida: se abre solo la primera vez que la persona entra a la app. */}
         <WelcomeTour show={!(ctx.user as { welcomeTourAt?: Date | null }).welcomeTourAt} />
         {/* Guía práctica (anotar una venta, un gasto…): empieza desde la bienvenida. */}

@@ -40,6 +40,8 @@ export function ExpenseForm({
   chargesVat = false,
   chile = false,
   editing,
+  initial = editing,
+  fixed,
   supplierPreset,
   onDone,
 }: {
@@ -52,20 +54,24 @@ export function ExpenseForm({
   chile?: boolean
   /** Si viene, el formulario edita ese gasto en vez de crear uno nuevo. */
   editing?: ExpenseEdit
+  /** Con qué valores parte (por defecto, los del gasto que se edita). */
+  initial?: ExpenseEdit
+  /** Confirma un gasto fijo de ese mes ("AAAA-MM"). */
+  fixed?: { id: string; month: string }
   /** Abrir como compra a este proveedor (categoría de proveedores ya elegida). */
   supplierPreset?: string
   onDone?: () => void
 }) {
-  const [amount, setAmount] = React.useState(editing?.amount ?? 0)
-  const [description, setDescription] = React.useState(editing?.description ?? (supplierPreset ? `Compra a ${supplierPreset}` : ""))
+  const [amount, setAmount] = React.useState(initial?.amount ?? 0)
+  const [description, setDescription] = React.useState(initial?.description ?? (supplierPreset ? `Compra a ${supplierPreset}` : ""))
   const [categoryId, setCategoryId] = React.useState<string | undefined>(
-    editing?.categoryId ?? (supplierPreset ? categories.find((c) => /proveedor/i.test(c.name))?.id : undefined),
+    initial?.categoryId ?? (supplierPreset ? categories.find((c) => /proveedor/i.test(c.name))?.id : undefined),
   )
-  const [date, setDate] = React.useState(() => editing?.date ?? toDateKey(new Date(), timezone))
-  const [supplierName, setSupplierName] = React.useState(editing?.supplierName ?? supplierPreset ?? "")
-  const [hasInvoice, setHasInvoice] = React.useState(editing?.hasInvoice ?? false)
-  const [specificTax, setSpecificTax] = React.useState(editing?.specificTax ?? 0)
-  const [withholds, setWithholds] = React.useState(editing?.withholds ?? true)
+  const [date, setDate] = React.useState(() => initial?.date ?? toDateKey(new Date(), timezone))
+  const [supplierName, setSupplierName] = React.useState(initial?.supplierName ?? supplierPreset ?? "")
+  const [hasInvoice, setHasInvoice] = React.useState(initial?.hasInvoice ?? false)
+  const [specificTax, setSpecificTax] = React.useState(initial?.specificTax ?? 0)
+  const [withholds, setWithholds] = React.useState(initial?.withholds ?? true)
   const [errors, setErrors] = React.useState<Record<string, string | undefined>>({})
   const [pending, startTransition] = React.useTransition()
   const categoryName = categories.find((c) => c.id === categoryId)?.name ?? ""
@@ -112,6 +118,7 @@ export function ExpenseForm({
         supplierName,
         ...(chargesVat ? { hasInvoice: invoiced, specificTax: invoiced ? specificTax : 0 } : {}),
         withholds: honorarium && withholds,
+        ...(fixed ? { fixed } : {}),
       }
       const result = editing ? await updateExpense(editing.id, input) : await createExpense(input)
       if (!result.ok) {
@@ -128,6 +135,7 @@ export function ExpenseForm({
             ? "Gasto actualizado"
             : `Gasto de ${formatMoney(amount, currency)} guardado`,
       )
+      if (result.data?.notice) toast.warning(result.data.notice)
       if (editing) return onDone?.()
       window.dispatchEvent(new Event(GUIDE_EXPENSE_SAVED))
       setAmount(0)

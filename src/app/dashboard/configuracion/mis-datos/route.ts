@@ -73,7 +73,7 @@ export async function GET() {
     }
     const where = { businessId: b.id }
 
-    const [sales, items, expenses, products, customers, payments, suppliers, closings, movements, team, orders, priceChanges, transformations, deposits, combos] = await Promise.all([
+    const [sales, items, expenses, products, customers, payments, suppliers, closings, movements, team, orders, priceChanges, transformations, deposits, combos, fixed] = await Promise.all([
       db.sale.findMany({ where, orderBy: { date: "asc" }, include: { customer: { select: { name: true } }, ...SPLIT_SELECT } }),
       db.saleItem.findMany({ where: { sale: where }, orderBy: { createdAt: "asc" }, include: { sale: { select: { date: true } } } }),
       db.expense.findMany({ where, orderBy: { date: "asc" }, include: { category: { select: { name: true } }, supplier: { select: { name: true } } } }),
@@ -89,6 +89,7 @@ export async function GET() {
       db.transformation.findMany({ where: { ...where, undoneAt: null }, orderBy: { createdAt: "asc" } }),
       db.paymentDeposit.findMany({ where, orderBy: { date: "asc" } }),
       db.comboItem.findMany({ where, include: { combo: { select: { name: true } }, product: { select: { name: true } } } }),
+      db.fixedExpense.findMany({ where, orderBy: { day: "asc" }, include: { category: { select: { name: true } }, supplier: { select: { name: true } } } }),
     ])
 
     const add = (name: string, header: string[], rows: (string | number | boolean | null | undefined)[][]) =>
@@ -96,6 +97,7 @@ export async function GET() {
 
     add("ventas.csv", ["Fecha", "Hora", "Total", "Forma de pago", "Cliente", "Nota", "Código"], sales.map((s) => [day(s.date), time(s.date), money(s.total), paymentText(s.total, s.paymentMethod, salePartsOf(s), money), s.customer?.name, s.note, s.id]))
     add("detalle-ventas.csv", ["Fecha", "Código de venta", "Producto o descripción", "Cantidad", "Precio unitario", "Costo unitario", "Subtotal"], items.map((i) => [day(i.sale.date), i.saleId, i.description, i.quantity, money(i.unitPrice), money(i.unitCost), money(i.subtotal)]))
+    add("gastos-fijos.csv", ["Descripción", "Monto", "Día del mes", "Cómo se anota", "Categoría", "Proveedor"], fixed.map((f) => [f.description, money(f.amount), f.day, f.automatic ? "Solo" : "Se confirma", f.category?.name, f.supplier?.name]))
     add("gastos.csv", ["Fecha", "Monto", "Categoría", "Descripción", "Proveedor"], expenses.map((e) => [day(e.date), money(e.amount), e.category?.name, e.description, e.supplier?.name]))
     add("productos.csv", ["Nombre", "Código (SKU)", "Categoría", "Costo", "Precio", "Precio por mayor", "Por mayor desde", "Stock", "Stock mínimo", "Controla stock", "Activo"], products.map((p) => [p.name, p.sku, p.category?.name, money(p.cost), money(p.price), money(p.wholesalePrice), p.wholesaleMin, p.stock, p.minStock, p.trackStock, p.active]))
     add("clientes.csv", ["Nombre", "Teléfono", "Correo", "Notas", "Mayorista"], customers.map((c) => [c.name, c.phone, c.email, c.notes, c.wholesale]))

@@ -114,6 +114,8 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     points: [
       "Categorías listas: arriendo, luz, agua, internet, sueldos, publicidad y más",
       "Crea tus propias categorías",
+      "Gastos fijos: anótalos una vez y se repiten solos cada mes, o te avisamos para confirmar el monto",
+      "Presupuesto por categoría, con aviso si te pasas",
       "Proveedor opcional en cada gasto",
       "Corrige o elimina un gasto si te equivocaste",
       "Ranking de las categorías donde más gastas",
@@ -746,6 +748,8 @@ export const PLAN_COMPARISON: ComparisonRow[] = [
   { label: "Escanear al vender", values: ["Uno por uno", "Continuo (modo caja)", "Continuo (modo caja)"] },
   { label: "Combos y variantes", values: [true, true, true] },
   { label: "Pago dividido, ventas en espera y precio por mayor", values: [true, true, true] },
+  { label: "Gastos fijos automáticos y presupuesto por categoría", values: [true, true, true] },
+  { label: "Buscador general y edición de varios productos a la vez", values: [true, true, true] },
   { label: "Merma, vencidos y transformación de productos", values: [false, true, true] },
   { label: "Balance, retiros del dueño y préstamos", values: [false, true, true] },
   { label: "Proveedores, pedidos y pagos pendientes", values: [false, true, true] },

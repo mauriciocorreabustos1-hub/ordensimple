@@ -5,6 +5,7 @@ import { splitMoves } from "@/server/split-payment"
 import { addDays, formatDate, startOfDay, toDateKey } from "@/lib/dates"
 import type { ChartPoint } from "@/components/dashboard/sales-expenses-chart"
 import { getDebtors } from "@/server/queries/fiado"
+import { fixedDueBefore } from "@/server/fixed-expenses"
 import { payablesDueBefore } from "@/server/queries/payables"
 
 type Row = { bucket: string; total: bigint | number | null }
@@ -100,13 +101,18 @@ export async function getCashFlow(businessId: string, from: Date, to: Date, time
   }
 }
 
-/** Lo que viene en los próximos 30 días: pagos a proveedores por vencer (o atrasados) y el fiado por cobrar. */
+/** Lo que viene en los próximos 30 días: pagos a proveedores por vencer (o atrasados), gastos fijos y el fiado por cobrar. */
 export async function getCashOutlook(businessId: string, timezone: string) {
   const limit = addDays(startOfDay(new Date(), timezone), 31, timezone)
-  const [payables, debtors] = await Promise.all([
+  const [suppliers, fixed, debtors] = await Promise.all([
     payablesDueBefore(businessId, limit),
+    fixedDueBefore(businessId, limit, timezone),
     getDebtors(businessId),
   ])
+  const payables = [
+    ...suppliers.map((p) => ({ id: p.id, description: p.description, amount: p.amount, dueDate: p.dueDate, detail: p.supplier?.name ?? null })),
+    ...fixed.map((f) => ({ id: `${f.id}-${f.month}`, description: f.description, amount: f.amount, dueDate: f.dueDate, detail: "Gasto fijo" })),
+  ].sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime())
   return {
     payables,
     payablesTotal: payables.reduce((s, p) => s + p.amount, 0),

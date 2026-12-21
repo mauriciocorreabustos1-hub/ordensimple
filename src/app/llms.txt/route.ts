@@ -18,7 +18,7 @@ export function GET() {
 
 > OrdenSimple es un software de gestión en español para emprendedores y pymes de Chile: almacenes, minimarkets, carnicerías, restaurantes, cafés, peluquerías, ferreterías y negocios de servicios. Se usa desde el celular, el computador o la app para Windows.
 
-Permite anotar ventas y gastos, llevar el fiado, hacer el cierre de caja, controlar inventario con código de barras (por unidad, kilo, litro o metro), armar combos y variantes, dividir un pago entre varios medios, cobrar precio por mayor, hacer pedidos a proveedores, calcular merma y rendimiento, tener una tienda online con pedidos por WhatsApp, agenda y reservas, comandas para cocina, cotizaciones, cobros con Mercado Pago, promociones y cupones, tarjetas de fidelidad, una página de enlaces (OrdenSimple Links) y reportes con IVA.
+Permite anotar ventas y gastos, llevar el fiado, hacer el cierre de caja, controlar inventario con código de barras (por unidad, kilo, litro o metro), armar combos y variantes, dividir un pago entre varios medios, cobrar precio por mayor, repetir los gastos fijos cada mes, ponerle presupuesto a cada tipo de gasto, hacer pedidos a proveedores, calcular merma y rendimiento, tener una tienda online con pedidos por WhatsApp, agenda y reservas, comandas para cocina, cotizaciones, cobros con Mercado Pago, promociones y cupones, tarjetas de fidelidad, una página de enlaces (OrdenSimple Links) y reportes con IVA.
 
 ${price}
 

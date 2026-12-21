@@ -194,8 +194,26 @@ export const expenseSchema = z.object({
   specificTax: money.optional(),
   /** Boleta de honorarios: el negocio retiene el impuesto y lo paga en el F29. */
   withholds: z.boolean().optional(),
+  /** Confirma un gasto fijo: cuál y de qué mes ("AAAA-MM"). */
+  fixed: z.object({ id: z.string().min(1).max(64), month: z.string().regex(/^\d{4}-\d{2}$/) }).optional(),
 })
 export type ExpenseInput = z.input<typeof expenseSchema>
+
+/** Gasto que se repite cada mes. `includeThisMonth`: al crearlo, si parte este mes o el próximo. */
+export const fixedExpenseSchema = z.object({
+  description: z.string().trim().min(2, "Describe el gasto").max(120),
+  categoryId: z.string().max(64).optional(),
+  amount: positiveMoney,
+  day: z.number().int().min(1, "Elige un día del 1 al 31").max(31, "Elige un día del 1 al 31"),
+  automatic: z.boolean(),
+  supplierName: optionalText(80),
+  hasInvoice: z.boolean().optional(),
+  includeThisMonth: z.boolean().optional(),
+})
+export type FixedExpenseInput = z.input<typeof fixedExpenseSchema>
+
+export const budgetsSchema = z.array(z.object({ categoryId: z.string().min(1).max(64), amount: money })).max(200)
+export type BudgetsInput = z.input<typeof budgetsSchema>
 
 // ─── Productos ──────────────────────────────────────────────────────────────
 
@@ -242,6 +260,24 @@ export const productSchema = z.object({
   /** Al editar una variante: pasar el mismo costo y precio a las demás. */
   applyToVariants: z.boolean().optional(),
 })
+/** Varios productos a la vez: solo viene lo que cambia, y lo que la pantalla mostraba (`was`). */
+export const bulkProductsSchema = z
+  .array(
+    z.object({
+      id: z.string().min(1).max(64),
+      was: z.object({ cost: money, price: money }),
+      cost: money.optional(),
+      price: positiveMoney.optional(),
+      minStock: z.number().min(0).max(10_000_000).optional(),
+      /** Vacía: sin categoría. */
+      categoryName: z.string().trim().max(40).optional(),
+      active: z.boolean().optional(),
+    }),
+  )
+  .min(1)
+  .max(2000, "Guarda hasta 2.000 productos a la vez")
+export type BulkProductsInput = z.input<typeof bulkProductsSchema>
+
 export type ProductInput = z.input<typeof productSchema>
 
 // ─── Herramientas ───────────────────────────────────────────────────────────

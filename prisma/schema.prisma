@@ -227,6 +227,7 @@ model Business {
   referredBy        Referral?                @relation("ReferralReferred")
   specialLinkUses   SpecialLinkUse[]
   payables          Payable[]
+  fixedExpenses     FixedExpense[]
   productBarcodes   ProductBarcode[]
   comboItems        ComboItem[]
   priceChanges      PriceChange[]
@@ -534,17 +535,20 @@ model SaleItem {
 // ─── Gastos ─────────────────────────────────────────────────────────────────
 
 model ExpenseCategory {
-  id         String    @id @default(cuid())
-  businessId String
-  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  name       String
-  icon       String?
-  isDefault  Boolean   @default(false)
+  id            String         @id @default(cuid())
+  businessId    String
+  business      Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name          String
+  icon          String?
+  isDefault     Boolean        @default(false)
   // Gasto que crece con las ventas (compra de mercadería). El resto se trata como gasto fijo.
-  isVariable Boolean   @default(false)
-  expenses   Expense[]
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  isVariable    Boolean        @default(false)
+  /// Presupuesto del mes para esta categoría (null: sin presupuesto).
+  monthlyBudget Int?
+  fixedExpenses FixedExpense[]
+  expenses      Expense[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   @@unique([businessId, name])
   @@map("expense_category")
@@ -558,6 +562,8 @@ model Expense {
   amount      Int
   /// Tiene factura a nombre del negocio: su IVA se descuenta del IVA a pagar.
   hasInvoice  Boolean          @default(false)
+  /// Lo anotó la tarea diaria desde un gasto fijo, no una persona (no cuenta como uso de la app).
+  automatic   Boolean          @default(false)
   /// Impuestos específicos que trae la factura aparte del IVA (ILA de bebidas, impuesto a los combustibles…).
   /// No son IVA: no se descuentan del IVA a pagar y quedan como parte del costo.
   specificTax Int              @default(0)
@@ -609,20 +615,21 @@ model Customer {
 }
 
 model Supplier {
-  id           String          @id @default(cuid())
-  businessId   String
-  business     Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  name         String
-  phone        String?
-  email        String?
-  products     String?
-  deliveryCost Int?
-  notes        String?
-  expenses     Expense[]
-  payables     Payable[]
-  orders       PurchaseOrder[]
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  id            String          @id @default(cuid())
+  businessId    String
+  business      Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name          String
+  phone         String?
+  email         String?
+  products      String?
+  deliveryCost  Int?
+  notes         String?
+  expenses      Expense[]
+  payables      Payable[]
+  fixedExpenses FixedExpense[]
+  orders        PurchaseOrder[]
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
 
   @@index([businessId])
   @@map("supplier")
@@ -1503,6 +1510,31 @@ model CronRun {
 
 // ─── Pagos pendientes a proveedores (cuentas por pagar) ─────────────────────
 
+/// Gasto que se repite cada mes el mismo día (arriendo, internet, sueldos…).
+model FixedExpense {
+  id          String           @id @default(cuid())
+  businessId  String
+  business    Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  description String
+  amount      Int
+  /// Día del mes (1 a 31). En los meses más cortos, el último día.
+  day         Int
+  /// true: se anota solo. false: se avisa y una persona confirma el monto (luz, agua…).
+  automatic   Boolean          @default(true)
+  hasInvoice  Boolean          @default(false)
+  categoryId  String?
+  category    ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  supplierId  String?
+  supplier    Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  /// Último mes ya anotado o saltado ("2026-12"): evita anotarlo dos veces.
+  lastMonth   String
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([businessId])
+  @@map("fixed_expense")
+}
+
 model Payable {
   id          String    @id @default(cuid())
   businessId  String
@@ -2322,7 +2354,7 @@ model PriceChange {
   costAfter   Int
   priceBefore Int
   priceAfter  Int
-  /// De dónde vino: "Edición", "Compra", "Importación", "Receta", "Transformación" o "Combo".
+  /// De dónde vino: "Edición", "Compra", "Importación", "Receta", "Transformación", "Combo" o "Edición de varios".
   source      String
   detail      String?
   createdById String?

@@ -41,7 +41,7 @@ async function loadCustomers(now: Date) {
       o."id" AS "ownerId", o."name" AS owner, o."createdAt", o."isTest", seen.at AS seen, subs.list AS subs,
       s.last AS "lastSale", s.sales30, s.prev30, s.days30,
       (CASE WHEN EXISTS (SELECT 1 FROM "product" x WHERE x."businessId" = b."id") THEN 1 ELSE 0 END
-        + CASE WHEN EXISTS (SELECT 1 FROM "expense" x WHERE x."businessId" = b."id" AND x."date" >= ${d30}) THEN 1 ELSE 0 END
+        + CASE WHEN EXISTS (SELECT 1 FROM "expense" x WHERE x."businessId" = b."id" AND NOT x."automatic" AND x."date" >= ${d30}) THEN 1 ELSE 0 END
         + CASE WHEN EXISTS (SELECT 1 FROM "customer" x WHERE x."businessId" = b."id") THEN 1 ELSE 0 END
         + CASE WHEN seen.members > 1 THEN 1 ELSE 0 END
         + CASE WHEN EXISTS (SELECT 1 FROM "feature_usage" x WHERE x."businessId" = b."id" AND x."day" >= ${toDateKey(d30, ADMIN_TZ)}) THEN 1 ELSE 0 END) AS breadth

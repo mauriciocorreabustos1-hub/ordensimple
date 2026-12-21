@@ -26,7 +26,7 @@ const events: Record<BusinessEvent, Prisma.Sql> = {
   nuevos: Prisma.sql`SELECT "id" AS business, "createdAt" AS at FROM "business"`,
   partieron: Prisma.sql`SELECT "businessId" AS business, MIN("createdAt") AS at FROM "sale" WHERE "returnOfId" IS NULL GROUP BY 1`,
   ventas: Prisma.sql`SELECT "businessId" AS business, "createdAt" AS at FROM "sale" WHERE "returnOfId" IS NULL`,
-  gastos: Prisma.sql`SELECT "businessId" AS business, "createdAt" AS at FROM "expense"`,
+  gastos: Prisma.sql`SELECT "businessId" AS business, "createdAt" AS at FROM "expense" WHERE NOT "automatic"`,
   // El inicio de la primera suscripción que llegó a cobrarse.
   pagan: Prisma.sql`SELECT "businessId" AS business, MIN("createdAt") AS at FROM "subscription" WHERE "lastChargedAt" IS NOT NULL GROUP BY 1`,
 }

@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ADMIN_TZ, adminRange } from "@/lib/admin-range"
 import { formatNumber } from "@/lib/currency"
 import { formatDate } from "@/lib/dates"
-import { originLabel } from "@/lib/signup-source"
+import { AI_SOURCES, originLabel } from "@/lib/signup-source"
 import { cn } from "@/lib/utils"
 import { requireAdmin } from "@/server/admin"
 import { getFeatureAdoption, getOriginStats } from "@/server/queries/admin-detail"
@@ -16,6 +16,8 @@ export default async function GrowthPage({ searchParams }: PageProps<"/admin/cre
   await requireAdmin()
   const range = adminRange(await searchParams)
   const [origins, adoption] = await Promise.all([getOriginStats(range), getFeatureAdoption()])
+  const ai = origins.filter((o) => AI_SOURCES.includes(o.source))
+  const fromAi = { users: ai.reduce((n, o) => n + o.users, 0), paying: ai.reduce((n, o) => n + o.paying, 0) }
   return (
     <AdminView id="crecimiento" range={range}>
       <div className="space-y-6">
@@ -58,6 +60,12 @@ export default async function GrowthPage({ searchParams }: PageProps<"/admin/cre
             ) : (
               <p className="text-sm text-muted-foreground">Nadie se registró en este período.</p>
             )}
+            {fromAi.users ? (
+              <p className="text-sm">
+                Desde asistentes con IA (ChatGPT, Perplexity, Gemini y otros): <strong>{formatNumber(fromAi.users)}</strong>{" "}
+                {fromAi.users === 1 ? "persona" : "personas"}, {formatNumber(fromAi.paying)} {fromAi.paying === 1 ? "paga" : "pagan"}.
+              </p>
+            ) : null}
             <p className="text-xs text-muted-foreground">
               Para que cada anuncio aparezca aquí, usa enlaces como <code className="rounded bg-muted px-1">ordensimple.cl/?utm_source=instagram&amp;utm_campaign=escanear</code>.
               Sin enlace propio, se usa la página de donde vino (Instagram, Facebook, Google…) o queda como “Directo”.

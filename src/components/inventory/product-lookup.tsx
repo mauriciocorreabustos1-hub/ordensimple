@@ -8,7 +8,8 @@ import { ScanButton } from "@/components/app/barcode-scanner"
 import { MovementDialog, type MovementProduct } from "@/components/inventory/movement-dialog"
 import { findByCode } from "@/lib/barcodes"
 import { noteFeatureUse } from "@/server/actions/usage"
-import { formatMoney, formatNumber, formatPercent } from "@/lib/currency"
+import { formatMoney, formatPercent } from "@/lib/currency"
+import { formatQuantity } from "@/lib/units"
 import { marginRatio } from "@/lib/calculations"
 
 export type LookupProduct = {
@@ -19,6 +20,7 @@ export type LookupProduct = {
   /** Solo para quien puede ver costos. */
   cost: number | null
   stock: number
+  saleUnit: string
   minStock: number
   trackStock: boolean
   sold30: number
@@ -60,7 +62,7 @@ export function ProductLookup({
               {found.trackStock ? (
                 <Stat
                   label="Stock"
-                  value={`${formatNumber(found.stock)} u.`}
+                  value={formatQuantity(found.stock, found.saleUnit)}
                   badge={
                     found.stock <= 0 ? (
                       <Badge variant="destructive">Agotado</Badge>
@@ -81,7 +83,7 @@ export function ProductLookup({
                   hint={found.cost > 0 ? `Ganas ${money(found.price - found.cost)} · margen ${formatPercent(marginRatio(found.price, found.cost), 0)}` : undefined}
                 />
               ) : null}
-              <Stat label="Vendidos (30 días)" value={`${formatNumber(found.sold30)} u.`} hint={found.trackStock ? `Avisamos con menos de ${formatNumber(found.minStock)}` : undefined} />
+              <Stat label="Vendidos (30 días)" value={formatQuantity(found.sold30, found.saleUnit)} hint={found.trackStock ? `Avisamos con menos de ${formatQuantity(found.minStock, found.saleUnit)}` : undefined} />
             </div>
             {found.expires ? (
               <p className={`flex items-center gap-2 rounded-lg p-3 text-sm ${found.expires.days <= 7 ? "bg-warning/15" : "bg-muted/50"}`}>

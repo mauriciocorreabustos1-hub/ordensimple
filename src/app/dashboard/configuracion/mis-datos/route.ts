@@ -71,7 +71,7 @@ export async function GET() {
     }
     const where = { businessId: b.id }
 
-    const [sales, items, expenses, products, customers, payments, suppliers, closings, movements, team] = await Promise.all([
+    const [sales, items, expenses, products, customers, payments, suppliers, closings, movements, team, orders, priceChanges, transformations, deposits, combos] = await Promise.all([
       db.sale.findMany({ where, orderBy: { date: "asc" }, include: { customer: { select: { name: true } } } }),
       db.saleItem.findMany({ where: { sale: where }, orderBy: { createdAt: "asc" }, include: { sale: { select: { date: true } } } }),
       db.expense.findMany({ where, orderBy: { date: "asc" }, include: { category: { select: { name: true } }, supplier: { select: { name: true } } } }),
@@ -82,6 +82,11 @@ export async function GET() {
       db.cashClosing.findMany({ where, orderBy: { day: "asc" } }),
       db.inventoryMovement.findMany({ where, orderBy: { createdAt: "asc" }, include: { product: { select: { name: true } } } }),
       db.businessMember.findMany({ where, include: { user: { select: { name: true, email: true } } } }),
+      db.purchaseOrder.findMany({ where, orderBy: { number: "asc" }, include: { supplier: { select: { name: true } }, items: true } }),
+      db.priceChange.findMany({ where, orderBy: { createdAt: "asc" }, include: { product: { select: { name: true } } } }),
+      db.transformation.findMany({ where: { ...where, undoneAt: null }, orderBy: { createdAt: "asc" } }),
+      db.paymentDeposit.findMany({ where, orderBy: { date: "asc" } }),
+      db.comboItem.findMany({ where, include: { combo: { select: { name: true } }, product: { select: { name: true } } } }),
     ])
 
     const add = (name: string, header: string[], rows: (string | number | boolean | null | undefined)[][]) =>
@@ -96,6 +101,11 @@ export async function GET() {
     add("proveedores.csv", ["Nombre", "Teléfono", "Correo", "Productos", "Costo de despacho", "Notas"], suppliers.map((s) => [s.name, s.phone, s.email, s.products, money(s.deliveryCost), s.notes]))
     add("cierres-de-caja.csv", ["Día", "Efectivo inicial", "Ventas en efectivo", "Abonos en efectivo", "Gastos pagados con caja", "Debería haber", "Contado", "Diferencia", "Nota"], closings.map((c) => [c.day, money(c.opening), money(c.cashSales), money(c.cashIn), money(c.cashOut), money(c.expected), money(c.counted), money(c.difference), c.note]))
     add("movimientos-inventario.csv", ["Fecha", "Producto", "Tipo", "Cantidad", "Motivo"], movements.map((m) => [day(m.createdAt), m.product.name, m.type, m.quantity, m.reason]))
+    if (orders.length) add("pedidos-a-proveedores.csv", ["Pedido", "Fecha", "Proveedor", "Estado", "Producto", "Pedido (cantidad)", "Recibido", "Costo"], orders.flatMap((o) => o.items.map((i) => [o.number, day(o.createdAt), o.supplier?.name, o.status, i.description, i.quantity, i.received ?? 0, money(i.unitCost)])))
+    if (priceChanges.length) add("cambios-de-precio.csv", ["Fecha", "Producto", "Costo antes", "Costo después", "Precio antes", "Precio después", "Origen"], priceChanges.map((c) => [day(c.createdAt), c.product.name, money(c.costBefore), money(c.costAfter), money(c.priceBefore), money(c.priceAfter), c.detail ?? c.source]))
+    if (transformations.length) add("transformaciones.csv", ["Fecha", "Producto usado", "Cantidad", "Merma", "Costo", "Obtenido"], transformations.map((t) => [day(t.createdAt), t.sourceName, t.quantity, t.waste, money(t.cost), (t.outputs as { name: string; quantity: number }[]).map((o) => `${o.name}: ${o.quantity}`).join("; ")]))
+    if (deposits.length) add("depositos.csv", ["Fecha", "Medio", "Monto", "Nota"], deposits.map((d) => [day(d.date), d.channel, money(d.amount), d.note]))
+    if (combos.length) add("combos.csv", ["Combo", "Producto", "Cantidad"], combos.map((c) => [c.combo.name, c.product.name, c.quantity]))
     add("equipo.csv", ["Nombre", "Correo", "Rol"], team.map((t) => [t.user.name, t.user.email, ROLE_LABEL[t.role]]))
   }
 

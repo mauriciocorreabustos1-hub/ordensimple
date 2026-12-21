@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { AppModal } from "@/components/app/app-modal"
 import { Field } from "@/components/app/field"
 import { MoneyInput } from "@/components/app/money-input"
+import { formatMoney } from "@/lib/currency"
 import { toDateKey } from "@/lib/dates"
 import { createPayable, deletePayable, markPayablePaid } from "@/server/actions/payables"
 
@@ -109,26 +110,65 @@ export function PayableDialog({
   )
 }
 
-/** Botones de cada pago pendiente: marcar como pagado (se registra como gasto) o borrar. */
-export function PayableActions({ id, label }: { id: string; label: string }) {
+/** Botones de cada pago pendiente: anotar un pago, completo o abono (queda como gasto), o borrar. */
+export function PayableActions({ id, label, amount, paid, currency, timezone }: { id: string; label: string; /** Lo que falta pagar. */ amount: number; /** Lo ya abonado. */ paid: number; currency: string; timezone: string }) {
   const [pending, startTransition] = React.useTransition()
+  const [open, setOpen] = React.useState(false)
+  const [value, setValue] = React.useState(amount)
+  const today = toDateKey(new Date(), timezone)
+  const [date, setDate] = React.useState(today)
+  const [error, setError] = React.useState("")
+
+  function pay(e: React.FormEvent) {
+    e.preventDefault()
+    setError("")
+    if (value <= 0) return setError("Ingresa cuánto pagaste")
+    startTransition(async () => {
+      // Pagado hoy: sin fecha, para que quede la hora exacta.
+      const r = await markPayablePaid(id, { amount: value, date: date === today ? undefined : date })
+      if (!r.ok) return setError(r.message)
+      toast.success(r.message ?? "Pagado")
+      setOpen(false)
+    })
+  }
+
   return (
     <div className="flex shrink-0 items-center gap-1">
       <Button
         size="sm"
         variant="outline"
         disabled={pending}
-        onClick={() =>
-          startTransition(async () => {
-            const r = await markPayablePaid(id)
-            if (r.ok) toast.success(r.message ?? "Pagado")
-            else toast.error(r.message)
-          })
-        }
+        onClick={() => {
+          setValue(amount)
+          setDate(today)
+          setError("")
+          setOpen(true)
+        }}
       >
         {pending ? <Loader2 className="animate-spin" /> : <Check />}
-        Pagado
+        Pagar
       </Button>
+      <AppModal open={open} onOpenChange={setOpen} title="Anotar pago" description={`${label}: debes ${formatMoney(amount, currency)}.`}>
+        <form onSubmit={pay} className="grid gap-4">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="¿Cuánto pagaste?" hint="Si pagas una parte, el resto queda pendiente.">
+              <MoneyInput value={value} onValueChange={setValue} currency={currency} aria-label="Monto pagado" />
+            </Field>
+            <Field label="¿Cuándo?" htmlFor={`paid-${id}`}>
+              <Input id={`paid-${id}`} type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className="h-10" required />
+            </Field>
+          </div>
+          {error ? (
+            <p className="text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <Button type="submit" size="lg" className="h-11" disabled={pending}>
+            {pending ? <Loader2 className="animate-spin" /> : null}
+            {value > 0 && value < amount ? "Anotar abono" : "Anotar pago completo"}
+          </Button>
+        </form>
+      </AppModal>
       <Button
         size="icon-sm"
         variant="ghost"
@@ -136,7 +176,7 @@ export function PayableActions({ id, label }: { id: string; label: string }) {
         aria-label={`Borrar ${label}`}
         disabled={pending}
         onClick={() => {
-          if (!window.confirm(`¿Borrar "${label}"? No se registra ningún gasto.`)) return
+          if (!window.confirm(`¿Borrar "${label}"? ${paid ? "Lo que ya abonaste sigue en Gastos." : "No se registra ningún gasto."}`)) return
           startTransition(async () => {
             const r = await deletePayable(id)
             if (r.ok) toast.success(r.message ?? "Borrado")

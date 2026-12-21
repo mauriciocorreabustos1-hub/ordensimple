@@ -5,6 +5,7 @@ import { db } from "@/lib/db"
 import { productLimit } from "@/lib/plans"
 import { importBatchSchema, type ImportBatchInput, type ImportResult } from "@/lib/product-import"
 import { findExisting } from "@/server/product-import"
+import { recordPriceChange } from "@/server/price-history"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, type ActionResult } from "@/server/actions/result"
 
@@ -71,23 +72,27 @@ export async function importProductsBatch(input: ImportBatchInput): Promise<Acti
               out.push({ row, name: data.name, result: "omitido", message: found.by === "nombre" ? "Ya existe un producto con ese nombre." : "Ya existía." })
               continue
             }
-            const current = await tx.product.findFirst({ where: { id: found.id, businessId: ctx.businessId }, select: { id: true, stock: true, trackStock: true } })
+            const current = await tx.product.findFirst({ where: { id: found.id, businessId: ctx.businessId }, select: { id: true, stock: true, trackStock: true, cost: true, price: true, comboItems: { select: { id: true }, take: 1 } } })
             if (!current) {
               out.push({ row, name: data.name, result: "error", message: "No encontramos el producto." })
               continue
             }
-            const changeStock = updateStock && data.stock !== undefined && data.stock !== current.stock
+            // El costo de un combo lo dan sus productos, y no lleva stock propio.
+            const isCombo = current.comboItems.length > 0
+            const newCost = isCombo ? undefined : data.cost
+            const changeStock = !isCombo && updateStock && data.stock !== undefined && data.stock !== current.stock
             await tx.product.update({
               where: { id: current.id },
               data: {
                 name: data.name,
                 price: data.price,
-                ...(data.cost !== undefined ? { cost: data.cost } : {}),
+                ...(newCost !== undefined ? { cost: newCost } : {}),
                 ...(data.minStock !== undefined ? { minStock: data.minStock } : {}),
                 ...(data.categoryName ? { categoryId: await categoryId(data.categoryName) } : {}),
                 ...(changeStock ? { stock: data.stock, trackStock: true } : {}),
               },
             })
+            await recordPriceChange(tx, ctx.businessId, current, { cost: newCost ?? current.cost, price: data.price }, "Importación", { userId: ctx.user.id })
             if (changeStock) {
               await tx.inventoryMovement.create({
                 data: {

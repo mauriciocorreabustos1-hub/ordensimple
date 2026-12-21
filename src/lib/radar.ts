@@ -1,11 +1,12 @@
 import { percentChange, priceForMargin } from "@/lib/calculations"
 import { formatMoney, formatPercent } from "@/lib/currency"
+import { formatQuantity } from "@/lib/units"
 
 // OrdenRadar: convierte los números del negocio en avisos con algo concreto que hacer. Solo reglas, sin base de datos.
 
 export type RadarAlert = {
   id: string
-  kind: "ventas" | "stock" | "pagos" | "fiado" | "margen" | "resultado" | "vence"
+  kind: "ventas" | "stock" | "pagos" | "fiado" | "margen" | "resultado" | "vence" | "parado"
   /** urgente: ya está costando plata. atento: conviene verlo pronto. */
   level: "urgente" | "atento"
   title: string
@@ -47,7 +48,7 @@ export function salesDropAlert(week: number, previousWeeks: number, previousCoun
   }
 }
 
-export type StockItem = { name: string; stock: number; minStock: number; sold30: number; price: number }
+export type StockItem = { name: string; stock: number; minStock: number; sold30: number; price: number; saleUnit?: string }
 
 /** Solo avisa de lo que se vende: agotado con ventas recientes, o que no alcanza para la semana. */
 export function stockAlerts(items: StockItem[], currency: string): RadarAlert[] {
@@ -78,13 +79,69 @@ export function stockAlerts(items: StockItem[], currency: string): RadarAlert[] 
       title: low.length === 1 ? `${low[0].name} alcanza para ${days(low[0].left)}` : `${low.length} productos están por agotarse`,
       detail:
         low.length === 1
-          ? `Te quedan ${low[0].stock} y vendes ${Math.round(low[0].sold30)} al mes. Pídelo antes de quedarte sin stock.`
+          ? `Te quedan ${formatQuantity(low[0].stock, low[0].saleUnit)} y vendes ${formatQuantity(Math.round(low[0].sold30), low[0].saleUnit)} al mes. Pídelo antes de quedarte sin stock.`
           : `${names(low.map((i) => `${i.name} (${days(i.left)})`))}, según lo que vendiste el último mes.`,
       amount: sum(low.map(weekly)),
       href: "/dashboard/inventario?filtro=low",
       action: "Ver inventario",
     })
   return alerts
+}
+
+/** Con stock para más de estos días al ritmo actual, hay dinero detenido en ese producto. */
+export const EXCESS_DAYS = 120
+
+export type IdleItem = { name: string; stock: number; sold30: number; cost: number; /** Días desde que se agregó a la app. */ age: number }
+
+/** Dinero detenido en stock: lo que no se vendió en 30 días y lo que alcanza para demasiado tiempo. */
+export function idleStockAlerts(items: IdleItem[], currency: string): RadarAlert[] {
+  const stocked = items.filter((i) => i.stock > 0 && i.cost > 0 && i.age >= 30)
+  const alerts: RadarAlert[] = []
+  const push = (id: string, list: { name: string; value: number }[], title: (one: string | null, n: number) => string, advice: string) => {
+    if (!list.length) return
+    const sorted = [...list].sort((a, b) => b.value - a.value)
+    const total = Math.round(sum(sorted.map((i) => i.value)))
+    alerts.push({
+      id,
+      kind: "parado",
+      level: "atento",
+      title: title(sorted.length === 1 ? sorted[0].name : null, sorted.length),
+      detail: `${sorted.length > 1 ? `${names(sorted.map((i) => i.name))}. ` : ""}Son ${formatMoney(total, currency)} a costo que podrían estar en tu caja. ${advice}`,
+      amount: total,
+      href: "/dashboard/inventario",
+      action: "Ver inventario",
+    })
+  }
+  push(
+    "sin-movimiento",
+    stocked.filter((i) => i.sold30 <= 0).map((i) => ({ name: i.name, value: i.stock * i.cost })),
+    (one, n) => (one ? `${one} no se vende hace un mes` : `${n} productos no se venden hace un mes`),
+    "Prueba con una oferta o un combo, y no los repongas por ahora.",
+  )
+  push(
+    "exceso-stock",
+    stocked
+      .filter((i) => i.sold30 > 0 && i.stock / (i.sold30 / 30) > EXCESS_DAYS)
+      .map((i) => ({ name: i.name, value: (i.stock - i.sold30 * (EXCESS_DAYS / 30)) * i.cost })),
+    (one, n) => (one ? `Tienes ${one} para más de ${EXCESS_DAYS} días` : `Tienes ${n} productos con stock para más de ${EXCESS_DAYS} días`),
+    "Ese es el exceso: pide menos la próxima vez.",
+  )
+  return alerts
+}
+
+/** Lo que vence en 7 días contra lo que se cobró en los últimos 7: si no alcanza, conviene saberlo antes. */
+export function cashRiskAlert(due: number, collected: number, currency: string): RadarAlert | null {
+  if (due <= 0 || due <= collected) return null
+  return {
+    id: "caja-corta",
+    kind: "pagos",
+    level: "urgente",
+    title: `Esta semana tienes que pagar ${formatMoney(due, currency)}`,
+    detail: `En los últimos 7 días cobraste ${formatMoney(collected, currency)}: con una semana igual te faltarían ${formatMoney(due - collected, currency)}, sin contar lo que ya tienes guardado. Cobra lo que te deben o pide más plazo.`,
+    amount: due - collected,
+    href: "/dashboard/flujo-caja",
+    action: "Ver flujo de caja",
+  }
 }
 
 /** Pagos a proveedores atrasados, o que vencen en los próximos 3 días. */

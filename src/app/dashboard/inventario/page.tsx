@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Boxes, CalendarClock, ClipboardCheck, PackageX, Snail, Trash2, TrendingUp } from "lucide-react"
+import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Boxes, CalendarClock, ClipboardCheck, PackageX, Shapes, Snail, Trash2, TrendingUp } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { EmptyState } from "@/components/app/empty-state"
@@ -10,7 +10,10 @@ import { ProGate, ProUpsell } from "@/components/app/pro-gate"
 import { StatCard } from "@/components/app/stat-card"
 import { MovementDialog } from "@/components/inventory/movement-dialog"
 import { ProductLookup, type LookupProduct } from "@/components/inventory/product-lookup"
-import { formatMoney, formatNumber } from "@/lib/currency"
+import { UndoTransformButton, TransformDialog } from "@/components/inventory/transform-dialog"
+import { OrderDialog } from "@/components/contacts/purchase-orders"
+import { formatQuantity } from "@/lib/units"
+import { formatMoney, formatNumber, formatPercent } from "@/lib/currency"
 import { formatDate, formatDateTime, toDateKey } from "@/lib/dates"
 import { MaterialsCard } from "@/components/inventory/materials-card"
 import { db } from "@/lib/db"
@@ -62,7 +65,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
   }
   const params = await searchParams
   const filter = FILTERS.some((f) => f.value === params.filtro) ? (params.filtro as (typeof FILTERS)[number]["value"]) : "todos"
-  const [inv, materials] = await Promise.all([
+  const [inv, materials, transformations, supplierNames] = await Promise.all([
     getInventory(ctx.businessId, ctx.timezone),
     // Materiales de las recetas: también son stock del negocio (los que vencen antes, primero).
     db.recipeMaterial.findMany({
@@ -70,6 +73,8 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
       select: { id: true, name: true, unit: true, packQty: true, packPrice: true, stock: true, expiresAt: true },
       orderBy: [{ expiresAt: { sort: "asc", nulls: "last" } }, { name: "asc" }],
     }),
+    db.transformation.findMany({ where: { businessId: ctx.businessId, undoneAt: null }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, sourceName: true, unit: true, quantity: true, waste: true, outputs: true, note: true, createdAt: true } }),
+    db.supplier.findMany({ where: { businessId: ctx.businessId }, select: { name: true }, orderBy: { name: "asc" } }).then((l) => l.map((x) => x.name)),
   ])
   const money = (n: number) => formatMoney(n, ctx.currency)
   const materialsCard = materials.length ? (
@@ -92,8 +97,10 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
   // Los empleados manejan el stock, pero no ven cuánto costó.
   const showCosts = can(ctx.role, "finances:view")
   const items = filter === "todos" ? inv.items : inv.items.filter((i) => i.state === filter)
-  const alerts = [...inv.out, ...inv.low]
   const wasteOn = canUseFeature(ctx.business.plan, "waste")
+  const canOrder = can(ctx.role, "suppliers:manage") && canUseFeature(ctx.business.plan, "suppliers")
+  const toOrder = inv.restock.filter((p) => p.suggested > 0).slice(0, 100).map((p) => ({ productId: p.id, description: p.name, quantity: p.suggested, unitCost: p.cost }))
+  const pickable = inv.pickable.map((p) => ({ ...p, cost: showCosts ? p.cost : null }))
   const now = new Date()
   const lookup: LookupProduct[] = inv.lookup.map((p) => ({
     ...p,
@@ -114,6 +121,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
               {lookup.some((p) => p.codes.length) ? (
                 <ProductLookup products={lookup} currency={ctx.currency} movementProducts={canManage ? inv.productOptions : undefined} allowWaste={wasteOn} />
               ) : null}
+              {canManage && wasteOn && inv.pickable.length > 1 ? <TransformDialog products={pickable} currency={ctx.currency} canCost={showCosts} /> : null}
               {canManage ? <MovementDialog products={inv.productOptions} allowWaste={wasteOn} /> : null}
             </>
           ) : null
@@ -138,12 +146,12 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
               <StatCard compactOnMobile label="Valor del inventario" value={money(inv.value)} icon={Boxes} tone="sales"
                 hint={`Lo que pagaste por tu stock. A precio de venta son ${money(inv.valueAtPrice)}.`} />
             ) : null}
-            <StatCard compactOnMobile label="Unidades en stock" value={formatNumber(inv.units)} icon={TrendingUp}
-              hint={`${inv.items.length} productos con control de stock.`} />
+            <StatCard compactOnMobile label="Productos con stock" value={formatNumber(inv.items.filter((i) => i.stock > 0).length)} icon={TrendingUp}
+              hint={`De ${inv.items.length} con control de stock.`} />
             <StatCard compactOnMobile label="Stock bajo" value={formatNumber(inv.low.length)} icon={AlertTriangle}
-              tone={inv.low.length ? "expenses" : "default"} hint="Quedan menos unidades que tu mínimo." />
+              tone={inv.low.length ? "expenses" : "default"} hint="Queda menos que tu mínimo." />
             <StatCard compactOnMobile label="Agotados" value={formatNumber(inv.out.length)} icon={PackageX}
-              tone={inv.out.length ? "loss" : "default"} hint="Productos sin unidades disponibles." />
+              tone={inv.out.length ? "loss" : "default"} hint="Productos sin stock." />
           </div>
 
           {/* Lo que vence se ve en todos los planes; registrar merma es Pro. */}
@@ -175,7 +183,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
                           <li key={p.id} className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
                             <span className="min-w-0 truncate">
                               {p.name}
-                              <span className="text-xs text-muted-foreground"> · {formatNumber(p.stock)} u. · {formatDate(p.expiresAt, ctx.timezone, { day: "numeric", month: "short" })}</span>
+                              <span className="text-xs text-muted-foreground"> · {formatQuantity(p.stock, p.saleUnit)} · {formatDate(p.expiresAt, ctx.timezone, { day: "numeric", month: "short" })}</span>
                             </span>
                             {days < 0 ? (
                               <Badge variant="destructive">Vencido</Badge>
@@ -216,27 +224,74 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
               </CardContent>
             </Card>
 
-          {alerts.length ? (
-            <Card className="border-warning/40">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <AlertTriangle className="size-4 text-warning" />
-                  Por reponer
-                </CardTitle>
+          {inv.restock.length ? (
+            <Card id="reponer" className="scroll-mt-20 border-warning/40">
+              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1.5">
+                  <CardTitle className="flex items-center gap-2">
+                    <AlertTriangle className="size-4 text-warning" />
+                    Por reponer
+                  </CardTitle>
+                  <CardDescription>La cantidad sugerida cubre dos semanas de ventas más tu stock mínimo, y descuenta lo que ya viene en camino.</CardDescription>
+                </div>
+                {canOrder && toOrder.length ? <OrderDialog products={inv.pickable} suppliers={supplierNames} currency={ctx.currency} initial={toOrder} label="Armar pedido con esto" /> : null}
               </CardHeader>
               <CardContent>
-                <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {alerts.slice(0, 8).map((p) => (
-                    <li key={p.id} className="rounded-lg bg-muted/50 px-3 py-2 text-sm">
-                      {p.state === "out"
-                        ? `Se agotó ${p.name}.`
-                        : `Te ${p.stock === 1 ? "queda 1 unidad" : `quedan ${formatNumber(p.stock)} unidades`} de ${p.name}.`}
+                <ul className="divide-y text-sm">
+                  {inv.restock.slice(0, 10).map((p) => (
+                    <li key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5 first:pt-0 last:pb-0">
+                      <span className="min-w-0 flex-1 basis-52">
+                        <span className="font-medium">{p.name}</span>
+                        <span className={cn("block text-xs", p.state === "out" ? "text-danger" : "text-muted-foreground")}>
+                          {p.state === "out" ? "Agotado" : `Quedan ${formatQuantity(p.stock, p.saleUnit)}`}
+                          {p.state !== "out" && p.daysLeft !== null ? `, alcanza para ${p.daysLeft} ${p.daysLeft === 1 ? "día" : "días"}` : ""}
+                          {p.ordered ? `. Vienen ${formatQuantity(p.ordered, p.saleUnit)}` : ""}
+                        </span>
+                      </span>
+                      <span className={p.suggested ? "tabular font-semibold" : "text-xs text-muted-foreground"}>
+                        {p.suggested ? `Pide ${formatQuantity(p.suggested, p.saleUnit)}` : p.ordered ? "Ya está pedido" : "Sin ventas este mes"}
+                      </span>
                     </li>
                   ))}
                 </ul>
-                {alerts.length > 8 ? (
-                  <p className="mt-2 text-xs text-muted-foreground">Y {alerts.length - 8} productos más.</p>
-                ) : null}
+                {inv.restock.length > 10 ? <p className="mt-2 text-xs text-muted-foreground">Y {inv.restock.length - 10} productos más.</p> : null}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {transformations.length ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Shapes className="size-4 text-primary" />
+                  Últimas transformaciones
+                </CardTitle>
+                <CardDescription>Cuánto aprovechaste de lo que usaste, y cuánto fue merma.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ul className="divide-y text-sm">
+                  {transformations.map((t) => {
+                    const outputs = t.outputs as { name: string; unit: string; quantity: number }[]
+                    return (
+                      <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 first:pt-0 last:pb-0">
+                        <div className="min-w-0 flex-1 basis-60">
+                          <p className="font-medium">
+                            {formatQuantity(t.quantity, t.unit)} de {t.sourceName}
+                          </p>
+                          <p className="text-xs text-pretty text-muted-foreground">
+                            {formatDate(t.createdAt, ctx.timezone)}: {outputs.map((o) => `${formatQuantity(o.quantity, o.unit)} de ${o.name}`).join(", ")}
+                            {t.note ? `. ${t.note}` : ""}
+                          </p>
+                        </div>
+                        <span className="tabular text-right">
+                          Aprovechaste {formatPercent((t.quantity - t.waste) / t.quantity, 0)}
+                          <span className="block text-xs text-muted-foreground">{t.waste ? `Merma: ${formatQuantity(t.waste, t.unit)}` : "Sin merma"}</span>
+                        </span>
+                        {can(ctx.role, "products:manage") ? <UndoTransformButton id={t.id} name={t.sourceName} /> : null}
+                      </li>
+                    )
+                  })}
+                </ul>
               </CardContent>
             </Card>
           ) : null}
@@ -273,12 +328,12 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
                         <div className="min-w-0 flex-1">
                           <p className="font-medium leading-snug sm:truncate">{p.name}</p>
                           <p className="text-xs text-muted-foreground">
-                            Mínimo {formatNumber(p.minStock)} · vendiste {formatNumber(p.sold30)} en 30 días
+                            Mínimo {formatQuantity(p.minStock, p.saleUnit)} · salieron {formatQuantity(p.sold30, p.saleUnit)} en 30 días
                           </p>
                         </div>
                         <div className="shrink-0 text-right">
                           <p className={cn("tabular text-lg font-semibold", p.state === "out" && "text-danger")}>
-                            {formatNumber(p.stock)}
+                            {formatQuantity(p.stock, p.saleUnit)}
                           </p>
                           {showCosts ? (
                             <p className="text-xs text-muted-foreground">{money(Math.max(0, p.stock) * p.cost)}</p>
@@ -304,7 +359,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
               <Card>
                 <CardHeader>
                   <CardTitle>Más vendidos</CardTitle>
-                  <CardDescription>Unidades vendidas en los últimos 30 días.</CardDescription>
+                  <CardDescription>Lo que vendiste en los últimos 30 días.</CardDescription>
                 </CardHeader>
                 <CardContent>
                   {inv.topSellers.length === 0 ? (
@@ -317,7 +372,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
                             {i + 1}
                           </span>
                           <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                          <span className="tabular font-medium">{formatNumber(p.qty)}</span>
+                          <span className="tabular font-medium">{formatQuantity(p.qty, p.saleUnit)}</span>
                         </li>
                       ))}
                     </ol>
@@ -387,7 +442,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
                         </div>
                         <span className={cn("tabular font-semibold", m.quantity > 0 ? "text-success" : "text-danger")}>
                           {m.quantity > 0 ? "+" : ""}
-                          {formatNumber(m.quantity)}
+                          {formatQuantity(m.quantity, m.product.saleUnit)}
                         </span>
                       </li>
                     )

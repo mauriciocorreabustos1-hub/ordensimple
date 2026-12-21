@@ -10,7 +10,10 @@ import { StatCard, STAT_GROUP } from "@/components/app/stat-card"
 import { SalesExpensesChart } from "@/components/dashboard/sales-expenses-chart"
 import { PAYMENT_LABEL } from "@/lib/constants"
 import { formatMoney } from "@/lib/currency"
-import { formatDate, startOfMonth, zonedParts, zonedTimeToUtc } from "@/lib/dates"
+import { DepositsCard } from "@/components/cash/deposits-card"
+import { DEPOSIT_CHANNELS } from "@/lib/deposits"
+import { getReconciliation } from "@/server/queries/deposits"
+import { addDays, formatDate, toDateKey, startOfMonth, zonedParts, zonedTimeToUtc } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
 import { redirect } from "next/navigation"
 import { can } from "@/lib/roles"
@@ -45,9 +48,10 @@ export default async function CashFlowPage({ searchParams }: PageProps<"/dashboa
 
   const from = zonedTimeToUtc(year, month, 1, ctx.timezone)
   const to = startOfMonth(from, ctx.timezone, 1)
-  const [flow, outlook] = await Promise.all([
+  const [flow, outlook, bank] = await Promise.all([
     getCashFlow(ctx.businessId, from, to, ctx.timezone),
     plus && isCurrent ? getCashOutlook(ctx.businessId, ctx.timezone) : Promise.resolve(null),
+    getReconciliation(ctx.businessId, from, to),
   ])
   const money = (n: number) => formatMoney(n, ctx.currency)
   const monthText = formatDate(from, ctx.timezone, { month: "long", year: "numeric" })
@@ -217,6 +221,15 @@ export default async function CashFlowPage({ searchParams }: PageProps<"/dashboa
           </CardContent>
         </Card>
       </div>
+
+      <DepositsCard
+        key={key(year, month)}
+        rows={bank.rows}
+        deposits={bank.deposits.map((d) => ({ id: d.id, amount: d.amount, note: d.note, label: DEPOSIT_CHANNELS.find((c) => c.value === d.channel)?.label ?? "Otros medios", when: formatDate(d.date, ctx.timezone, { day: "numeric", month: "long" }) }))}
+        currency={ctx.currency}
+        today={toDateKey(now, ctx.timezone)}
+        defaultDate={isCurrent ? toDateKey(now, ctx.timezone) : toDateKey(addDays(to, -1, ctx.timezone), ctx.timezone)}
+      />
 
       {isCurrent ? (
         outlook ? (

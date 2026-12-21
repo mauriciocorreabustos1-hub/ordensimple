@@ -1,10 +1,16 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { CalendarClock, Mail, Phone, Receipt, Truck, Wallet } from "lucide-react"
+import { CalendarClock, Mail, PackageCheck, Phone, Receipt, Truck, Wallet } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { PayableActions, PayableDialog } from "@/components/contacts/payables"
 import { daysUntil, vatInfo } from "@/lib/vat"
+import { AgingBar } from "@/components/app/aging-bar"
+import { OrderDialog, OrderItem } from "@/components/contacts/purchase-orders"
+import { payableAging } from "@/lib/aging"
+import { productCodes } from "@/lib/barcodes"
+import { db } from "@/lib/db"
+import { getPurchaseOrders, orderView } from "@/server/queries/purchase-orders"
 import { getPayables } from "@/server/queries/payables"
 import { ConfirmDelete } from "@/components/app/confirm-delete"
 import { EmptyState } from "@/components/app/empty-state"
@@ -29,9 +35,22 @@ export default async function SuppliersPage() {
   if (!canUseFeature(ctx.business.plan, "suppliers")) {
     return <ProGate title="Proveedores" description="Ordena a tus proveedores y descubre cuál te conviene más." />
   }
-  const [suppliers, payables] = await Promise.all([getSuppliers(ctx.businessId), getPayables(ctx.businessId)])
+  const [suppliers, payables, orders, products] = await Promise.all([
+    getSuppliers(ctx.businessId),
+    getPayables(ctx.businessId),
+    getPurchaseOrders(ctx.businessId),
+    db.product.findMany({
+      where: { businessId: ctx.businessId, active: true, isService: false, comboItems: { none: {} } },
+      select: { id: true, name: true, sku: true, stock: true, saleUnit: true, cost: true, price: true, barcodes: { select: { code: true } } },
+      orderBy: { name: "asc" },
+    }),
+  ])
   const now = new Date()
   const money = (n: number) => formatMoney(n, ctx.currency)
+  const pickable = products.map((p) => ({ id: p.id, name: p.name, codes: productCodes(p), stock: p.stock, saleUnit: p.saleUnit, cost: p.cost, price: p.price }))
+  const supplierNames = suppliers.map((x) => x.name)
+  const chargesVat = Boolean(vatInfo(ctx.business.country) && ctx.settings.chargesVat)
+  const orderProps = { products: pickable, suppliers: supplierNames, currency: ctx.currency, timezone: ctx.timezone, chargesVat, businessName: ctx.business.name }
   const canManage = can(ctx.role, "suppliers:manage")
   const totalSpent = suppliers.reduce((s, x) => s + x.spent, 0)
   const top = [...suppliers].sort((a, b) => b.spent - a.spent)[0]
@@ -64,8 +83,8 @@ export default async function SuppliersPage() {
             <PayableDialog
               currency={ctx.currency}
               timezone={ctx.timezone}
-              suppliers={suppliers.map((x) => x.name)}
-              chargesVat={Boolean(vatInfo(ctx.business.country) && ctx.settings.chargesVat)}
+              suppliers={supplierNames}
+              chargesVat={chargesVat}
             />
           ) : null}
         </CardHeader>
@@ -77,11 +96,12 @@ export default async function SuppliersPage() {
                   const days = daysUntil(p.dueDate, now, ctx.timezone)
                   return (
                     <li key={p.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm">
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-1 max-sm:basis-full">
                         <p className="truncate font-medium">{p.description}</p>
                         <p className="text-xs text-muted-foreground">
                           {p.supplier?.name ? `${p.supplier.name} · ` : ""}vence el{" "}
                           {formatDate(p.dueDate, ctx.timezone, { day: "numeric", month: "long" })}
+                          {p.paidAmount ? `, abonaste ${money(p.paidAmount)} de ${money(p.total)}` : ""}
                         </p>
                       </div>
                       {days < 0 ? (
@@ -98,7 +118,7 @@ export default async function SuppliersPage() {
                         <Badge variant="secondary">En {days} días</Badge>
                       )}
                       <span className="tabular w-24 text-right font-semibold">{money(p.amount)}</span>
-                      {canManage ? <PayableActions id={p.id} label={p.description} /> : null}
+                      {canManage ? <PayableActions id={p.id} label={p.description} amount={p.amount} paid={p.paidAmount} currency={ctx.currency} timezone={ctx.timezone} /> : null}
                     </li>
                   )
                 })}
@@ -109,6 +129,44 @@ export default async function SuppliersPage() {
                 Últimos pagados: {payables.paid.map((p) => `${p.description} (${money(p.amount)})`).join(" · ")}. Quedaron registrados en
                 Gastos.
               </p>
+            ) : null}
+          </CardContent>
+        ) : null}
+      </Card>
+
+      <AgingBar title="Lo que debes, según cuándo vence" buckets={payableAging(payables.pending.map((p) => ({ amount: p.amount, days: daysUntil(p.dueDate, now, ctx.timezone) })))} money={money} unit={["pago", "pagos"]} />
+
+      <Card id="pedidos" className="scroll-mt-20">
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1.5">
+            <CardTitle className="flex items-center gap-2">
+              <PackageCheck className="size-4 text-primary" />
+              Pedidos
+            </CardTitle>
+            <CardDescription>
+              {orders.open.length ? "Al recibir un pedido sube tu stock, se actualizan tus costos y queda anotada la compra." : "Arma tu pedido, mándalo por WhatsApp y, cuando llegue, tu stock se actualiza solo."}
+            </CardDescription>
+          </div>
+          {canManage ? <OrderDialog products={pickable} suppliers={supplierNames} currency={ctx.currency} /> : null}
+        </CardHeader>
+        {orders.open.length || orders.closed.length ? (
+          <CardContent className="space-y-3">
+            {orders.open.length ? (
+              <ul className="divide-y rounded-xl border">
+                {orders.open.map((o) => (
+                  <OrderItem key={o.id} order={orderView(o, ctx.timezone, now)} {...orderProps} />
+                ))}
+              </ul>
+            ) : null}
+            {orders.closed.length ? (
+              <details className="text-sm">
+                <summary className="cursor-pointer font-medium text-primary">Ver los últimos pedidos terminados</summary>
+                <ul className="mt-2 divide-y rounded-xl border">
+                  {orders.closed.map((o) => (
+                    <OrderItem key={o.id} order={orderView(o, ctx.timezone, now)} {...orderProps} />
+                  ))}
+                </ul>
+              </details>
             ) : null}
           </CardContent>
         ) : null}

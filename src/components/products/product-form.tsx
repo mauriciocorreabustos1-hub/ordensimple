@@ -7,6 +7,7 @@ import * as React from "react"
 import { Loader2, Plus, X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Field } from "@/components/app/field"
@@ -19,6 +20,11 @@ import { marginRatio } from "@/lib/calculations"
 import { formatMoney, formatPercent, referenceAmount } from "@/lib/currency"
 import type { ProductInput } from "@/lib/validations"
 import { createProduct, updateProduct } from "@/server/actions/products"
+import type { PickProduct } from "@/components/app/product-picker"
+import { ComboEditor, PriceHistory, VariantEditor, type ComboLine, type PriceHistoryRow, type VariantLine } from "@/components/products/product-extras"
+
+/** Lo que solo algunos productos tienen: combo, variante e historial. */
+export type ProductExtras = { combo?: { productId: string; quantity: number }[]; variantName?: string | null; history?: PriceHistoryRow[] }
 
 export type ProductFormValues = {
   name: string
@@ -32,7 +38,7 @@ export type ProductFormValues = {
   benefits: string
   cost: number
   price: number
-  /** Por unidad ("u"), por kilo ("kg") o por metro ("m"). */
+  /** Por unidad ("u"), por kilo ("kg"), por litro ("l") o por metro ("m"). */
   saleUnit: SaleUnit
   stock: number
   minStock: number
@@ -64,12 +70,17 @@ export function ProductForm({
   initial,
   currency,
   categories,
+  products = [],
+  extras = {},
   onDone,
 }: {
   productId?: string
   initial: ProductFormValues
   currency: string
   categories: string[]
+  /** Para armar combos (sin otros combos). */
+  products?: PickProduct[]
+  extras?: ProductExtras
   onDone?: () => void
 }) {
   const [v, setV] = React.useState(initial)
@@ -82,6 +93,21 @@ export function ProductForm({
   // Al pasar a "por unidad", el stock vuelve a enteros.
   const setUnit = (u: SaleUnit) =>
     setV((s) => ({ ...s, saleUnit: u, ...(u === "u" ? { stock: Math.round(s.stock), minStock: Math.round(s.minStock) } : {}) }))
+  // Simple, con variantes o combo. Al editar solo se puede cambiar lo que ya es.
+  const wasCombo = Boolean(extras.combo?.length)
+  const [kind, setKind] = React.useState<"simple" | "variants" | "combo">(wasCombo ? "combo" : "simple")
+  const [combo, setCombo] = React.useState<ComboLine[]>(() => (extras.combo ?? []).map((c, key) => ({ ...c, key })))
+  const [variants, setVariants] = React.useState<VariantLine[]>([])
+  const [applyToVariants, setApplyToVariants] = React.useState(false)
+  const pickable = products.filter((p) => p.id !== productId)
+  const comboCost = Math.round(combo.reduce((s, c) => s + (products.find((p) => p.id === c.productId)?.cost ?? 0) * c.quantity, 0))
+  const cost = kind === "combo" ? comboCost : v.cost
+  function changeKind(next: typeof kind) {
+    setKind(next)
+    if (next === "combo") setUnit("u")
+    if (next === "combo" && !combo.length) setCombo([{ key: 0, productId: "", quantity: 1 }, { key: 1, productId: "", quantity: 1 }])
+    if (next === "variants" && !variants.length) setVariants([{ key: 0, name: "", stock: 0 }, { key: 1, name: "", stock: 0 }])
+  }
   const [newCode, setNewCode] = React.useState("")
 
   /** Agrega un código a la lista (escaneado, escrito o desde un lector USB que termina con Enter). */
@@ -101,8 +127,8 @@ export function ProductForm({
   // Lo que de verdad ganas es sin IVA: el IVA de la venta se paga al SII (descontando el de la compra).
   const vat = useSalesVat()
   const rate = vat?.rate ? vat.rate : 0
-  const profit = Math.round((v.price - v.cost) / (1 + rate))
-  const margin = marginRatio(v.price, v.cost)
+  const profit = Math.round((v.price - cost) / (1 + rate))
+  const margin = marginRatio(v.price, cost)
   const net = Math.round(v.price / (1 + rate))
   const [vatAdded, setVatAdded] = React.useState(false)
   const ref = referenceAmount(currency)
@@ -114,9 +140,20 @@ export function ProductForm({
     if (v.price <= 0) errs.price = "Ingresa el precio de venta"
     setErrors(errs)
     if (Object.keys(errs).length) return
+    const parts = combo.filter((c) => c.productId || c.quantity > 0)
+    if (kind === "combo" && (!parts.length || parts.some((c) => !c.productId || c.quantity <= 0))) return void toast.error("Elige de la lista cada producto del combo y su cantidad")
+    const named = variants.filter((x) => x.name.trim())
+    if (kind === "variants" && !named.length) return void toast.error("Escribe el nombre de cada variante")
     // Lo que quedó escrito sin tocar "Agregar" también se guarda.
     const codes = newCode.trim() && !v.codes.includes(newCode.trim()) ? [...v.codes, newCode.trim()] : v.codes
-    const input: ProductInput = { ...v, codes, sku: codes[0] }
+    const input: ProductInput = {
+      ...v,
+      codes,
+      sku: codes[0],
+      ...(kind === "combo" || wasCombo ? { combo: kind === "combo" ? parts.map(({ productId, quantity }) => ({ productId, quantity })) : [] } : {}),
+      ...(kind === "variants" ? { variants: named.map(({ name, stock }) => ({ name, stock })) } : {}),
+      ...(applyToVariants ? { applyToVariants } : {}),
+    }
     startTransition(async () => {
       const result = productId ? await updateProduct(productId, input) : await createProduct(input)
       if (!result.ok) {
@@ -136,6 +173,33 @@ export function ProductForm({
       <Field label="Nombre" htmlFor="p-name" error={errors.name}>
         <Input id="p-name" value={v.name} onChange={(e) => set("name", e.target.value)} placeholder="Ej: Coca-Cola 1.5L" className="h-10" maxLength={100} autoFocus />
       </Field>
+      {!productId || wasCombo ? (
+        <div role="radiogroup" aria-label="Tipo de producto" className="grid grid-cols-3 gap-2">
+          {(
+            [
+              { value: "simple", label: "Simple" },
+              ...(productId ? [] : [{ value: "variants", label: "Con variantes" }]),
+              { value: "combo", label: "Combo" },
+            ] as { value: typeof kind; label: string }[]
+          ).map((k) => (
+            <button
+              key={k.value}
+              type="button"
+              role="radio"
+              aria-checked={kind === k.value}
+              onClick={() => changeKind(k.value)}
+              className={cn(
+                "h-10 rounded-lg border px-2 text-sm font-medium transition-colors hover:border-primary/50",
+                kind === k.value && "border-primary bg-accent text-accent-foreground ring-1 ring-primary",
+              )}
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {kind === "combo" ? <ComboEditor lines={combo} onChange={setCombo} products={pickable} currency={currency} /> : null}
+      {kind === "variants" ? <VariantEditor lines={variants} onChange={setVariants} unit={v.saleUnit} trackStock={v.trackStock} /> : null}
       <div className="grid gap-3">
         <Field label="Categoría" htmlFor="p-cat" optional>
           <Input id="p-cat" list="product-categories" value={v.categoryName} onChange={(e) => set("categoryName", e.target.value)} placeholder="Ej: Bebidas" className="h-10" maxLength={40} />
@@ -188,6 +252,7 @@ export function ProductForm({
           Agregar usos y beneficios (opcional)
         </button>
       )}
+      {kind === "variants" ? null : (
       <Field
         label="Códigos de barras"
         htmlFor="p-code"
@@ -236,8 +301,10 @@ export function ProductForm({
           </div>
         </div>
       </Field>
+      )}
+      {kind === "combo" ? null : (
       <Field label="¿Cómo lo vendes?" hint={v.saleUnit === "u" ? undefined : `El precio es por ${per} y al vender escribes cuánto: ${SALE_UNIT_INFO[v.saleUnit].example} ${SALE_UNIT_INFO[v.saleUnit].short}.`}>
-        <div role="radiogroup" aria-label="Cómo se vende" className="grid grid-cols-3 gap-2">
+        <div role="radiogroup" aria-label="Cómo se vende" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {SALE_UNITS.map((u) => (
             <button
               key={u}
@@ -255,10 +322,13 @@ export function ProductForm({
           ))}
         </div>
       </Field>
-      <div className="grid grid-cols-2 gap-3">
+      )}
+      <div className={cn("grid gap-3", kind !== "combo" && "grid-cols-2")}>
+        {kind === "combo" ? null : (
         <Field label="¿Cuánto te cuesta?" hint={rate ? `Lo que pagas al proveedor por ${per}, con ${vat!.label}.` : `Lo que pagas al proveedor por ${per}.`} error={errors.cost}>
           <MoneyInput value={v.cost} onValueChange={(n) => set("cost", n)} currency={currency} aria-label="Costo" />
         </Field>
+        )}
         <Field label="¿A cuánto lo vendes?" hint={rate ? `Precio final al cliente por ${per}, con ${vat!.label} incluido.` : v.saleUnit === "u" ? undefined : `Precio por ${per}.`} error={errors.price}>
           <MoneyInput
             value={v.price}
@@ -312,6 +382,20 @@ export function ProductForm({
         )
       ) : null}
 
+      {extras.variantName ? (
+        <label htmlFor="p-all-variants" className="flex cursor-pointer items-start gap-3 text-sm">
+          <Checkbox id="p-all-variants" checked={applyToVariants} onCheckedChange={(c) => setApplyToVariants(c === true)} className="mt-0.5" />
+          <span>
+            Usar este costo y precio en todas sus variantes
+            <span className="block text-xs text-muted-foreground">Esta es la variante “{extras.variantName}”. El stock de cada una no cambia.</span>
+          </span>
+        </label>
+      ) : null}
+      {extras.history?.length ? <PriceHistory rows={extras.history} /> : null}
+
+      {kind === "combo" ? (
+        <p className="rounded-xl border p-3 text-sm text-muted-foreground">Un combo no lleva stock propio: al venderlo se descuenta el de cada producto que trae.</p>
+      ) : (
       <div className="flex items-center justify-between gap-3 rounded-xl border p-3">
         <div>
           <p className="text-sm font-medium">Controlar stock</p>
@@ -319,11 +403,14 @@ export function ProductForm({
         </div>
         <Switch checked={v.trackStock} onCheckedChange={(c) => set("trackStock", c)} aria-label="Controlar stock" />
       </div>
-      {v.trackStock ? (
+      )}
+      {v.trackStock && kind !== "combo" ? (
         <div className="grid grid-cols-2 gap-3">
+          {kind === "variants" ? null : (
           <Field label="Stock actual" htmlFor="p-stock" error={errors.stock}>
             <QuantityInput key={`s-${v.saleUnit}`} id="p-stock" unit={v.saleUnit} value={v.stock} onValueChange={(n) => set("stock", n)} />
           </Field>
+          )}
           <Field label="Avisarme si quedan menos de" htmlFor="p-min">
             <QuantityInput key={`m-${v.saleUnit}`} id="p-min" unit={v.saleUnit} value={v.minStock} onValueChange={(n) => set("minStock", n)} />
           </Field>
@@ -341,7 +428,7 @@ export function ProductForm({
       </div>
       <Button type="submit" size="lg" className="h-11 text-base" disabled={pending}>
         {pending ? <Loader2 className="animate-spin" /> : null}
-        {productId ? "Guardar cambios" : "Crear producto"}
+        {productId ? "Guardar cambios" : kind === "combo" ? "Crear combo" : kind === "variants" ? "Crear variantes" : "Crear producto"}
       </Button>
     </form>
   )

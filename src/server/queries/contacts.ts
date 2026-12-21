@@ -95,7 +95,7 @@ export async function getCustomerDetail(businessId: string, id: string) {
 export async function getSupplierDetail(businessId: string, id: string) {
   const supplier = await db.supplier.findFirst({ where: { id, businessId } })
   if (!supplier) return null
-  const [stats, expenses, pending] = await Promise.all([
+  const [stats, expenses, owed] = await Promise.all([
     db.expense.aggregate({ where: { businessId, supplierId: id }, _sum: { amount: true }, _count: true, _max: { date: true } }),
     db.expense.findMany({
       where: { businessId, supplierId: id },
@@ -106,10 +106,11 @@ export async function getSupplierDetail(businessId: string, id: string) {
     db.payable.findMany({
       where: { businessId, supplierId: id, paidAt: null },
       orderBy: { dueDate: "asc" },
-      select: { id: true, description: true, amount: true, dueDate: true },
+      select: { id: true, description: true, amount: true, paidAmount: true, dueDate: true },
     }),
   ])
   const total = stats._sum.amount ?? 0
+  const pending = owed.map((p) => ({ ...p, total: p.amount, amount: p.amount - p.paidAmount }))
   return {
     supplier,
     total,

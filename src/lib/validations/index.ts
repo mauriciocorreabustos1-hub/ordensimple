@@ -213,7 +213,7 @@ export const productSchema = z.object({
   benefits: storeText,
   cost: money,
   price: positiveMoney,
-  /** Por unidad, por kilo o por metro. En kilos y metros, el stock lleva decimales. */
+  /** Por unidad, kilo, litro o metro. En kilos, litros y metros, el stock lleva decimales. */
   saleUnit: z.enum(SALE_UNITS).default("u"),
   stock: z.number().min(0).max(10_000_000),
   minStock: z.number().min(0).max(10_000_000),
@@ -227,6 +227,12 @@ export const productSchema = z.object({
   durationMin: z.number().int().min(5).max(720).nullable().optional(),
   /** Todos sus códigos de barras (el primero queda como principal). */
   codes: z.array(z.string().trim().min(1).max(120)).max(30, "Máximo 30 códigos por producto").optional(),
+  /** Variantes a crear de una vez (talla, color, sabor…): cada una es un producto con su propio stock. */
+  variants: z.array(z.object({ name: z.string().trim().min(1).max(40), stock: z.number().min(0).max(10_000_000) })).max(30, "Máximo 30 variantes a la vez").optional(),
+  /** Combo: los productos que trae y cuántos de cada uno. Vacío: deja de ser combo. Si no viene, no se toca. */
+  combo: z.array(z.object({ productId: z.string().min(1).max(64), quantity: z.number().positive().max(100_000) })).max(20, "Máximo 20 productos por combo").optional(),
+  /** Al editar una variante: pasar el mismo costo y precio a las demás. */
+  applyToVariants: z.boolean().optional(),
 })
 export type ProductInput = z.input<typeof productSchema>
 
@@ -300,6 +306,57 @@ export const payableSchema = z.object({
   invoiceDate: dateKey.optional(),
 })
 export type PayableInput = z.input<typeof payableSchema>
+
+/** Un pago a proveedor: completo (sin monto) o un abono, con la fecha en que salió el dinero (sin fecha: ahora). */
+export const payablePaymentSchema = z.object({ amount: positiveMoney.optional(), date: dateKey.optional() })
+
+// ─── Pedidos a proveedores ──────────────────────────────────────────────────
+
+const stockQuantity = z.number({ error: "Ingresa la cantidad" }).min(0).max(1_000_000)
+const neededQuantity = z.number({ error: "Ingresa la cantidad" }).positive("Ingresa la cantidad").max(1_000_000)
+
+export const purchaseOrderSchema = z.object({
+  supplierName: z.string().trim().min(2, "Escribe a quién le pides").max(80),
+  expectedAt: z.union([dateKey, z.literal("")]).optional(),
+  note: optionalText(300),
+  items: z
+    .array(z.object({ productId: z.string().max(64).optional(), description: z.string().trim().min(2, "Escribe el producto").max(100), quantity: neededQuantity, unitCost: money }))
+    .min(1, "Agrega al menos un producto")
+    .max(100, "Máximo 100 productos por pedido"),
+})
+export type PurchaseOrderInput = z.input<typeof purchaseOrderSchema>
+
+export const receiveOrderSchema = z.object({
+  /** Lo que llegó en esta entrega (no la suma de las anteriores). */
+  items: z.array(z.object({ id: z.string().min(1).max(64), received: stockQuantity, unitCost: money })).min(1).max(100),
+  /** Lo que falta no va a llegar: el pedido queda terminado. */
+  close: z.boolean().default(false),
+  updateCosts: z.boolean(),
+  /** Pagado ahora (gasto), por pagar (pago pendiente) o ya anotado aparte. */
+  payment: z.enum(["PAID", "PENDING", "NONE"]),
+  dueDate: dateKey.optional(),
+  hasInvoice: z.boolean().default(false),
+  invoiceDate: dateKey.optional(),
+})
+export type ReceiveOrderInput = z.input<typeof receiveOrderSchema>
+
+// ─── Transformar productos ──────────────────────────────────────────────────
+
+export const transformationSchema = z.object({
+  sourceId: z.string().min(1, "Elige el producto que usaste").max(64),
+  quantity: neededQuantity,
+  /** Lo que se perdió, si no se puede calcular restando (cuando se obtiene algo en otra medida). */
+  waste: stockQuantity.default(0),
+  outputs: z.array(z.object({ productId: z.string().min(1, "Elige qué obtuviste").max(64), quantity: neededQuantity })).min(1, "Agrega al menos un producto obtenido").max(30),
+  updateCosts: z.boolean().default(true),
+  note: optionalText(200),
+})
+export type TransformationInput = z.input<typeof transformationSchema>
+
+// ─── Conciliación de cobros ─────────────────────────────────────────────────
+
+export const depositSchema = z.object({ channel: z.enum(["CARD", "TRANSFER", "OTHER"]), amount: positiveMoney, date: dateKey, note: optionalText(120) })
+export type DepositInput = z.input<typeof depositSchema>
 
 // ─── Clientes y proveedores ─────────────────────────────────────────────────
 

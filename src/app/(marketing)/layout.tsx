@@ -21,6 +21,7 @@ const FOOTER = [
       { href: "/restaurantes", label: "Para restaurantes" },
       { href: "/rubros", label: "Para cada rubro" },
       { href: "/ordencrm", label: "Integración con OrdenCRM" },
+      { href: "/software-de-gestion-para-pymes", label: "Software para pymes" },
       { href: "/ordensimple-vs-excel", label: "OrdenSimple vs. Excel" },
     ],
   },

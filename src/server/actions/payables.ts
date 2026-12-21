@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache"
 import { db } from "@/lib/db"
-import { formatDate, zonedTimeToUtc } from "@/lib/dates"
+import { formatMoney } from "@/lib/currency"
+import { dateKeyToInstant, formatDate, toDateKey, zonedTimeToUtc } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
-import { idSchema, payableSchema, type PayableInput } from "@/lib/validations"
+import { idSchema, payablePaymentSchema, payableSchema, type PayableInput } from "@/lib/validations"
+import { purchaseCategory } from "@/server/purchases"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -58,49 +60,65 @@ export async function createPayable(input: PayableInput): Promise<ActionResult> 
   }
 }
 
-/** Marca como pagado: también queda registrado como gasto (en la categoría de compras a proveedores). */
-export async function markPayablePaid(id: string): Promise<ActionResult> {
+/**
+ * Anota un pago (completo o un abono). Cada pago queda como gasto en la categoría de compras a proveedores: en el mes
+ * de la factura (ahí se descuenta su IVA en el F29) y con la fecha en que de verdad salió el dinero, que es la que
+ * usan el flujo de caja y el cierre de caja.
+ */
+export async function markPayablePaid(id: string, input: { amount?: number; date?: string } = {}): Promise<ActionResult> {
   const ctx = await requireBusiness()
   const parsedId = idSchema.safeParse(id)
   if (!parsedId.success) return { ok: false, message: "Pago no encontrado." }
+  const parsed = payablePaymentSchema.safeParse(input)
+  if (!parsed.success) return validationError(parsed.error)
 
-  let expenseDate: Date | null = null
+  let expenseDate: Date
+  let left: number
   try {
     assertCan(ctx, "suppliers:manage")
     const payable = await db.payable.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId, paidAt: null } })
     if (!payable) return { ok: false, message: "Ese pago ya no está pendiente." }
-    const category = await db.expenseCategory.findFirst({
-      where: { businessId: ctx.businessId, isVariable: true },
-      orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
-      select: { id: true },
-    })
-    // Una factura va en el mes de la factura (ahí se descuenta su IVA en el F29), no en el del pago.
-    expenseDate = payable.hasInvoice ? (payable.invoiceDate ?? payable.createdAt) : new Date()
+    const owed = payable.amount - payable.paidAmount
+    const amount = parsed.data.amount ?? owed
+    if (amount > owed) return { ok: false, message: `Solo debes ${formatMoney(owed, ctx.currency)} de este pago.`, fieldErrors: { amount: ["Es más de lo que debes"] } }
+    left = owed - amount
+    if (parsed.data.date && parsed.data.date > toDateKey(new Date(), ctx.timezone)) return { ok: false, message: "La fecha del pago no puede ser futura.", fieldErrors: { date: ["Fecha futura"] } }
+    const paidOn = parsed.data.date ? dateKeyToInstant(parsed.data.date, ctx.timezone) : new Date()
+    const categoryId = await purchaseCategory(ctx.businessId)
+    expenseDate = payable.hasInvoice ? (payable.invoiceDate ?? payable.createdAt) : paidOn
     await db.$transaction(async (tx) => {
       const expense = await tx.expense.create({
         data: {
           businessId: ctx.businessId,
-          description: payable.description,
-          amount: payable.amount,
-          date: expenseDate!,
+          description: left || payable.paidAmount ? `${payable.description} (${left ? "abono" : "saldo"})`.slice(0, 120) : payable.description,
+          amount,
+          date: expenseDate,
+          paidAt: paidOn,
           hasInvoice: payable.hasInvoice,
-          categoryId: category?.id ?? null,
+          categoryId,
           supplierId: payable.supplierId,
           createdById: ctx.user.id,
         },
       })
-      await tx.payable.update({ where: { id: payable.id }, data: { paidAt: new Date(), expenseId: expense.id } })
+      // Solo si nadie más lo pagó mientras tanto (doble toque, otra persona).
+      const done = await tx.payable.updateMany({
+        where: { id: payable.id, paidAt: null, paidAmount: payable.paidAmount },
+        data: { paidAmount: { increment: amount }, ...(left ? {} : { paidAt: paidOn, expenseId: expense.id }) },
+      })
+      if (done.count !== 1) throw new Error("PAYABLE_CHANGED")
     })
   } catch (error) {
+    if (error instanceof Error && error.message === "PAYABLE_CHANGED") return { ok: false, message: "Ese pago acaba de cambiar. Recarga la página." }
     return toActionError(error)
   }
   revalidatePath("/dashboard", "layout")
-  const sameDay = expenseDate && formatDate(expenseDate, ctx.timezone) === formatDate(new Date(), ctx.timezone)
+  if (left) return { ok: true, message: `Abono anotado. Quedan ${formatMoney(left, ctx.currency)} por pagar.` }
+  const sameDay = formatDate(expenseDate, ctx.timezone) === formatDate(new Date(), ctx.timezone)
   return {
     ok: true,
     message: sameDay
       ? "Pagado. Quedó registrado como gasto de hoy."
-      : `Pagado. Quedó como gasto del ${formatDate(expenseDate!, ctx.timezone, { day: "numeric", month: "long" })}, la fecha de la factura.`,
+      : `Pagado. Quedó como gasto del ${formatDate(expenseDate, ctx.timezone, { day: "numeric", month: "long" })}.`,
   }
 }
 

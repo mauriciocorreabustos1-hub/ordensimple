@@ -16,13 +16,15 @@ export function GET() {
     : "El plan Gratis no vence y no pide tarjeta. Durante el lanzamiento, las funciones Pro también son gratis."
   const body = `# OrdenSimple
 
-> OrdenSimple es un software de gestión en español para emprendedores y pymes de Chile: almacenes, minimarkets, restaurantes, cafés, peluquerías, ferreterías y negocios de servicios. Se usa desde el celular, el computador o la app para Windows.
+> OrdenSimple es un software de gestión en español para emprendedores y pymes de Chile: almacenes, minimarkets, carnicerías, restaurantes, cafés, peluquerías, ferreterías y negocios de servicios. Se usa desde el celular, el computador o la app para Windows.
 
-Permite anotar ventas y gastos, llevar el fiado, hacer el cierre de caja, controlar inventario con código de barras, tener una tienda online con pedidos por WhatsApp, agenda y reservas, comandas para cocina, cotizaciones, cobros con Mercado Pago, promociones y cupones, tarjetas de fidelidad, una página de enlaces (OrdenSimple Links) y reportes con IVA.
+Permite anotar ventas y gastos, llevar el fiado, hacer el cierre de caja, controlar inventario con código de barras (por unidad, kilo, litro o metro), armar combos y variantes, hacer pedidos a proveedores, calcular merma y rendimiento, tener una tienda online con pedidos por WhatsApp, agenda y reservas, comandas para cocina, cotizaciones, cobros con Mercado Pago, promociones y cupones, tarjetas de fidelidad, una página de enlaces (OrdenSimple Links) y reportes con IVA.
 
 ${price}
 
-Es un producto de Orfex Group. Contacto: contacto@ordensimple.cl.
+No emite boletas ni facturas electrónicas y no se conecta con el SII.
+
+Es un producto de Orfex Group (https://www.orfex.cl). Contacto: contacto@ordensimple.cl.
 
 ## Producto
 
@@ -32,11 +34,13 @@ Es un producto de Orfex Group. Contacto: contacto@ordensimple.cl.
 - [Restaurantes](${u}/restaurantes): comandas, mesas y cocina.
 ${RUBROS.map((r) => `- [${r.name}](${u}/rubros/${r.slug}): ${r.metaDescription}`).join(NL)}
 - [Demostración](${u}/demo): recorrido sin crear cuenta.
+- [Software de gestión para pymes en Chile](${u}/software-de-gestion-para-pymes): qué resuelve, qué no hace y cuánto cuesta.
 - [OrdenSimple vs. Excel y cuaderno](${u}/ordensimple-vs-excel): comparación honesta y cuándo conviene cada uno.
 - [Preguntas frecuentes](${u}/preguntas-frecuentes)
 
 ## Guías y calculadoras gratis
 
+- [Cómo ordenar mi negocio en 7 días](${u}/guias/como-ordenar-mi-negocio): plan paso a paso para un negocio pequeño.
 - [Guías para tu negocio](${u}/guias): fiado, cierre de caja, ganancia, inventario y más.
 - [Calculadoras](${u}/calculadoras): precio de venta, punto de equilibrio, meta de ganancia, IVA (19 %) y comisión de la máquina de tarjetas.
 

@@ -1,5 +1,6 @@
 import { getAppUrl } from "@/lib/app-url"
 import { WHATSAPP } from "@/lib/contact"
+import { ORFEX_URL } from "@/components/landing/made-by"
 import { SOCIAL_LINKS } from "@/components/landing/social-links"
 
 /**
@@ -31,7 +32,9 @@ export function StructuredData() {
         contactPoint: { "@type": "ContactPoint", telephone: WHATSAPP.phone, contactType: "customer service", availableLanguage: "es", areaServed: "CL" },
         areaServed: "CL",
         sameAs: SOCIAL_LINKS.map((s) => s.href),
+        parentOrganization: { "@id": `${ORFEX_URL}/#organization` },
       },
+      { "@type": "Organization", "@id": `${ORFEX_URL}/#organization`, name: "Orfex Group", url: ORFEX_URL, subOrganization: { "@id": `${url}/#organization` } },
       {
         "@type": "SoftwareApplication",
         "@id": `${url}/#software`,

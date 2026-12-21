@@ -148,7 +148,7 @@ export default async function SupplierDetailPage({ params }: PageProps<"/dashboa
                       <Badge variant="secondary">{days === 1 ? "Mañana" : `En ${days} días`}</Badge>
                     )}
                     <span className="tabular w-24 text-right font-semibold">{money(p.amount)}</span>
-                    {canManage ? <PayableActions id={p.id} label={p.description} /> : null}
+                    {canManage ? <PayableActions id={p.id} label={p.description} amount={p.amount} paid={p.paidAmount} currency={ctx.currency} timezone={ctx.timezone} /> : null}
                   </li>
                 )
               })}

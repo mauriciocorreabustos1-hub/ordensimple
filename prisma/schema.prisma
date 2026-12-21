@@ -228,6 +228,11 @@ model Business {
   specialLinkUses   SpecialLinkUse[]
   payables          Payable[]
   productBarcodes   ProductBarcode[]
+  comboItems        ComboItem[]
+  priceChanges      PriceChange[]
+  transformations   Transformation[]
+  purchaseOrders    PurchaseOrder[]
+  paymentDeposits   PaymentDeposit[]
   comandas          Comanda[]
   recipeMaterials   RecipeMaterial[]
   materialMovements RecipeMaterialMovement[]
@@ -376,37 +381,41 @@ model Category {
 }
 
 model Product {
-  id          String    @id @default(cuid())
-  businessId  String
-  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  name        String
-  sku         String?
-  categoryId  String?
-  category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  cost        Int       @default(0)
-  price       Int       @default(0)
-  /// Cómo se vende: "u" por unidad, "kg" por kilo o "m" por metro. En kilos y metros el precio es por kilo o
-  /// por metro, y el stock y las cantidades llevan decimales (1,5 m o 0,350 kg).
-  saleUnit    String    @default("u")
-  stock       Float     @default(0)
-  minStock    Float     @default(0)
-  trackStock  Boolean   @default(true)
+  id           String    @id @default(cuid())
+  businessId   String
+  business     Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name         String
+  sku          String?
+  categoryId   String?
+  category     Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  cost         Int       @default(0)
+  price        Int       @default(0)
+  /// Cómo se vende: "u" por unidad, "kg" por kilo, "l" por litro o "m" por metro. En kilos, litros y metros el
+  /// precio es por esa medida, y el stock y las cantidades llevan decimales (1,5 m, 0,350 kg o 0,750 l).
+  saleUnit     String    @default("u")
+  stock        Float     @default(0)
+  minStock     Float     @default(0)
+  trackStock   Boolean   @default(true)
   /// Descripción para la tienda online (medidas, materiales, sabores…). Null = sin descripción.
-  description String?
+  description  String?
   /// Usos y beneficios para la ficha de la tienda online (opcionales): un punto por línea.
-  uses        String?
-  benefits    String?
+  uses         String?
+  benefits     String?
   /// Foto del producto (Vercel Blob, ya achicada en el celular). Se muestra en la tienda online, al vender y en Productos.
-  imageUrl    String?
+  imageUrl     String?
   /// Próximo vencimiento del stock (para avisar lo que está por vencer).
-  expiresAt   DateTime?
+  expiresAt    DateTime?
   /// Servicio (corte, consulta, clase…): no lleva stock, se agenda y se reserva. Los productos son lo demás.
-  isService   Boolean   @default(false)
+  isService    Boolean   @default(false)
   /// Servicios: cuánto dura (minutos), para la Agenda.
-  durationMin Int?
-  active      Boolean   @default(true)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  durationMin  Int?
+  active       Boolean   @default(true)
+  /// Variantes (talla, color, sabor…): los productos con el mismo grupo son el mismo artículo en otra versión.
+  /// Cada una lleva su propio stock, código y precio.
+  variantGroup String?
+  variantName  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   saleItems SaleItem[]
   movements InventoryMovement[]
@@ -418,10 +427,17 @@ model Product {
   recipes      Recipe[]
   appointments Appointment[]
 
+  /// Combo: los productos que lo componen. Al venderlo se descuenta el stock de cada uno.
+  comboItems   ComboItem[]         @relation("ComboParent")
+  inCombos     ComboItem[]         @relation("ComboComponent")
+  priceChanges PriceChange[]
+  orderItems   PurchaseOrderItem[]
+
   @@unique([businessId, sku])
   @@index([businessId, active])
   @@index([categoryId])
   @@index([businessId, updatedAt])
+  @@index([businessId, variantGroup])
   @@map("product")
 }
 
@@ -482,7 +498,7 @@ model SaleItem {
   description String
   /// Con decimales en productos por kilo o por metro.
   quantity    Float
-  /// Cómo se vendió ("u", "kg" o "m"), copiado del producto al vender.
+  /// Cómo se vendió ("u", "kg", "l" o "m"), copiado del producto al vender.
   unit        String   @default("u")
   unitPrice   Int
   unitCost    Int      @default(0)
@@ -528,6 +544,9 @@ model Expense {
   /// Retención de la boleta de honorarios que paga el negocio en el F29 (calculada con la tasa del año del gasto).
   withholding Int              @default(0)
   date        DateTime         @default(now())
+  /// Cuándo salió el dinero, si no fue en `date` (una factura queda en su mes, pero se paga después).
+  /// Lo usan el flujo de caja y el cierre de caja. Null: el mismo día.
+  paidAt      DateTime?
   categoryId  String?
   category    ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   supplierId  String?
@@ -538,6 +557,7 @@ model Expense {
   updatedAt   DateTime         @updatedAt
 
   @@index([businessId, date])
+  @@index([businessId, paidAt])
   @@index([supplierId])
   @@index([categoryId])
   @@map("expense")
@@ -567,9 +587,9 @@ model Customer {
 }
 
 model Supplier {
-  id           String    @id @default(cuid())
+  id           String          @id @default(cuid())
   businessId   String
-  business     Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business     Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
   name         String
   phone        String?
   email        String?
@@ -578,8 +598,9 @@ model Supplier {
   notes        String?
   expenses     Expense[]
   payables     Payable[]
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  orders       PurchaseOrder[]
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
 
   @@index([businessId])
   @@map("supplier")
@@ -588,26 +609,29 @@ model Supplier {
 // ─── Inventario ─────────────────────────────────────────────────────────────
 
 model InventoryMovement {
-  id          String                @id @default(cuid())
-  businessId  String
-  business    Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  productId   String
-  product     Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
-  type        InventoryMovementType
+  id               String                @id @default(cuid())
+  businessId       String
+  business         Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  productId        String
+  product          Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  type             InventoryMovementType
   // Positivo suma stock, negativo resta. Con decimales en productos por kilo o por metro.
-  quantity    Float
+  quantity         Float
   /// Costo unitario del producto al momento del movimiento (para valorizar la merma).
-  unitCost    Int                   @default(0)
-  reason      String?
-  saleId      String?
-  sale        Sale?                 @relation(fields: [saleId], references: [id], onDelete: SetNull)
-  createdById String?
-  createdBy   User?                 @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt   DateTime              @default(now())
-  updatedAt   DateTime              @updatedAt
+  unitCost         Int                   @default(0)
+  reason           String?
+  saleId           String?
+  /// Transformación (despiece, porcionado…) que lo generó, para poder deshacerla.
+  transformationId String?
+  sale             Sale?                 @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  createdById      String?
+  createdBy        User?                 @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
 
   @@index([businessId, productId])
   @@index([saleId])
+  @@index([transformationId])
   @@index([productId])
   @@map("inventory_movement")
 }
@@ -1461,6 +1485,8 @@ model Payable {
   supplier    Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   description String
   amount      Int
+  /// Lo que ya se abonó. Se debe `amount − paidAmount`; cada abono queda como un gasto.
+  paidAmount  Int       @default(0)
   /// Hasta cuándo hay que pagar.
   dueDate     DateTime
   /// Es una factura a nombre del negocio: su IVA se descuenta en el mes de la factura (no en el del pago).
@@ -2240,4 +2266,136 @@ model SellerCommission {
   @@index([sellerId, status])
   @@index([businessId])
   @@map("seller_commission")
+}
+
+/// Qué trae un combo: el producto que se vende y cada producto que lo compone, con su cantidad.
+model ComboItem {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  comboId    String
+  combo      Product  @relation("ComboParent", fields: [comboId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation("ComboComponent", fields: [productId], references: [id], onDelete: Cascade)
+  quantity   Float
+
+  @@unique([comboId, productId])
+  @@index([businessId])
+  @@index([productId])
+  @@map("combo_item")
+}
+
+/// Historial de costo y precio de cada producto: una fila por cada cambio.
+model PriceChange {
+  id          String   @id @default(cuid())
+  businessId  String
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  costBefore  Int
+  costAfter   Int
+  priceBefore Int
+  priceAfter  Int
+  /// De dónde vino: "Edición", "Compra", "Importación", "Receta", "Transformación" o "Combo".
+  source      String
+  detail      String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([businessId, createdAt])
+  @@index([productId, createdAt])
+  @@map("price_change")
+}
+
+/// Un producto que se convierte en otros (despiece de carne, porcionado, envasado a granel…), con su merma.
+model Transformation {
+  id          String    @id @default(cuid())
+  businessId  String
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  /// Producto de origen (se guarda también el nombre, por si se borra).
+  sourceId    String?
+  sourceName  String
+  unit        String    @default("u")
+  quantity    Float
+  /// Lo que costó lo que se usó. Se reparte entre lo obtenido.
+  cost        Int
+  /// Lo que se perdió (hueso, grasa, recortes…), en la medida del origen.
+  waste       Float     @default(0)
+  /// [{ productId, name, unit, quantity, unitCost, costBefore }]
+  outputs     Json
+  note        String?
+  undoneAt    DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([businessId, createdAt])
+  @@map("transformation")
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SENT
+  /// Llegó una parte; falta el resto.
+  PARTIAL
+  RECEIVED
+  CANCELLED
+}
+
+/// Pedido a un proveedor. Al recibirlo sube el stock, actualiza los costos y queda como gasto o pago pendiente.
+model PurchaseOrder {
+  id          String              @id @default(cuid())
+  businessId  String
+  business    Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  number      Int
+  supplierId  String?
+  supplier    Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  status      PurchaseOrderStatus @default(DRAFT)
+  note        String?
+  expectedAt  DateTime?
+  total       Int                 @default(0)
+  receivedAt  DateTime?
+  createdById String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  items       PurchaseOrderItem[]
+
+  @@unique([businessId, number])
+  @@index([businessId, status])
+  @@index([supplierId])
+  @@map("purchase_order")
+}
+
+model PurchaseOrderItem {
+  id          String        @id @default(cuid())
+  orderId     String
+  order       PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  description String
+  unit        String        @default("u")
+  quantity    Float
+  /// Lo que ha llegado hasta ahora, sumando todas las entregas (null: nada todavía).
+  received    Float?
+  unitCost    Int
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("purchase_order_item")
+}
+
+/// Lo que de verdad llegó al banco por tarjetas o transferencias, para compararlo con lo cobrado.
+model PaymentDeposit {
+  id          String   @id @default(cuid())
+  businessId  String
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  /// "CARD" (débito y crédito, que la máquina deposita juntos), "TRANSFER" u "OTHER".
+  channel     String
+  amount      Int
+  date        DateTime
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([businessId, date])
+  @@map("payment_deposit")
 }

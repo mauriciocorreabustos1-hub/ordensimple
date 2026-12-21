@@ -9,7 +9,7 @@ import { formatMoney } from "@/lib/currency"
 import { businessManagers, sendPush } from "@/server/push"
 import { canApproveDiscounts } from "@/lib/roles"
 import { idSchema, returnRequestSchema, type ReturnRequestInput } from "@/lib/validations"
-import type { Tx } from "@/server/sale-core"
+import { roundStock, type Tx } from "@/server/sale-core"
 import { assertCan, PermissionError, requireBusiness, type BusinessContext } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -155,26 +155,33 @@ async function applyReturn(tx: Tx, ctx: BusinessContext, ret: { id: string; sale
   })
   for (const i of ret.items) {
     if (!i.productId) continue
-    const product = await tx.product.findFirst({ where: { id: i.productId, businessId: ctx.businessId }, select: { trackStock: true, cost: true } })
-    if (!product?.trackStock) continue
-    if (ret.restock) {
-      await tx.product.update({ where: { id: i.productId }, data: { stock: { increment: i.quantity } } })
-      await tx.inventoryMovement.create({
-        data: { businessId: ctx.businessId, productId: i.productId, type: "IN", quantity: i.quantity, reason: "Devolución", saleId: returnSale.id, createdById: ctx.user.id },
-      })
-    } else {
-      // Vino dañado: no vuelve al stock y se anota como pérdida (merma) al costo.
-      await tx.inventoryMovement.create({
-        data: {
-          businessId: ctx.businessId,
-          productId: i.productId,
-          type: "WASTE",
-          quantity: -i.quantity,
-          unitCost: byId.get(i.saleItemId)?.unitCost || product.cost,
-          reason: `Devolución dañada: ${ret.reason}`.slice(0, 120),
-          createdById: ctx.user.id,
-        },
-      })
+    const product = await tx.product.findFirst({ where: { id: i.productId, businessId: ctx.businessId }, select: { trackStock: true, cost: true, comboItems: { select: { quantity: true, product: { select: { id: true, trackStock: true, cost: true } } } } } })
+    if (!product) continue
+    // Un combo devuelto son los productos que trae.
+    const back = product.comboItems.length
+      ? product.comboItems.map((c) => ({ id: c.product.id, trackStock: c.product.trackStock, cost: c.product.cost, quantity: roundStock(c.quantity * i.quantity) }))
+      : [{ id: i.productId, trackStock: product.trackStock, cost: byId.get(i.saleItemId)?.unitCost || product.cost, quantity: i.quantity }]
+    for (const b of back) {
+      if (!b.trackStock) continue
+      if (ret.restock) {
+        await tx.product.update({ where: { id: b.id }, data: { stock: { increment: b.quantity } } })
+        await tx.inventoryMovement.create({
+          data: { businessId: ctx.businessId, productId: b.id, type: "IN", quantity: b.quantity, reason: "Devolución", saleId: returnSale.id, createdById: ctx.user.id },
+        })
+      } else {
+        // Vino dañado: no vuelve al stock y se anota como pérdida (merma) al costo.
+        await tx.inventoryMovement.create({
+          data: {
+            businessId: ctx.businessId,
+            productId: b.id,
+            type: "WASTE",
+            quantity: -b.quantity,
+            unitCost: b.cost,
+            reason: `Devolución dañada: ${ret.reason}`.slice(0, 120),
+            createdById: ctx.user.id,
+          },
+        })
+      }
     }
   }
   await tx.saleReturn.update({ where: { id: ret.id }, data: { returnSaleId: returnSale.id } })

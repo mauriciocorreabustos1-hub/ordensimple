@@ -3,19 +3,24 @@
 import * as React from "react"
 import { Pencil, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import type { PickProduct } from "@/components/app/product-picker"
 import { AppModal } from "@/components/app/app-modal"
-import { EMPTY_PRODUCT, ProductForm, type ProductFormValues } from "@/components/products/product-form"
+import { EMPTY_PRODUCT, ProductForm, type ProductExtras, type ProductFormValues } from "@/components/products/product-form"
 
 export function ProductDialog({
   productId,
   initial,
   currency,
   categories,
+  products,
+  extras,
 }: {
   productId?: string
   initial?: ProductFormValues
   currency: string
   categories: string[]
+  products?: PickProduct[]
+  extras?: ProductExtras
 }) {
   const [open, setOpen] = React.useState(false)
   const editing = Boolean(productId)
@@ -38,6 +43,8 @@ export function ProductDialog({
             initial={initial ?? EMPTY_PRODUCT}
             currency={currency}
             categories={categories}
+            products={products}
+            extras={extras}
             onDone={() => setOpen(false)}
           />
         ) : null}

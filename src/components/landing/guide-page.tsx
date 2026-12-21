@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { ArrowRight, Boxes, Calculator, NotebookPen, PiggyBank, Vault, Wallet } from "lucide-react"
+import { ArrowRight, Boxes, Calculator, ListChecks, NotebookPen, PiggyBank, Vault, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Container, CtaSection } from "@/components/landing/sections"
 import { getAppUrl } from "@/lib/app-url"
@@ -25,6 +25,12 @@ export const GUIDES = [
     title: "Cómo calcular la ganancia de tu negocio",
     description: "Vender mucho no es lo mismo que ganar mucho: aprende a sacar la cuenta.",
     icon: PiggyBank,
+  },
+  {
+    href: "/guias/como-ordenar-mi-negocio",
+    title: "Cómo ordenar mi negocio en 7 días",
+    description: "Una tarea corta al día: dinero separado, ventas, gastos, stock, deudas y caja.",
+    icon: ListChecks,
   },
   {
     href: "/guias/como-controlar-el-inventario",

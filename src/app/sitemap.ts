@@ -34,6 +34,8 @@ const PAGES = [
   "/rubros",
   "/ordencrm",
   "/ordensimple-vs-excel",
+  "/software-de-gestion-para-pymes",
+  "/guias/como-ordenar-mi-negocio",
   ...RUBROS.map((r) => `/rubros/${r.slug}`),
 ]
 

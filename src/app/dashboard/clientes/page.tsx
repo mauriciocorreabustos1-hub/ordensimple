@@ -16,6 +16,8 @@ import { can } from "@/lib/roles"
 import { cn } from "@/lib/utils"
 import { getCustomers, type CustomerSegment } from "@/server/queries/contacts"
 import { getDebtors, getOverdueDebtors } from "@/server/queries/fiado"
+import { AgingBar } from "@/components/app/aging-bar"
+import { receivableAging } from "@/lib/aging"
 import { OverdueCard } from "@/components/contacts/overdue-card"
 import { DebtReminderButton } from "@/components/contacts/debt-reminder-button"
 import { canCollectOnline } from "@/server/mp-marketplace"
@@ -40,10 +42,11 @@ export default async function CustomersPage({ searchParams }: PageProps<"/dashbo
   const params = await searchParams
   const q = typeof params.q === "string" ? params.q.trim().slice(0, 80) : ""
   const segment = SEGMENTS.some((s) => s.value === params.segmento) ? (params.segmento as CustomerSegment) : "todos"
-  const [data, debts, overdue] = await Promise.all([
+  const [data, debts, overdue, allDebts] = await Promise.all([
     getCustomers(ctx.businessId, ctx.timezone, { q: q || undefined }),
     getDebtors(ctx.businessId),
     getOverdueDebtors(ctx.businessId, ctx.settings.fiadoDays),
+    getOverdueDebtors(ctx.businessId, 0),
   ])
   const owes = (id: string) => Math.max(0, debts.balances.get(id)?.balance ?? 0)
   const debtors = data.rows.filter((r) => owes(r.id) > 0).sort((a, b) => owes(b.id) - owes(a.id))
@@ -115,6 +118,8 @@ export default async function CustomersPage({ searchParams }: PageProps<"/dashbo
           hint={best ? `${money(best.total)} en ${best.purchases} compras.` : "Aún no hay ventas con cliente."}
         />
       </div>
+
+      {q ? null : <AgingBar title="Lo que te deben, según hace cuánto" buckets={receivableAging(allDebts.map((d) => ({ amount: d.balance, days: d.days })))} money={money} unit={["cliente", "clientes"]} />}
 
       {overdue.length && !q ? (
         <OverdueCard debtors={overdue} days={ctx.settings.fiadoDays} currency={ctx.currency} businessName={ctx.business.name} onlinePay={onlinePay} />

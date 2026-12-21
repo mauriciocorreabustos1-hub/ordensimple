@@ -1,4 +1,5 @@
 import "server-only"
+import { availableStock, COMBO_STOCK } from "@/lib/combos"
 import { cache } from "react"
 import type { Plan } from "@/generated/prisma/enums"
 import type { LinkProductCard, LinkViewData } from "@/components/links/link-page-view"
@@ -68,7 +69,7 @@ export async function productsFor(b: LinkBusiness, content: LinkContent): Promis
   if (!ids.length) return {}
   const rows = await db.product.findMany({
     where: { id: { in: ids }, businessId: b.id, active: true, price: { gt: 0 } },
-    select: { id: true, name: true, price: true, imageUrl: true, isService: true, trackStock: true, stock: true },
+    select: { id: true, name: true, price: true, imageUrl: true, isService: true, trackStock: true, stock: true, comboItems: COMBO_STOCK },
   })
   const byId = new Map(rows.map((r) => [r.id, r]))
   const store = storeOpen(b)
@@ -80,7 +81,7 @@ export async function productsFor(b: LinkBusiness, content: LinkContent): Promis
     out[block.id] = block.productIds.flatMap((id) => {
       const p = byId.get(id)
       if (!p) return []
-      const inStock = !p.trackStock || p.stock > 0
+      const inStock = availableStock(p) !== 0
       const href =
         store && !p.isService && inStock
           ? `${origin}${storePath(b.storeSlug!)}?p=${p.id}`

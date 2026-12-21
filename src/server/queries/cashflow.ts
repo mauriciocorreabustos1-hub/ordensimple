@@ -3,12 +3,13 @@ import { db } from "@/lib/db"
 import { addDays, formatDate, startOfDay, toDateKey } from "@/lib/dates"
 import type { ChartPoint } from "@/components/dashboard/sales-expenses-chart"
 import { getDebtors } from "@/server/queries/fiado"
+import { payablesDueBefore } from "@/server/queries/payables"
 
 type Row = { bucket: string; total: bigint | number | null }
 
 /**
  * Flujo de caja de un mes: la plata que de verdad entró (ventas cobradas y abonos de fiado; lo fiado no entra
- * hasta que lo pagan) y la que salió (gastos), día a día.
+ * hasta que lo pagan) y la que salió (gastos, el día en que se pagaron y no el de la factura), día a día.
  */
 export async function getCashFlow(businessId: string, from: Date, to: Date, timezone: string) {
   const [salesIn, paymentsIn, out, byMethod, abonosBy, byCategory, fiadoSold, withdrawalsOut, depositsIn] = await Promise.all([
@@ -21,8 +22,8 @@ export async function getCashFlow(businessId: string, from: Date, to: Date, time
       FROM "customer_payment" WHERE "businessId" = ${businessId} AND "date" >= ${from} AND "date" < ${to}
       GROUP BY bucket`,
     db.$queryRaw<Row[]>`
-      SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS bucket, SUM("amount") AS total
-      FROM "expense" WHERE "businessId" = ${businessId} AND "date" >= ${from} AND "date" < ${to}
+      SELECT to_char((COALESCE("paidAt", "date") AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS bucket, SUM("amount") AS total
+      FROM "expense" WHERE "businessId" = ${businessId} AND COALESCE("paidAt", "date") >= ${from} AND COALESCE("paidAt", "date") < ${to}
       GROUP BY bucket`,
     db.sale.groupBy({
       by: ["paymentMethod"],
@@ -33,7 +34,7 @@ export async function getCashFlow(businessId: string, from: Date, to: Date, time
     db.$queryRaw<{ name: string | null; total: bigint | number | null }[]>`
       SELECT c."name", SUM(e."amount") AS total
       FROM "expense" e LEFT JOIN "expense_category" c ON c."id" = e."categoryId"
-      WHERE e."businessId" = ${businessId} AND e."date" >= ${from} AND e."date" < ${to}
+      WHERE e."businessId" = ${businessId} AND COALESCE(e."paidAt", e."date") >= ${from} AND COALESCE(e."paidAt", e."date") < ${to}
       GROUP BY c."name" ORDER BY total DESC`,
     db.sale.aggregate({ where: { businessId, date: { gte: from, lt: to }, paymentMethod: "FIADO" }, _sum: { total: true } }),
     // Plata que sacó el dueño: no es gasto, pero sí sale de la caja o del banco.
@@ -100,11 +101,7 @@ export async function getCashFlow(businessId: string, from: Date, to: Date, time
 export async function getCashOutlook(businessId: string, timezone: string) {
   const limit = addDays(startOfDay(new Date(), timezone), 31, timezone)
   const [payables, debtors] = await Promise.all([
-    db.payable.findMany({
-      where: { businessId, paidAt: null, dueDate: { lt: limit } },
-      orderBy: { dueDate: "asc" },
-      select: { id: true, description: true, amount: true, dueDate: true, supplier: { select: { name: true } } },
-    }),
+    payablesDueBefore(businessId, limit),
     getDebtors(businessId),
   ])
   return {

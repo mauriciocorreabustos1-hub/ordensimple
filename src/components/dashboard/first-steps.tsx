@@ -15,6 +15,7 @@ const CONGRATS_KEY = "primeros-pasos-felicitado"
 /** "Primeros pasos": lo mínimo para que el negocio quede andando. Desaparece al completarlo o al ocultarlo. */
 export function FirstSteps({ businessId, steps, fresh = false }: { businessId: string; steps: FirstStep[]; fresh?: boolean }) {
   const { open } = useQuickActions()
+  const [all, setAll] = React.useState(false)
   const [hidden, setHidden] = React.useState(false)
   const [congratulated, setCongratulated] = React.useState(true)
   React.useEffect(() => {
@@ -56,6 +57,10 @@ export function FirstSteps({ businessId, steps, fresh = false }: { businessId: s
     )
   }
 
+  // Solo los próximos tres: la lista completa de una vez abruma a quien recién parte.
+  const pending = steps.filter((s) => !s.done)
+  const visible = all ? steps : pending.slice(0, 3)
+
   return (
     <section aria-labelledby="primeros-pasos" className="space-y-3 rounded-2xl border bg-card p-4 shadow-xs md:p-5">
       <div className="flex items-start justify-between gap-3">
@@ -88,7 +93,7 @@ export function FirstSteps({ businessId, steps, fresh = false }: { businessId: s
         <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${(done / steps.length) * 100}%` }} />
       </div>
       <ol className="grid gap-x-4 sm:grid-cols-2">
-        {steps.map((s) => {
+        {visible.map((s) => {
           const body = (
             <>
               {s.done ? <CheckCircle2 className="size-5 shrink-0 text-success" /> : <Circle className="size-5 shrink-0 text-muted-foreground" />}
@@ -117,6 +122,11 @@ export function FirstSteps({ businessId, steps, fresh = false }: { businessId: s
           )
         })}
       </ol>
+      {visible.length < steps.length || all ? (
+        <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setAll(!all)}>
+          {all ? "Ver solo lo que sigue" : `Ver los ${steps.length} pasos`}
+        </button>
+      ) : null}
     </section>
   )
 }

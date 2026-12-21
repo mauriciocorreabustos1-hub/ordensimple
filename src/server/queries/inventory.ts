@@ -2,6 +2,9 @@ import "server-only"
 import { productCodes } from "@/lib/barcodes"
 import { db } from "@/lib/db"
 import { addDays, startOfDay, startOfMonth } from "@/lib/dates"
+import { daysOfStock, suggestedOrder } from "@/lib/restock"
+import { onTheWay } from "@/server/queries/purchase-orders"
+import { demandSince } from "@/server/queries/stock-demand"
 
 export type StockState = "ok" | "low" | "out"
 
@@ -17,17 +20,13 @@ export async function getInventory(businessId: string, timezone: string, now = n
   const monthStart = startOfMonth(now, timezone)
   const expiryLimit = addDays(startOfDay(now, timezone), 8, timezone)
 
-  const [products, sold, movements, waste] = await Promise.all([
+  const [products, { direct: soldById, demand }, movements, waste, coming] = await Promise.all([
     db.product.findMany({
       where: { businessId, active: true, isService: false },
-      select: { id: true, name: true, sku: true, stock: true, minStock: true, cost: true, price: true, trackStock: true, saleUnit: true, expiresAt: true, barcodes: { select: { code: true } } },
+      select: { id: true, name: true, sku: true, stock: true, minStock: true, cost: true, price: true, trackStock: true, saleUnit: true, expiresAt: true, createdAt: true, _count: { select: { comboItems: true } }, barcodes: { select: { code: true } } },
       orderBy: { name: "asc" },
     }),
-    db.saleItem.groupBy({
-      by: ["productId"],
-      where: { productId: { not: null }, sale: { businessId, date: { gte: since } } },
-      _sum: { quantity: true, subtotal: true },
-    }),
+    demandSince(businessId, since),
     db.inventoryMovement.findMany({
       where: { businessId },
       orderBy: { createdAt: "desc" },
@@ -38,7 +37,7 @@ export async function getInventory(businessId: string, timezone: string, now = n
         quantity: true,
         reason: true,
         createdAt: true,
-        product: { select: { name: true } },
+        product: { select: { name: true, saleUnit: true } },
         createdBy: { select: { name: true } },
       },
     }),
@@ -47,31 +46,35 @@ export async function getInventory(businessId: string, timezone: string, now = n
       where: { businessId, type: "WASTE", createdAt: { gte: monthStart } },
       select: { quantity: true, unitCost: true, reason: true },
     }),
+    onTheWay(businessId),
   ])
 
-  const soldById = new Map(sold.map((s) => [s.productId!, { qty: s._sum.quantity ?? 0, revenue: s._sum.subtotal ?? 0 }]))
   const tracked = products.filter((p) => p.trackStock)
 
-  const items = tracked.map((p) => ({
-    ...p,
-    state: stockStateOf(p),
-    sold30: soldById.get(p.id)?.qty ?? 0,
-  }))
+  const items = tracked.map((p) => {
+    const sold30 = demand.get(p.id) ?? 0
+    const ordered = coming.get(p.id) ?? 0
+    return { ...p, state: stockStateOf(p), sold30, ordered, daysLeft: daysOfStock({ stock: p.stock, sold30 }), suggested: suggestedOrder({ ...p, sold30 }, ordered) }
+  })
+  // Lo más urgente primero: agotado que se vende, luego lo que alcanza para menos días.
+  const restock = items
+    .filter((p) => p.state !== "ok" || p.suggested > 0)
+    .sort((a, b) => Number(b.suggested > 0) - Number(a.suggested > 0) || (a.daysLeft ?? 999) - (b.daysLeft ?? 999) || a.stock - b.stock)
 
   const value = tracked.reduce((s, p) => s + Math.max(0, p.stock) * p.cost, 0)
   const valueAtPrice = tracked.reduce((s, p) => s + Math.max(0, p.stock) * p.price, 0)
-  const units = tracked.reduce((s, p) => s + Math.max(0, p.stock), 0)
 
   const topSellers = products
-    .map((p) => ({ id: p.id, name: p.name, qty: soldById.get(p.id)?.qty ?? 0, revenue: soldById.get(p.id)?.revenue ?? 0 }))
+    .map((p) => ({ id: p.id, name: p.name, saleUnit: p.saleUnit, qty: soldById.get(p.id)?.qty ?? 0, revenue: soldById.get(p.id)?.revenue ?? 0 }))
     .filter((p) => p.qty > 0)
     .sort((a, b) => b.qty - a.qty)
     .slice(0, 5)
 
   // Productos con stock que no se vendieron en 30 días: dinero inmovilizado.
   const idle = items
-    .filter((p) => p.stock > 0 && p.sold30 === 0)
-    .map((p) => ({ id: p.id, name: p.name, stock: p.stock, value: p.stock * p.cost }))
+    // Lo recién agregado todavía no alcanza a venderse: no cuenta como parado.
+    .filter((p) => p.stock > 0 && p.sold30 === 0 && p.createdAt < since)
+    .map((p) => ({ id: p.id, name: p.name, saleUnit: p.saleUnit, stock: p.stock, value: p.stock * p.cost }))
     .sort((a, b) => b.value - a.value)
 
   const wasteByReason = new Map<string, { units: number; cost: number }>()
@@ -86,7 +89,7 @@ export async function getInventory(businessId: string, timezone: string, now = n
   // Lo que vence en los próximos 7 días (o ya venció) y todavía tiene stock.
   const expiring = products
     .filter((p) => p.expiresAt && p.expiresAt < expiryLimit && (!p.trackStock || p.stock > 0))
-    .map((p) => ({ id: p.id, name: p.name, stock: p.stock, expiresAt: p.expiresAt!, value: Math.max(0, p.stock) * p.cost }))
+    .map((p) => ({ id: p.id, name: p.name, saleUnit: p.saleUnit, stock: p.stock, expiresAt: p.expiresAt!, value: Math.max(0, p.stock) * p.cost }))
     .sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime())
 
   return {
@@ -100,14 +103,16 @@ export async function getInventory(businessId: string, timezone: string, now = n
     untrackedCount: products.length - tracked.length,
     value,
     valueAtPrice,
-    units,
+    restock,
     low: items.filter((p) => p.state === "low"),
     out: items.filter((p) => p.state === "out"),
     topSellers,
     idle,
     idleValue: idle.reduce((s, p) => s + p.value, 0),
     movements,
-    productOptions: products.map((p) => ({ id: p.id, name: p.name, codes: productCodes(p), stock: p.stock, trackStock: p.trackStock, saleUnit: p.saleUnit })),
+    productOptions: products.filter((p) => !p._count.comboItems).map((p) => ({ id: p.id, name: p.name, codes: productCodes(p), stock: p.stock, trackStock: p.trackStock, saleUnit: p.saleUnit })),
+    /** Para pedir, transformar y armar combos: con costo, precio y medida. */
+    pickable: products.filter((p) => !p._count.comboItems).map((p) => ({ id: p.id, name: p.name, codes: productCodes(p), stock: p.stock, saleUnit: p.saleUnit, cost: p.cost, price: p.price })),
     // Para "Consultar producto": todo lo que se quiere saber al escanear algo.
     lookup: products.map((p) => ({
       id: p.id,
@@ -116,10 +121,11 @@ export async function getInventory(businessId: string, timezone: string, now = n
       price: p.price,
       cost: p.cost,
       stock: p.stock,
+      saleUnit: p.saleUnit,
       minStock: p.minStock,
       trackStock: p.trackStock,
       expiresAt: p.expiresAt,
-      sold30: soldById.get(p.id)?.qty ?? 0,
+      sold30: demand.get(p.id) ?? 0,
     })),
   }
 }

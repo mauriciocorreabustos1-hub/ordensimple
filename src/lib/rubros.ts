@@ -306,6 +306,41 @@ export const RUBROS: Rubro[] = [
     ],
     finderId: "almacen",
   },
+  {
+    slug: "carnicerias",
+    name: "Carnicerías y fiambrerías",
+    metaTitle: "Programa para carnicerías: kilo, despiece y merma",
+    metaDescription: "Vende por kilo, calcula la merma y el rendimiento de cada despiece y conoce el costo real de cada corte. Para carnicerías y fiambrerías de Chile.",
+    h1: "Controla tu carnicería por kilo, corte y merma",
+    lead: "Vende al gramo, anota cada despiece y sabe cuánto te cuesta de verdad cada corte después de huesos, grasa y merma.",
+    pains: [
+      "No saber cuánto cuesta cada corte después del despiece",
+      "Merma que nadie anota y se come la ganancia",
+      "El precio del proveedor sube y el tuyo sigue igual",
+      "Kilos que no cuadran al final del día",
+    ],
+    features: [
+      { title: "Venta por kilo", text: "Pones el precio del kilo y al vender escribes el peso, hasta el gramo. El total sale solo." },
+      { title: "Despiece con rendimiento", text: "Anotas lo que usaste y los cortes que salieron: ves cuánto aprovechaste, cuánto fue merma y el stock de cada corte.", pro: true },
+      { title: "Costo real de cada corte", text: "El costo de la pieza se reparte entre los cortes según su precio de venta, con la merma incluida.", pro: true },
+      { title: "Combos para el asado", text: "Arma un pack con carne, longaniza y carbón a un solo precio. Al venderlo se descuenta cada producto." },
+      { title: "Pedidos a proveedores", text: "Mandas el pedido por WhatsApp y anotas lo que llegó, aunque llegue por partes. El costo queda al día.", pro: true },
+      { title: "Fechas de vencimiento", text: "Te avisa lo que está por vencer para que lo vendas antes." },
+      { title: "Fiado ordenado", text: "Cuánto te debe cada cliente, sus abonos y el mensaje de cobro por WhatsApp." },
+      { title: "Cierre de caja", text: "Compara el efectivo que debería haber con el que contaste.", pro: true },
+    ],
+    faq: [
+      { q: "¿Se conecta con mi balanza?", a: "No por ahora. Escribes el peso que marca la balanza y OrdenSimple calcula el total." },
+      { q: "¿Cómo se calcula el costo de cada corte?", a: "El costo de lo que usaste se reparte según el precio de venta de cada corte: los que valen más se llevan una parte mayor. La merma queda incluida, porque también la pagaste." },
+      { q: "¿El despiece está en el plan Gratis?", a: "No, es del plan Pro. En Gratis vendes por kilo, controlas el stock de hasta 20 productos, armas combos y llevas el fiado." },
+    ],
+    related: [
+      { href: "/guias/como-controlar-el-inventario", label: "Cómo controlar el inventario de tu negocio" },
+      { href: "/guias/como-calcular-la-ganancia-de-tu-negocio", label: "Cómo calcular la ganancia de tu negocio" },
+      { href: "/calculadoras/precio-de-venta", label: "Calculadora de precio de venta" },
+    ],
+    finderId: "almacen",
+  },
 ]
 
 export const rubroBySlug = (slug: string) => RUBROS.find((r) => r.slug === slug)

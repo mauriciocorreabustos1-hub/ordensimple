@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { Boxes, CalendarX2, CircleCheck, NotebookPen, Percent, TrendingDown, Truck, Wallet, type LucideIcon } from "lucide-react"
+import { Boxes, CalendarX2, Snail, CircleCheck, NotebookPen, Percent, TrendingDown, Truck, Wallet, type LucideIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/app/page-header"
 import { ProUpsell } from "@/components/app/pro-gate"
@@ -27,6 +27,7 @@ const ICON: Record<RadarAlert["kind"], LucideIcon> = {
   margen: Percent,
   resultado: Wallet,
   vence: CalendarX2,
+  parado: Snail,
 }
 
 export default async function RadarPage() {

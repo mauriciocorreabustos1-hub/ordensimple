@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 import { db } from "@/lib/db"
 import { formatNumber } from "@/lib/currency"
 import { canUseFeature } from "@/lib/plans"
-import { formatQuantity, roundQuantity, validQuantity } from "@/lib/units"
+import { formatQuantity, roundQuantity, SALE_UNIT_INFO, saleUnitOf, validQuantity } from "@/lib/units"
 import { inventoryMovementSchema, type InventoryMovementInput } from "@/lib/validations"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
@@ -28,10 +28,11 @@ export async function createInventoryMovement(input: InventoryMovementInput): Pr
       return { ok: false, message: "Registrar merma y vencidos es parte del plan Pro." }
     }
 
-    const product = await db.product.findFirst({ where: { id: productId, businessId: ctx.businessId } })
+    const product = await db.product.findFirst({ where: { id: productId, businessId: ctx.businessId }, include: { _count: { select: { comboItems: true } } } })
     if (!product) return { ok: false, message: "Ese producto ya no existe. Recarga la página." }
+    if (product._count.comboItems) return { ok: false, message: "Un combo no lleva stock propio: mueve el de los productos que trae." }
     if ((quantity > 0 || type !== "ADJUSTMENT") && !validQuantity(quantity, product.saleUnit)) {
-      return { ok: false, message: product.saleUnit === "u" ? "Este producto se cuenta por unidad: usa una cantidad entera." : "Usa hasta gramos (0,001 kg) o centímetros (0,01 m)." }
+      return { ok: false, message: product.saleUnit === "u" ? "Este producto se cuenta por unidad: usa una cantidad entera." : `Usa hasta ${SALE_UNIT_INFO[saleUnitOf(product.saleUnit)].finest}.` }
     }
 
     let delta: number

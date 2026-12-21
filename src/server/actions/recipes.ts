@@ -17,6 +17,7 @@ import {
   type RecipeInput,
   type RecipeMaterialInput,
 } from "@/lib/validations"
+import { recordPriceChange } from "@/server/price-history"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -156,9 +157,13 @@ export async function applyRecipeToProduct(recipeId: string, target: { productId
     let productId: string
     let name: string
     if ("productId" in target) {
-      const product = await db.product.findFirst({ where: { id: target.productId, businessId: ctx.businessId, isService: false }, select: { id: true, name: true } })
+      const product = await db.product.findFirst({ where: { id: target.productId, businessId: ctx.businessId, isService: false }, select: { id: true, name: true, cost: true, price: true, _count: { select: { comboItems: true } } } })
       if (!product) return { ok: false, message: "Ese producto ya no existe." }
-      await db.product.update({ where: { id: product.id }, data: { price, cost } })
+      if (product._count.comboItems) return { ok: false, message: "Ese producto es un combo: su costo lo dan los productos que trae." }
+      await db.$transaction(async (tx) => {
+        await tx.product.update({ where: { id: product.id }, data: { price, cost } })
+        await recordPriceChange(tx, ctx.businessId, product, { price, cost }, "Receta", { detail: recipe.name, userId: ctx.user.id })
+      })
       productId = product.id
       name = product.name
     } else {

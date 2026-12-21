@@ -28,18 +28,33 @@ export function parseOrigin(cookieHeader: string | null | undefined) {
     return null
   }
   const [source, medium, campaign, referrer] = parts
-  const out = { signupSource: clean(source), signupMedium: clean(medium), signupCampaign: clean(campaign), signupReferrer: clean(referrer) }
+  const tagged = clean(source)
+  // ChatGPT agrega utm_source=chatgpt.com a sus enlaces: queda con el mismo nombre que cuando llega sin etiqueta.
+  const out = { signupSource: tagged && AI_HOST.test(tagged) ? sourceFromHost(tagged) : tagged, signupMedium: clean(medium), signupCampaign: clean(campaign), signupReferrer: clean(referrer) }
   // Sin utm_source, la página de donde vino sirve de origen (ej. l.instagram.com → instagram).
   if (!out.signupSource && out.signupReferrer) out.signupSource = sourceFromHost(out.signupReferrer)
   return out.signupSource || out.signupReferrer ? out : null
 }
 
+/** Asistentes con IA que envían visitas. */
+const AI_HOST = /chatgpt\.com|chat\.openai\.com|perplexity\.ai|gemini\.google|copilot\.|claude\.ai/
+
+/** Orígenes que son un asistente con IA, para sumarlos en el panel. */
+export const AI_SOURCES = ["chatgpt", "perplexity", "gemini", "copilot", "claude"]
+
 function sourceFromHost(host: string) {
   for (const [name, re] of [
+    // Antes que Google: Gemini vive en un subdominio suyo.
+    ["chatgpt", /chatgpt\.com|chat\.openai\.com/],
+    ["perplexity", /perplexity\.ai/],
+    ["gemini", /gemini\.google/],
+    ["copilot", /copilot\./],
+    ["claude", /claude\.ai/],
     ["instagram", /instagram/],
     ["facebook", /facebook|fb\.com|fb\.me/],
     ["tiktok", /tiktok/],
     ["google", /google\./],
+    ["bing", /(^|\.)bing\.com/],
     ["whatsapp", /whatsapp|wa\.me/],
     ["youtube", /youtube|youtu\.be/],
   ] as const) {

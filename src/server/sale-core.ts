@@ -7,11 +7,15 @@ import type { SaleInput } from "@/lib/validations"
 import type { BusinessContext } from "@/server/session"
 import { applyPromotions, type AppliedPromo, type PromoRule } from "@/lib/promotions"
 import { convert, isRecipeUnit } from "@/lib/recipes"
-import { lineTotal, saleUnitOf, validQuantity, type SaleUnit } from "@/lib/units"
+import { comboCost } from "@/server/price-history"
+import { lineTotal, SALE_UNIT_INFO, saleUnitOf, validQuantity, type SaleUnit } from "@/lib/units"
 
 // Piezas comunes para guardar una venta: las usan las ventas y el cobro de comandas.
 
 export type Tx = Prisma.TransactionClient
+
+/** Sin colas de decimales (0,35 × 3 = 1,05), con la precisión más fina que se usa: gramos y mililitros. */
+export const roundStock = (n: number) => Math.round(n * 1000) / 1000
 
 export const MAX_TOTAL = 2_000_000_000
 
@@ -34,15 +38,20 @@ export type Line = {
   trackStock: boolean
   /** Precio de lista del producto (null si no es un producto guardado). */
   listPrice: number | null
-  /** Cómo se vende: por unidad, kilo o metro (lo escrito a mano, por unidad). */
+  /** Cómo se vende: por unidad, kilo, litro o metro (lo escrito a mano, por unidad). */
   unit: SaleUnit
+  /** Si es un combo: lo que trae cada uno. Al venderlo se descuenta el stock de estos productos. */
+  components?: { productId: string; quantity: number; trackStock: boolean }[]
 }
 
 /** Valida que los productos sean de este negocio y arma las líneas con su costo. */
 export async function buildLines(ctx: BusinessContext, items: SaleInput["items"]): Promise<Line[] | null> {
   const productIds = [...new Set(items.map((i) => i.productId).filter((id): id is string => Boolean(id)))]
   const products = productIds.length
-    ? await db.product.findMany({ where: { businessId: ctx.businessId, id: { in: productIds } } })
+    ? await db.product.findMany({
+        where: { businessId: ctx.businessId, id: { in: productIds } },
+        include: { comboItems: { select: { quantity: true, product: { select: { id: true, cost: true, trackStock: true } } } } },
+      })
     : []
   if (products.length !== productIds.length) return null
   const byId = new Map(products.map((p) => [p.id, p]))
@@ -53,11 +62,13 @@ export async function buildLines(ctx: BusinessContext, items: SaleInput["items"]
       description: item.description,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
-      unitCost: product?.cost ?? 0,
+      // Un combo cuesta lo que cuestan hoy los productos que trae.
+      unitCost: product?.comboItems.length ? comboCost(product.comboItems) : (product?.cost ?? 0),
       subtotal: lineTotal(item.quantity, item.unitPrice),
       trackStock: product?.trackStock ?? false,
       listPrice: product?.price ?? null,
       unit: saleUnitOf(product?.saleUnit),
+      components: product?.comboItems.map((c) => ({ productId: c.product.id, quantity: c.quantity, trackStock: c.product.trackStock })),
     }
   })
 }
@@ -68,7 +79,12 @@ export async function buildLines(ctx: BusinessContext, items: SaleInput["items"]
  */
 async function consumeMaterials(tx: Tx, ctx: BusinessContext, saleId: string, lines: Line[], reason: string) {
   const sold = new Map<string, number>()
-  for (const l of lines) if (l.productId && l.quantity) sold.set(l.productId, (sold.get(l.productId) ?? 0) + l.quantity)
+  const add = (id: string, qty: number) => sold.set(id, (sold.get(id) ?? 0) + qty)
+  for (const l of lines) {
+    if (!l.productId || !l.quantity) continue
+    add(l.productId, l.quantity)
+    for (const c of l.components ?? []) add(c.productId, c.quantity * l.quantity)
+  }
   if (!sold.size) return
   const recipes = await tx.recipe.findMany({
     where: { businessId: ctx.businessId, productId: { in: [...sold.keys()] } },
@@ -104,8 +120,15 @@ export async function revertMaterials(tx: Tx, saleId: string) {
 /** Descuenta stock de las líneas con control de stock y registra el movimiento (y los materiales de sus recetas). */
 export async function applyStock(tx: Tx, ctx: BusinessContext, saleId: string, lines: Line[], reason: string) {
   await consumeMaterials(tx, ctx, saleId, lines, reason)
-  for (const line of lines) {
-    if (!line.productId || !line.trackStock) continue
+  // De un combo sale el stock de lo que trae, no el del combo.
+  const out = lines.flatMap((l) =>
+    l.components?.length
+      ? l.components.filter((c) => c.trackStock).map((c) => ({ productId: c.productId, quantity: roundStock(c.quantity * l.quantity), reason: `${reason} · ${l.description}`.slice(0, 120) }))
+      : l.productId && l.trackStock
+        ? [{ productId: l.productId, quantity: l.quantity, reason }]
+        : [],
+  )
+  for (const line of out) {
     await tx.product.update({ where: { id: line.productId }, data: { stock: { decrement: line.quantity } } })
     await tx.inventoryMovement.create({
       data: {
@@ -113,7 +136,7 @@ export async function applyStock(tx: Tx, ctx: BusinessContext, saleId: string, l
         productId: line.productId,
         type: "OUT",
         quantity: -line.quantity,
-        reason,
+        reason: line.reason,
         saleId,
         createdById: ctx.user.id,
       },
@@ -137,13 +160,13 @@ export function fiadoBlocked(ctx: BusinessContext, paymentMethod: string, previo
   return paymentMethod === "FIADO" && previous !== "FIADO" && !canUseFeature(ctx.business.plan, "customers")
 }
 
-/** Por unidad se vende en enteros; por kilo o metro, hasta gramos o centímetros. */
+/** Por unidad se vende en enteros; por kilo, litro o metro, con decimales. */
 export function quantityError(lines: Line[]) {
   const bad = lines.find((l) => !validQuantity(l.quantity, l.unit))
   if (!bad) return null
   return bad.unit === "u"
     ? `“${bad.description}” se vende por unidad: usa una cantidad entera.`
-    : `La cantidad de “${bad.description}” no es válida. Usa hasta ${bad.unit === "kg" ? "gramos (0,001 kg)" : "centímetros (0,01 m)"}.`
+    : `La cantidad de “${bad.description}” no es válida. Usa hasta ${SALE_UNIT_INFO[bad.unit].finest}.`
 }
 
 export const lineData = (l: Line) => ({

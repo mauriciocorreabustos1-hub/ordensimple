@@ -1,3 +1,4 @@
+import { availableStock, COMBO_STOCK } from "@/lib/combos"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound, permanentRedirect } from "next/navigation"
@@ -109,7 +110,7 @@ export default async function StorePage({ params, searchParams }: PageProps<"/ti
       // Los servicios se reservan arriba, no van al carro.
       isService: false,
     },
-    select: { id: true, name: true, description: true, uses: true, benefits: true, price: true, stock: true, trackStock: true, imageUrl: true, categoryId: true, category: { select: { name: true } } },
+    select: { id: true, name: true, description: true, uses: true, benefits: true, price: true, stock: true, trackStock: true, comboItems: COMBO_STOCK, imageUrl: true, categoryId: true, category: { select: { name: true } } },
     orderBy: [{ category: { name: "asc" } }, { name: "asc" }],
     take: 500,
   })
@@ -146,12 +147,12 @@ export default async function StorePage({ params, searchParams }: PageProps<"/ti
       slug={slug}
       businessName={store.name}
       currency={store.currency}
-      products={products.map((p) => ({
+      products={products.filter((p) => availableStock(p) !== 0).map((p) => ({
         id: p.id,
         name: p.name,
         price: p.price,
         category: p.category?.name ?? null,
-        max: p.trackStock ? Math.min(99, p.stock) : 99,
+        max: Math.min(99, availableStock(p) ?? 99),
         imageUrl: p.imageUrl,
         categoryId: p.categoryId,
         description: p.description,

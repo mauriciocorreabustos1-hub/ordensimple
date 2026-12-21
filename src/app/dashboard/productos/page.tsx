@@ -3,7 +3,8 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { productCodes } from "@/lib/barcodes"
-import { toDateKey } from "@/lib/dates"
+import { availableStock } from "@/lib/combos"
+import { formatDate, toDateKey } from "@/lib/dates"
 import { AlertTriangle, Barcode, Boxes, FileUp, Package, PackageX, Scissors } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -16,7 +17,7 @@ import { ActiveSwitch } from "@/components/products/active-switch"
 import { ProductDialog } from "@/components/products/product-dialog"
 import { ProductPhoto } from "@/components/products/product-photo"
 import { photosConfigured } from "@/server/product-photos"
-import type { ProductFormValues } from "@/components/products/product-form"
+import type { ProductExtras, ProductFormValues } from "@/components/products/product-form"
 import { marginRatio } from "@/lib/calculations"
 import { formatMoney, formatNumber, formatPercent, referenceAmount } from "@/lib/currency"
 import { db } from "@/lib/db"
@@ -58,15 +59,16 @@ function StockBadge({ state, stock, unit }: { state: StockState; stock: number; 
 export default async function ProductsPage() {
   const ctx = await requireBusiness()
   requirePermission(ctx, "products:manage")
-  const [products, categories] = await Promise.all([
+  const [products, categories, changes] = await Promise.all([
     db.product.findMany({
       // Los servicios van aparte, en Servicios.
       where: { businessId: ctx.businessId, isService: false },
-      include: { category: { select: { name: true } }, barcodes: { select: { code: true }, orderBy: { createdAt: "asc" } } },
+      include: { category: { select: { name: true } }, barcodes: { select: { code: true }, orderBy: { createdAt: "asc" } }, comboItems: { select: { productId: true, quantity: true, product: { select: { trackStock: true, stock: true } } } } },
       orderBy: [{ active: "desc" }, { name: "asc" }],
     }),
     // Solo se sugieren las categorías que todavía tienen productos.
     db.category.findMany({ where: { businessId: ctx.businessId, products: { some: { isService: false } } }, select: { name: true }, orderBy: { name: "asc" } }),
+    db.priceChange.findMany({ where: { businessId: ctx.businessId }, orderBy: { createdAt: "desc" }, take: 500 }),
   ])
   const money = (n: number) => formatMoney(n, ctx.currency)
   const canManage = can(ctx.role, "products:manage")
@@ -80,6 +82,28 @@ export default async function ProductsPage() {
   const inventoryPrice = tracked.reduce((s, p) => s + Math.max(0, p.stock) * p.price, 0)
   const lowCount = tracked.filter((p) => stockState(p) === "low").length
   const outCount = tracked.filter((p) => stockState(p) === "out").length
+
+  // Lo que se puede poner dentro de un combo: todo menos otros combos.
+  const pickable = products
+    .filter((p) => !p.comboItems.length)
+    .map((p) => ({ id: p.id, name: p.name, codes: productCodes(p), stock: p.stock, saleUnit: p.saleUnit, cost: p.cost, price: p.price }))
+  const extrasOf = (p: (typeof products)[number]): ProductExtras => ({
+    combo: p.comboItems.map((c) => ({ productId: c.productId, quantity: c.quantity })),
+    variantName: p.variantGroup ? p.variantName : null,
+    history: changes
+      .filter((c) => c.productId === p.id)
+      .slice(0, 5)
+      .map((c) => ({
+        id: c.id,
+        text: [c.costBefore !== c.costAfter ? `Costo: de ${money(c.costBefore)} a ${money(c.costAfter)}` : null, c.priceBefore !== c.priceAfter ? `Precio: de ${money(c.priceBefore)} a ${money(c.priceAfter)}` : null].filter(Boolean).join(". "),
+        when: `${formatDate(c.createdAt, ctx.timezone)}, ${(c.detail ?? c.source).toLowerCase()}`,
+      })),
+  })
+  const kindOf = (p: (typeof products)[number]) => {
+    if (!p.comboItems.length) return ""
+    const left = availableStock(p)
+    return left === null ? " · Combo" : ` · Combo, alcanza para ${left}`
+  }
 
   const toForm = (p: (typeof products)[number]): ProductFormValues => ({
     name: p.name,
@@ -125,7 +149,7 @@ export default async function ProductsPage() {
                   Etiquetas
                 </Link>
               </Button>
-              <ProductDialog currency={ctx.currency} categories={categoryNames} />
+              <ProductDialog currency={ctx.currency} categories={categoryNames} products={pickable} />
             </>
           ) : null
         }
@@ -162,7 +186,7 @@ export default async function ProductsPage() {
           icon={Package}
           title="Aún no tienes productos"
           description="Agrega lo que vendes con su costo y precio. Así sabrás cuánto ganas con cada uno y podrás registrar ventas más rápido."
-          action={canManage ? <ProductDialog currency={ctx.currency} categories={categoryNames} /> : null}
+          action={canManage ? <ProductDialog currency={ctx.currency} categories={categoryNames} products={pickable} /> : null}
         />
       ) : (
         <>
@@ -177,12 +201,13 @@ export default async function ProductsPage() {
                       <p className="truncate font-medium">{p.name}</p>
                       <p className="text-xs text-muted-foreground">
                         {p.category?.name ?? "Sin categoría"}
+                        {kindOf(p)}
                         {p.sku ? ` · ${p.sku}${p.barcodes.length ? ` (+${p.barcodes.length})` : ""}` : ""}
                       </p>
                     </div>
                     {canManage ? (
                       <div className="flex shrink-0 items-center gap-1">
-                        <ProductDialog productId={p.id} initial={toForm(p)} currency={ctx.currency} categories={categoryNames} />
+                        <ProductDialog productId={p.id} initial={toForm(p)} currency={ctx.currency} categories={categoryNames} products={pickable} extras={extrasOf(p)} />
                         <ConfirmDelete
                           title="¿Eliminar este producto?"
                           description={`"${p.name}" se eliminará. Las ventas anteriores se mantienen en tu historial.`}
@@ -236,6 +261,7 @@ export default async function ProductsPage() {
                             <p className="truncate font-medium">{p.name}</p>
                             <p className="truncate text-xs text-muted-foreground">
                               {p.category?.name ?? "Sin categoría"}
+                        {kindOf(p)}
                               {p.sku ? ` · ${p.sku}${p.barcodes.length ? ` (+${p.barcodes.length})` : ""}` : ""}
                             </p>
                           </div>
@@ -256,7 +282,7 @@ export default async function ProductsPage() {
                       {canManage ? (
                         <TableCell className="pr-2">
                           <div className="flex items-center justify-end gap-1">
-                            <ProductDialog productId={p.id} initial={toForm(p)} currency={ctx.currency} categories={categoryNames} />
+                            <ProductDialog productId={p.id} initial={toForm(p)} currency={ctx.currency} categories={categoryNames} products={pickable} extras={extrasOf(p)} />
                             <ConfirmDelete
                               title="¿Eliminar este producto?"
                               description={`"${p.name}" se eliminará. Las ventas anteriores se mantienen en tu historial.`}

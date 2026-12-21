@@ -13,6 +13,7 @@ import { canUseFeature, effectivePlan } from "@/lib/plans"
 import { ORDER_STAGES, RESERVED_SLUGS, type OrderStage } from "@/lib/store"
 import { idSchema, paymentMethod as paymentMethodSchema, storeSettingsSchema, webOrderSchema, type StoreSettingsInput, type WebOrderInput } from "@/lib/validations"
 import { allowAttempt } from "@/server/rate-limit"
+import { availableStock, COMBO_STOCK } from "@/lib/combos"
 import { applyStock, buildLines, lineData, linkPromotions, MAX_TOTAL, promotionsFor } from "@/server/sale-core"
 import { couponAmount, findCoupon } from "@/server/coupons"
 import { webCustomer } from "@/server/web-customer"
@@ -115,14 +116,14 @@ export async function createWebOrder(input: WebOrderInput): Promise<ActionResult
     if (ids.length !== items.length) return { ok: false, message: "Hay productos repetidos en el pedido." }
     const products = await db.product.findMany({
       where: { businessId: business.id, id: { in: ids }, active: true, price: { gt: 0 } },
-      select: { id: true, name: true, price: true, stock: true, trackStock: true },
+      select: { id: true, name: true, price: true, stock: true, trackStock: true, comboItems: COMBO_STOCK },
     })
     const byId = new Map(products.map((p) => [p.id, p]))
     const lines = items.map((i) => ({ product: byId.get(i.productId), quantity: i.quantity }))
     if (lines.some((l) => !l.product)) return { ok: false, message: "Un producto ya no está disponible. Recarga la página." }
-    const short = lines.find((l) => l.product!.trackStock && l.product!.stock < l.quantity)
+    const short = lines.find((l) => (availableStock(l.product!) ?? Infinity) < l.quantity)
     if (short) {
-      return { ok: false, message: `De ${short.product!.name} quedan ${Math.max(0, short.product!.stock)}. Ajusta la cantidad.` }
+      return { ok: false, message: `De ${short.product!.name} quedan ${availableStock(short.product!)}. Ajusta la cantidad.` }
     }
     const orderItems = lines.map((l) => ({ productId: l.product!.id, name: l.product!.name, quantity: l.quantity, unitPrice: l.product!.price }))
     const subtotal = orderItems.reduce((s, i) => s + i.quantity * i.unitPrice, 0)

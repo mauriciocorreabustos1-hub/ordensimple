@@ -3,6 +3,9 @@ import type { PaymentMethod } from "@/generated/prisma/enums"
 import { db } from "@/lib/db"
 import { addDays, dateKeyToUtc } from "@/lib/dates"
 
+/** Gastos cuyo dinero salió en ese rango: una factura queda en su mes, pero sale de la caja el día que se paga. */
+export const paidIn = (range: { gte: Date; lt: Date }) => ({ OR: [{ paidAt: range }, { paidAt: null, date: range }] })
+
 /** Todo lo que pasó en la caja en un día (zona horaria del negocio). */
 export async function getCashDay(businessId: string, timezone: string, day: string) {
   const from = dateKeyToUtc(day, timezone)
@@ -12,7 +15,7 @@ export async function getCashDay(businessId: string, timezone: string, day: stri
   const [sales, payments, expenses, closing, history, withdrawals, deposits] = await Promise.all([
     db.sale.groupBy({ by: ["paymentMethod"], where: { businessId, date: range }, _sum: { total: true, tip: true }, _count: true }),
     db.customerPayment.groupBy({ by: ["paymentMethod"], where: { businessId, date: range }, _sum: { amount: true }, _count: true }),
-    db.expense.aggregate({ where: { businessId, date: range }, _sum: { amount: true }, _count: true }),
+    db.expense.aggregate({ where: { businessId, ...paidIn(range) }, _sum: { amount: true }, _count: true }),
     db.cashClosing.findUnique({ where: { businessId_day: { businessId, day } } }),
     db.cashClosing.findMany({ where: { businessId }, orderBy: { day: "desc" }, take: 14 }),
     // Plata que el dueño sacó de la caja ese día (no es gasto, pero sale del efectivo).
@@ -59,7 +62,7 @@ export async function getCashWindow(businessId: string, from: Date, to: Date, cl
     client.sale.count({ where: { businessId, date: range, returnOfId: null } }),
     client.sale.aggregate({ where: { businessId, date: range, paymentMethod: "CASH" }, _sum: { total: true, tip: true } }),
     client.customerPayment.aggregate({ where: { businessId, date: range, paymentMethod: "CASH" }, _sum: { amount: true } }),
-    client.expense.aggregate({ where: { businessId, date: range }, _sum: { amount: true } }),
+    client.expense.aggregate({ where: { businessId, ...paidIn(range) }, _sum: { amount: true } }),
     client.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: "MONEY", source: "CASH" }, _sum: { amount: true } }),
     client.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: "DEPOSIT", source: "CASH" }, _sum: { amount: true } }),
   ])

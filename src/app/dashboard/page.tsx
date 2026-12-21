@@ -27,7 +27,11 @@ import { SalesExpensesChart } from "@/components/dashboard/sales-expenses-chart"
 import { WelcomeToast } from "@/components/dashboard/welcome-toast"
 import { businessHealth, percentChange } from "@/lib/calculations"
 import { formatMoney, referenceAmount } from "@/lib/currency"
-import { formatTime, greeting, monthName, zonedParts } from "@/lib/dates"
+import { MoneyStrip } from "@/components/dashboard/money-strip"
+import { previousPeriod } from "@/lib/period"
+import { getMoneySummary } from "@/server/queries/money"
+import { parseRange } from "@/server/queries/records"
+import { formatDate, formatTime, greeting, monthName, zonedParts } from "@/lib/dates"
 import { daysUntil, formatDueDate, ppmAmount, vatDueDate, vatInfo } from "@/lib/vat"
 import { getDashboardData } from "@/server/queries/dashboard"
 import { getInsights } from "@/server/queries/insights"
@@ -50,8 +54,9 @@ import { BusinessLogo } from "@/components/app/business-logo"
 
 export const metadata: Metadata = { title: "Inicio" }
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
   const ctx = await requireBusiness()
+  const params = await searchParams
   const now = new Date()
   // Los empleados ven solo lo de hoy para registrar; las ganancias y comparaciones son del dueño.
   const showFinances = can(ctx.role, "finances:view")
@@ -168,6 +173,18 @@ export default async function DashboardPage() {
   const vatDaysLeft = daysUntil(vatDue, now, ctx.timezone)
   const money = (n: number) => formatMoney(n, ctx.currency)
   const easy = ctx.settings.easyMode
+  // Ventas, cobrado, gastos, flujo y utilidad del período elegido (en Gratis, desde el mes anterior).
+  const text = (v: unknown) => (typeof v === "string" ? v : undefined)
+  let range = parseRange({ desde: text(params.desde), hasta: text(params.hasta) }, ctx.timezone, now)
+  const oldest = startOfMonth(now, ctx.timezone, -1)
+  const limited = !canUseFeature(ctx.business.plan, "history") && range.from < oldest
+  if (limited) range = parseRange({}, ctx.timezone, now)
+  const before = previousPeriod(range.from, range.to, ctx.timezone, now)
+  const vatRate = chargesVat ? vat!.rate : null
+  const strip = showMoneyBox ? await Promise.all([getMoneySummary(ctx.businessId, range.from, range.to, vatRate, showResults), getMoneySummary(ctx.businessId, before.from, before.to, vatRate, showResults)]) : null
+  const shortDay = (d: Date) => formatDate(d, ctx.timezone, { day: "numeric", month: "short" })
+  const beforeLast = new Date(before.to.getTime() - 1)
+  const compareLabel = shortDay(before.from) === shortDay(beforeLast) ? `que el ${shortDay(before.from)}` : `que del ${shortDay(before.from)} al ${shortDay(beforeLast)}`
   // Primeros pasos: para el dueño o administrador, hasta que el negocio quede andando.
   const counts = showFinances
     ? await db.business.findUnique({
@@ -335,19 +352,15 @@ export default async function DashboardPage() {
           </div>
         ) : null}
 
-        {radarAlerts.length ? (
-          <Link
-            href="/dashboard/radar"
-            className={`flex items-center gap-2.5 px-4 py-3 text-sm transition-colors hover:bg-accent/40 ${radarAlerts[0].level === "urgente" ? "bg-danger/5" : ""}`}
-          >
-            <Radar className={`size-4 shrink-0 ${radarAlerts[0].level === "urgente" ? "text-danger" : "text-warning"}`} />
-            <span className="flex-1">
-              <strong className="font-medium">{radarAlerts[0].title}.</strong>{" "}
-              {radarAlerts.length > 1 ? `OrdenRadar tiene ${radarAlerts.length - 1} ${radarAlerts.length === 2 ? "aviso más" : "avisos más"}.` : "Míralo en OrdenRadar."}
-            </span>
+        {/* Las tres cosas que más conviene atender hoy; cada una lleva a donde se resuelve. */}
+        {radarAlerts.slice(0, 3).map((a) => (
+          <Link key={a.id} href={a.href} className={`flex items-center gap-2.5 px-4 py-3 text-sm transition-colors hover:bg-accent/40 ${a.level === "urgente" ? "bg-danger/5" : ""}`}>
+            <Radar className={`size-4 shrink-0 ${a.level === "urgente" ? "text-danger" : "text-warning"}`} />
+            <span className="min-w-0 flex-1 font-medium text-pretty">{a.title}</span>
+            <span className="shrink-0 text-primary max-sm:hidden">{a.action}</span>
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
           </Link>
-        ) : null}
+        ))}
         {payables.length ? (
           <Link
             href="/dashboard/proveedores#pagos"
@@ -363,7 +376,28 @@ export default async function DashboardPage() {
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
           </Link>
         ) : null}
+        {radarAlerts.length ? (
+          <Link href="/dashboard/radar" className="block px-4 py-2.5 text-sm font-medium text-primary hover:bg-accent/40">
+            {radarAlerts.length > 3 ? `Ver ${radarAlerts.length - 3} ${radarAlerts.length === 4 ? "aviso más" : "avisos más"} en OrdenRadar` : "Ver el detalle en OrdenRadar"}
+          </Link>
+        ) : null}
       </div>
+
+      {strip ? (
+        <MoneyStrip
+          current={strip[0]}
+          previous={strip[1]}
+          desde={range.desde}
+          hasta={range.hasta}
+          timezone={ctx.timezone}
+          money={money}
+          compareLabel={compareLabel}
+          cashflow={canUseFeature(ctx.business.plan, "cashflow")}
+          results={showResults}
+          planHref="/dashboard/plan"
+          limited={limited}
+        />
+      ) : null}
 
       {firstSteps ? (
         <FirstSteps businessId={ctx.businessId} steps={firstSteps} fresh={Boolean(counts && now.getTime() - counts.createdAt.getTime() < 30 * 86_400_000)} />

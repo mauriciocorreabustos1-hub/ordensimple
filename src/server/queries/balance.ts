@@ -25,7 +25,7 @@ export async function getBalance(ctx: BusinessContext, now = new Date()) {
     await Promise.all([
       getInventory(businessId, timezone, now),
       getDebtors(businessId),
-      db.payable.aggregate({ where: { businessId, paidAt: null }, _sum: { amount: true }, _count: true }),
+      db.payable.aggregate({ where: { businessId, paidAt: null }, _sum: { amount: true, paidAmount: true }, _count: true }),
       db.loan.findMany({ where: { businessId }, orderBy: { createdAt: "asc" } }),
       getYearSummary(businessId, today.year, today.month, timezone, chargesVat ? vat!.rate : null),
       // Lo que se anotó después de declarar la plata (la cifra declarada ya incluye todo lo anterior).
@@ -66,7 +66,7 @@ export async function getBalance(ctx: BusinessContext, now = new Date()) {
     ...(vatInFavor ? [{ key: "vat", label: `${vat!.label} a favor`, value: vatInFavor, href: "/dashboard/resultados" }] : []),
   ]
   const liabilities = [
-    { key: "payables", label: "Facturas por pagar a proveedores", value: payables._sum.amount ?? 0, href: "/dashboard/proveedores#pagos" },
+    { key: "payables", label: "Facturas por pagar a proveedores", value: (payables._sum.amount ?? 0) - (payables._sum.paidAmount ?? 0), href: "/dashboard/proveedores#pagos" },
     ...(chargesVat ? [{ key: "taxes", label: ctx.business.country === "CL" ? "IVA + PPM de este mes" : `${vat!.label} de este mes`, value: taxesDue, href: "/dashboard/resultados" }] : []),
     { key: "loans", label: "Préstamos y deudas", value: loans.reduce((sum, l) => sum + l.balance, 0), href: "#prestamos" },
   ]

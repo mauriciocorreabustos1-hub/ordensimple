@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { AppModal } from "@/components/app/app-modal"
 import { ScanButton } from "@/components/app/barcode-scanner"
 import { MovementDialog, type MovementProduct } from "@/components/inventory/movement-dialog"
-import { findByCode } from "@/lib/barcodes"
+import { badReadToast, scanToast, useBarcodeScan, useFindScanned } from "@/components/app/scan-listener"
 import { noteFeatureUse } from "@/server/actions/usage"
 import { formatMoney, formatPercent } from "@/lib/currency"
 import { formatQuantity } from "@/lib/units"
@@ -42,6 +42,18 @@ export function ProductLookup({
 }) {
   const [found, setFound] = React.useState<LookupProduct | null>(null)
   const money = (n: number) => formatMoney(n, currency)
+  // Con un lector USB o Bluetooth basta con escanear en la página: se abre la ficha (o se cambia, si ya hay una abierta).
+  const sheet = React.useRef<HTMLDivElement>(null)
+  const findScanned = useFindScanned()
+  useBarcodeScan(
+    (code) => {
+      const p = findScanned(products, code)?.product
+      if (p) setFound(p)
+      else if (!badReadToast(code)) scanToast(false, `No hay un producto con el código ${code}.`)
+      return Boolean(p)
+    },
+    { scope: sheet },
+  )
 
   return (
     <>
@@ -49,14 +61,14 @@ export function ProductLookup({
         label="Consultar producto"
         onResult={(code) => {
           void noteFeatureUse("consultar").catch(() => {})
-          const p = findByCode(products, code)
+          const p = findScanned(products, code)?.product
           if (!p) return { ok: false, message: `No hay un producto con el código ${code}.` }
           setFound(p)
         }}
       />
       <AppModal open={Boolean(found)} onOpenChange={(o) => !o && setFound(null)} title={found?.name ?? "Producto"} description={found?.codes.join(" · ")}>
         {found ? (
-          <div className="grid gap-4">
+          <div ref={sheet} className="grid gap-4">
             <div className="grid grid-cols-2 gap-3">
               <Stat label="Precio de venta" value={money(found.price)} />
               {found.trackStock ? (

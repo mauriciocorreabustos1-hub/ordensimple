@@ -137,6 +137,23 @@ describe("acciones contra la base local", () => {
     await db.$disconnect()
   })
 
+  test("códigos: se guardan con sus ceros y no se repiten, aunque vengan como EAN-13 o UPC-A", async () => {
+    const products = await import("@/server/actions/products")
+    ok(await products.createProduct({ ...base, name: "Galletas", codes: ["0012345678905", "  GAL-01\t"] }))
+    const galletas = await db.product.findFirstOrThrow({ where: { businessId: a, name: "Galletas" }, include: { barcodes: true } })
+    assert.deepEqual([galletas.sku, galletas.barcodes.map((x) => x.code)], ["0012345678905", ["GAL-01"]])
+    for (const code of ["012345678905", "00012345678905", "gal-01"]) {
+      const r = await products.createProduct({ ...base, name: `Otra ${code}`, codes: [code] })
+      assert.equal(r.ok, false, code)
+      assert.match(r.message ?? "", /ya está en el producto "Galletas"/)
+    }
+    // El mismo producto puede volver a guardarse con sus códigos.
+    ok(await products.updateProduct(galletas.id, { ...base, name: "Galletas", codes: ["0012345678905", "GAL-01"] }))
+    await as(b)
+    ok(await products.createProduct({ ...base, name: "Galletas de otro negocio", codes: ["012345678905"] }))
+    await as(a)
+  })
+
   test("combos: venden, devuelven y anulan el stock de lo que traen", async () => {
     const products = await import("@/server/actions/products")
     const sales = await import("@/server/actions/sales")

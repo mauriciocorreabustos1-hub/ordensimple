@@ -1,3 +1,5 @@
+import { ScaleSettings } from "@/components/settings/scale-settings"
+import { readScaleConfig } from "@/lib/scale"
 import type { Metadata } from "next"
 import { MadeBy } from "@/components/landing/made-by"
 import Link from "next/link"
@@ -211,6 +213,23 @@ export default async function SettingsPage({ searchParams }: PageProps<"/dashboa
                 </CardContent>
               </Card>
             ) : null}
+
+            <Card id="balanza" className="scroll-mt-20">
+              <CardHeader>
+                <CardTitle>Lector y balanza</CardTitle>
+                <CardDescription>El lector de códigos USB o Bluetooth funciona sin configurar nada. Si tu balanza imprime etiquetas con el peso, indica aquí cómo vienen.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <PreferenceSwitch
+                  name="scannerEnabled"
+                  label="Detectar el lector de códigos"
+                  description="Lo que el lector escanea se agrega a la venta o se busca, aunque no hayas tocado ningún campo. Apágalo si no usas lector."
+                  checked={ctx.settings.scannerEnabled}
+                  disabled={!canManage}
+                />
+                <ScaleSettings initial={readScaleConfig(ctx.settings.scaleBarcode)} disabled={!canManage} />
+              </CardContent>
+            </Card>
 
             <Card>
               <CardHeader>

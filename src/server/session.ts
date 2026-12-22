@@ -64,6 +64,8 @@ export async function requireBusiness() {
   const business = { ...membership.business, plan: effectivePlan(membership.business) }
   const settings = business.settings ?? {
     easyMode: false,
+    scaleBarcode: null,
+    scannerEnabled: true,
     lowStockAlerts: true,
     expiryAlerts: true,
     fiadoDays: 15,

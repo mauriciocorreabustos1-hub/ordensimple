@@ -2,10 +2,10 @@
 
 import * as React from "react"
 import { Search } from "lucide-react"
-import { toast } from "sonner"
-import type { ScanFeedback } from "@/components/app/barcode-scanner"
+import { scanBeep, type ScanFeedback } from "@/components/app/barcode-scanner"
 import { Input } from "@/components/ui/input"
-import { findByCode } from "@/lib/barcodes"
+import { scanToast, unknownCodeToast, useFindScanned, useScalePlu } from "@/components/app/scan-listener"
+import { useRouter } from "next/navigation"
 import { formatMoney } from "@/lib/currency"
 import { allowsDecimals, formatQuantity, SALE_UNIT_INFO, saleUnitOf } from "@/lib/units"
 import { cn } from "@/lib/utils"
@@ -30,6 +30,9 @@ export function searchProducts<T extends { name: string }>(products: T[], text: 
  * escribe el código y termina con Enter.
  */
 export function QuickAdd<T extends Item>({ products, onCode, onPick, currency }: { products: T[]; onCode: (code: string) => ScanFeedback; onPick: (product: T) => void; currency: string }) {
+  const router = useRouter()
+  const findScanned = useFindScanned()
+  const scalePlu = useScalePlu()
   const [text, setText] = React.useState("")
   const [active, setActive] = React.useState(0)
   const listId = React.useId()
@@ -60,12 +63,18 @@ export function QuickAdd<T extends Item>({ products, onCode, onPick, currency }:
       e.preventDefault()
       const code = text.trim()
       if (!code) return
-      if (findByCode(products, code)) {
-        onCode(code)
+      // Un código (solo números, como los de barra) se busca exacto: nunca cae en otro producto por parecido.
+      const isCode = /^\d{6,}$/.test(code)
+      if (findScanned(products, code)) {
+        const r = onCode(code)
+        scanToast(r.ok, r.message)
+        scanBeep(r.ok)
         clear()
-      } else if (matches[active]) pick(matches[active])
+      } else if (matches[active] && !isCode) pick(matches[active])
       else {
-        toast.error(/^\d{6,}$/.test(code) ? `No hay un producto con el código ${code}. Agrégalo en Productos con ese código.` : `No hay un producto llamado “${code}”.`)
+        if (isCode) unknownCodeToast(code, router.push, scalePlu(code))
+        else scanToast(false, `No hay un producto llamado “${code}”.`)
+        scanBeep(false)
         input.current?.select()
       }
     }

@@ -2,7 +2,7 @@ import "server-only"
 import { db } from "@/lib/db"
 import { getCurrency } from "@/lib/currency"
 import { productLimit } from "@/lib/plans"
-import { cleanCodes } from "@/lib/barcodes"
+import { cleanCodes, codeKey, codeVariants } from "@/lib/barcodes"
 import {
   COLUMN_LABEL,
   IMPORT_COLUMNS,
@@ -173,7 +173,8 @@ function parseRows(sheet: Sheet, currency: string) {
 
 /** Productos del negocio que ya tienen estos códigos (en el principal o en los adicionales) o, sin código, el mismo nombre. */
 export async function findExisting(client: Pick<typeof db, "product" | "productBarcode">, businessId: string, rows: { codes: string[]; name: string }[]) {
-  const codes = [...new Set(rows.flatMap((r) => r.codes))]
+  // Con y sin los ceros de adelante: el mismo producto puede estar guardado como EAN-13 o como UPC-A.
+  const codes = [...new Set(rows.flatMap((r) => r.codes.flatMap(codeVariants)))]
   const names = [...new Set(rows.filter((r) => !r.codes.length).map((r) => r.name))]
   const select = { id: true, name: true, price: true, stock: true, trackStock: true, sku: true } as const
   const [bySku, byBarcode, byName] = await Promise.all([
@@ -184,13 +185,13 @@ export async function findExisting(client: Pick<typeof db, "product" | "productB
     names.length ? client.product.findMany({ where: { businessId, name: { in: names, mode: "insensitive" } }, select }) : [],
   ])
   const code = new Map<string, (typeof bySku)[number]>()
-  for (const p of bySku) if (p.sku) code.set(p.sku.toLowerCase(), p)
-  for (const b of byBarcode) code.set(b.code.toLowerCase(), b.product)
+  for (const p of bySku) if (p.sku) code.set(codeKey(p.sku), p)
+  for (const b of byBarcode) code.set(codeKey(b.code), b.product)
   const name = new Map(byName.map((p) => [p.name.toLowerCase(), p]))
   /** El producto que corresponde a la fila; error si sus códigos son de dos productos distintos. */
   return (r: { codes: string[]; name: string }): { product?: ExistingProduct; conflict?: string } => {
     if (r.codes.length) {
-      const found = r.codes.map((c) => code.get(c.toLowerCase())).filter((p) => p !== undefined)
+      const found = r.codes.map((c) => code.get(codeKey(c))).filter((p) => p !== undefined)
       const ids = new Set(found.map((p) => p.id))
       if (ids.size > 1) return { conflict: `Sus códigos están en dos productos distintos: "${found[0].name}" y "${found.find((p) => p.id !== found[0].id)!.name}".` }
       const p = found[0]

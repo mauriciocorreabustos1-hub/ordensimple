@@ -24,6 +24,7 @@ import type { PickProduct } from "@/components/app/product-picker"
 import { ProductGallery } from "@/components/products/product-gallery"
 import { AddonsEditor, cleanAddons } from "@/components/products/product-addons"
 import type { AddonGroup } from "@/lib/addons"
+import { checkDigitProblem, cleanCode, codeKey } from "@/lib/barcodes"
 import { ComboEditor, PriceHistory, VariantEditor, type ComboLine, type PriceHistoryRow, type VariantLine } from "@/components/products/product-extras"
 
 /** Lo que solo algunos productos tienen: combo, variante e historial. */
@@ -132,12 +133,15 @@ export function ProductForm({
 
   /** Agrega un código a la lista (escaneado, escrito o desde un lector USB que termina con Enter). */
   function addCode(raw: string) {
-    const code = raw.trim()
+    const code = cleanCode(raw)
     if (!code) return
-    if (v.codes.some((c) => c.toLowerCase() === code.toLowerCase())) {
+    if (v.codes.some((c) => codeKey(c) === codeKey(code))) {
       toast.info("Ese código ya está agregado")
     } else {
       set("codes", [...v.codes, code])
+      // Se agrega igual (puede ser un código propio del negocio), pero se avisa si parece mal escrito.
+      const typo = checkDigitProblem(code)
+      if (typo) toast.warning(typo)
     }
     setNewCode("")
   }

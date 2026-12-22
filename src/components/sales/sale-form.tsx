@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ScanButton, type ScanFeedback } from "@/components/app/barcode-scanner"
-import { findByCode } from "@/lib/barcodes"
+import { scanToast, unknownCodeToast, useBarcodeScan, useFindScanned, useScalePlu } from "@/components/app/scan-listener"
+import { useRouter } from "next/navigation"
 import { noteFeatureUse } from "@/server/actions/usage"
 import { Field } from "@/components/app/field"
 import { MoneyInput } from "@/components/app/money-input"
@@ -151,25 +152,42 @@ export function SaleForm({
     update(key, p ? { productId, description: p.name, unitPrice: p.price, manual: false } : { productId: CUSTOM, description: "" })
   }
 
+  const findScanned = useFindScanned()
+  const scalePlu = useScalePlu()
   const scanNoted = React.useRef(false)
   function addScanned(code: string): ScanFeedback {
     if (!scanNoted.current) {
       scanNoted.current = true
       void noteFeatureUse("escaneo").catch(() => {})
     }
-    const p = findByCode(products, code)
-    if (!p) return { ok: false, message: `No hay un producto con el código ${code}. Agrégalo en Productos con ese código.` }
-    return addProduct(p)
+    const hit = findScanned(products, code)
+    if (!hit) return { ok: false, message: `No hay un producto con el código ${code}. Agrégalo en Productos con ese código.` }
+    return addProduct(hit.product, hit.quantity ?? 1)
   }
 
+  // El lector también funciona sin tocar el buscador: lo que lee se agrega igual.
+  const root = React.useRef<HTMLFormElement>(null)
+  const router = useRouter()
+  useBarcodeScan(
+    (code) => {
+      const r = addScanned(code)
+      if (!r.ok) unknownCodeToast(code, router.push, scalePlu(code))
+      else scanToast(true, r.message)
+      return r.ok
+    },
+    { enabled: products.length > 0, scope: root },
+  )
+
   /** Suma un producto: si ya está en la venta agrega una unidad; si no, ocupa una línea vacía o agrega una. */
-  function addProduct(p: ProductOption): ScanFeedback {
-    const inSale = (lines.find((l) => l.productId === p.id)?.quantity ?? 0) + 1
+  /** `add`: cuánto sumar (1, o el peso de una etiqueta de balanza). */
+  function addProduct(p: ProductOption, add = 1): ScanFeedback {
+    const round = (q: number) => Math.round(q * 1000) / 1000
+    const inSale = round((lines.find((l) => l.productId === p.id)?.quantity ?? 0) + add)
     setLines((ls) => {
       const same = ls.find((l) => l.productId === p.id)
-      if (same) return ls.map((l) => (l.key === same.key ? { ...l, quantity: l.quantity + 1 } : l))
+      if (same) return ls.map((l) => (l.key === same.key ? { ...l, quantity: round(l.quantity + add) } : l))
       const empty = ls.find((l) => !l.productId)
-      const filled = { productId: p.id, description: p.name, unitPrice: p.price, quantity: 1, manual: false }
+      const filled = { productId: p.id, description: p.name, unitPrice: p.price, quantity: add, manual: false }
       if (empty) return ls.map((l) => (l.key === empty.key ? { ...l, ...filled } : l))
       return [...ls, { ...newLine(), ...filled }]
     })
@@ -282,7 +300,7 @@ export function SaleForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-5">
+    <form ref={root} onSubmit={submit} className="grid gap-5">
       {productsOnly ? (
         <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
           {products.length

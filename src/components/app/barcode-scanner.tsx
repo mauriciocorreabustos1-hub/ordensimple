@@ -60,6 +60,12 @@ function beep(ok: boolean) {
   }
 }
 
+/** Bip de lectura correcta o de error. Con un lector USB o Bluetooth la tecla del lector ya cuenta como toque. */
+export function scanBeep(ok: boolean) {
+  unlockAudio()
+  beep(ok)
+}
+
 /**
  * Botón "Escanear" que abre la cámara y lee un código de barras.
  * Un lector USB o Bluetooth también sirve: escribe el código en el recuadro como si fuera un teclado.

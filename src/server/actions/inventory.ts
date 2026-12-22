@@ -83,3 +83,27 @@ export async function createInventoryMovement(input: InventoryMovementInput): Pr
   revalidatePath("/dashboard", "layout")
   return { ok: true, message: type === "WASTE" ? "Merma registrada" : "Movimiento registrado" }
 }
+
+export type StockScanResult = ActionResult & { failed?: { productId: string; message: string }[] }
+
+/**
+ * Ingreso o conteo hecho con el lector: varios productos de una vez. Cada uno pasa por las mismas reglas que un
+ * movimiento a mano (permisos, plan, combos, decimales), y queda en el historial con su motivo y quién lo hizo.
+ */
+export async function applyStockScan(input: { type: "IN" | "ADJUSTMENT"; items: { productId: string; quantity: number }[] }): Promise<StockScanResult> {
+  if (input.type !== "IN" && input.type !== "ADJUSTMENT") return { ok: false, message: "Elige ingreso o conteo." }
+  const items = Array.isArray(input.items) ? input.items.slice(0, 501) : []
+  if (!items.length) return { ok: false, message: "Escanea al menos un producto." }
+  if (items.length > 500) return { ok: false, message: "Máximo 500 productos por vez. Guarda y sigue en otra tanda." }
+  if (new Set(items.map((i) => i.productId)).size !== items.length) return { ok: false, message: "Un producto aparece dos veces. Recarga la página." }
+  const reason = input.type === "IN" ? "Ingreso con lector" : "Conteo físico con lector"
+  const failed: { productId: string; message: string }[] = []
+  let done = 0
+  for (const item of items) {
+    const r = await createInventoryMovement({ productId: String(item.productId), type: input.type, quantity: Number(item.quantity), reason })
+    if (r.ok) done++
+    else failed.push({ productId: String(item.productId), message: r.message ?? "No se pudo guardar." })
+  }
+  if (!done && failed.length) return { ok: false, message: failed[0].message, failed }
+  return { ok: true, message: `${done === 1 ? "1 producto actualizado" : `${done} productos actualizados`}${failed.length ? `; ${failed.length} con problemas` : ""}`, failed }
+}

@@ -1,5 +1,6 @@
 "use client"
 
+import { LOW_MARGIN } from "@/lib/radar"
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { Loader2, Search } from "lucide-react"
@@ -224,6 +225,7 @@ const Row = React.memo(function Row({ product: p, draft, selected, currency, onE
   const v = { ...p, ...draft }
   const before = (key: "cost" | "price") => (draft?.[key] !== undefined ? <span className="block pt-0.5 text-xs text-muted-foreground">Antes {formatMoney(p[key], currency)}</span> : null)
   const loses = v.cost > 0 && v.price <= v.cost
+  const thin = !loses && v.cost > 0 && v.price > 0 && (v.price - v.cost) / v.price < LOW_MARGIN
   const label = (t: string) => <span className="block pb-1 text-xs text-muted-foreground lg:hidden">{t}</span>
   return (
     <li className={cn("flex flex-col gap-3 px-3 py-3 sm:px-4 lg:flex-row lg:items-start", draft && "bg-accent/40")}>
@@ -231,8 +233,8 @@ const Row = React.memo(function Row({ product: p, draft, selected, currency, onE
         <Checkbox checked={selected} onCheckedChange={() => onToggle(p.id)} className="mt-0.5" />
         <span className="min-w-0">
           <span className={cn("block text-sm font-medium", !v.active && "text-muted-foreground")}>{p.name}</span>
-          <span className={cn("block text-xs", loses ? "font-medium text-danger" : "text-muted-foreground")}>
-            {loses ? "A ese precio no ganas" : v.cost > 0 && v.price > 0 ? `Margen ${formatPercent((v.price - v.cost) / v.price, 0)}` : "Sin costo anotado"}
+          <span className={cn("block text-xs", loses ? "font-medium text-danger" : thin ? "font-medium text-warning" : "text-muted-foreground")}>
+            {loses ? "A ese precio no ganas" : v.cost > 0 && v.price > 0 ? `Margen ${formatPercent((v.price - v.cost) / v.price, 0)}${thin ? ", bajo" : ""}` : "Sin costo anotado"}
           </span>
         </span>
       </label>

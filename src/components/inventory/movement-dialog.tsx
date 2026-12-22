@@ -11,6 +11,7 @@ import { AppModal } from "@/components/app/app-modal"
 import { Field } from "@/components/app/field"
 import { ScanButton } from "@/components/app/barcode-scanner"
 import { findByCode } from "@/lib/barcodes"
+import { useBarcodeScan } from "@/components/app/scan-listener"
 import { formatNumber } from "@/lib/currency"
 import { cn } from "@/lib/utils"
 import { createInventoryMovement } from "@/server/actions/inventory"
@@ -51,6 +52,19 @@ export function MovementDialog({
 }) {
   const [open, setOpen] = React.useState(false)
   const [productId, setProductId] = React.useState(defaultProductId ?? "")
+  // Con el lector, escanear elige el producto (no cambia cantidades ni guarda nada).
+  const formRef = React.useRef<HTMLFormElement>(null)
+  useBarcodeScan(
+    (code) => {
+      const found = findByCode(products, code)
+      if (found) {
+        setProductId(found.id)
+        toast.success(found.name)
+      } else toast.error(`No hay un producto con el código ${code}.`)
+      return Boolean(found)
+    },
+    { enabled: open, scope: formRef },
+  )
   const [type, setType] = React.useState<MovementType>(defaultType)
   const [quantity, setQuantity] = React.useState("")
   const [reason, setReason] = React.useState(defaultType === "WASTE" ? WASTE_REASONS[0] : "")
@@ -109,7 +123,7 @@ export function MovementDialog({
         </Button>
       )}
       <AppModal open={open} onOpenChange={setOpen} title="Movimiento de inventario">
-        <form onSubmit={submit} className="grid gap-5">
+        <form ref={formRef} onSubmit={submit} className="grid gap-5">
           <Field label="¿Qué tipo de movimiento?">
             <div role="radiogroup" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {TYPES.map((t) => (

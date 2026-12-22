@@ -8,7 +8,7 @@ import { Prisma } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
 import { deletePhoto } from "@/server/product-photos"
 import { PLANS, productLimit } from "@/lib/plans"
-import { cleanCodes } from "@/lib/barcodes"
+import { cleanCodes, codeVariants } from "@/lib/barcodes"
 import { idSchema, productSchema, type ProductInput } from "@/lib/validations"
 import { assertCan, requireBusiness, type BusinessContext } from "@/server/session"
 import { comboCost, recordPriceChange } from "@/server/price-history"
@@ -65,13 +65,15 @@ async function prepareCodes(ctx: BusinessContext, codesInput: string[] | undefin
   const codes = cleanCodes(codesInput ?? [sku])
   if (codes.length) {
     const notThis = productId ? { not: productId } : undefined
+    // También el mismo código con o sin los ceros de adelante (EAN-13 y UPC-A del mismo producto).
+    const lookFor = [...new Set(codes.flatMap(codeVariants))]
     const [bySku, byBarcode] = await Promise.all([
       db.product.findFirst({
-        where: { businessId: ctx.businessId, id: notThis, sku: { in: codes, mode: "insensitive" } },
+        where: { businessId: ctx.businessId, id: notThis, sku: { in: lookFor, mode: "insensitive" } },
         select: { name: true, sku: true },
       }),
       db.productBarcode.findFirst({
-        where: { businessId: ctx.businessId, productId: notThis, code: { in: codes, mode: "insensitive" } },
+        where: { businessId: ctx.businessId, productId: notThis, code: { in: lookFor, mode: "insensitive" } },
         select: { code: true, product: { select: { name: true } } },
       }),
     ])

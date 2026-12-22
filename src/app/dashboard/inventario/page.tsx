@@ -10,6 +10,7 @@ import { ProGate, ProUpsell } from "@/components/app/pro-gate"
 import { StatCard } from "@/components/app/stat-card"
 import { LotsDialog } from "@/components/inventory/lots-dialog"
 import { MovementDialog } from "@/components/inventory/movement-dialog"
+import { ScanStockDialog } from "@/components/inventory/scan-stock-dialog"
 import { ProductLookup, type LookupProduct } from "@/components/inventory/product-lookup"
 import { UndoTransformButton, TransformDialog } from "@/components/inventory/transform-dialog"
 import { OrderDialog } from "@/components/contacts/purchase-orders"
@@ -112,6 +113,9 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
       : null,
   }))
 
+  const priceById = new Map(inv.lookup.map((p) => [p.id, p.price]))
+  const scanProducts = inv.productOptions.map((p) => ({ id: p.id, name: p.name, codes: p.codes, price: priceById.get(p.id) ?? 0, stock: p.stock, trackStock: p.trackStock, saleUnit: p.saleUnit }))
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -124,6 +128,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/dashbo
                 <ProductLookup products={lookup} currency={ctx.currency} movementProducts={canManage ? inv.productOptions : undefined} allowWaste={wasteOn} />
               ) : null}
               {canManage && wasteOn && inv.pickable.length > 1 ? <TransformDialog products={pickable} currency={ctx.currency} canCost={showCosts} /> : null}
+              {canManage ? <ScanStockDialog products={scanProducts} currency={ctx.currency} /> : null}
               {canManage ? <MovementDialog products={inv.productOptions} allowWaste={wasteOn} /> : null}
             </>
           ) : null

@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test:codigos": "node --conditions=react-server --import tsx --test tests/codigos.test.ts",
     "test:licencias": "node --env-file=.env --conditions=react-server --import tsx --test tests/licencias.test.ts",
     "test:compras": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/compras.test.ts",
     "test:caja": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/caja.test.ts",

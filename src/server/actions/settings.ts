@@ -65,7 +65,8 @@ export async function updatePreferences(input: PreferencesInput): Promise<Action
   const parsed = preferencesSchema.safeParse(input)
   if (!parsed.success) return validationError(parsed.error)
 
-  const data = { ...parsed.data }
+  const { scaleBarcode, ...rest } = parsed.data
+  const data = { ...rest, ...(scaleBarcode !== undefined ? { scaleBarcode: scaleBarcode ?? Prisma.DbNull } : {}) }
   // Las mesas son solo para negocios de comida; los nombres repetidos se guardan una vez.
   if ((data.tableCount !== undefined || data.tableExtras) && !isFoodBusiness(ctx.business.type)) {
     return { ok: false, message: "Las mesas son para restaurantes, cafés y negocios de comida." }

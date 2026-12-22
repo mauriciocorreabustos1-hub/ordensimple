@@ -293,6 +293,10 @@ model BusinessSettings {
   businessId            String        @unique
   business              Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
   easyMode              Boolean       @default(false)
+  /// Etiquetas de balanza (peso variable): prefijo, largo del código y si traen peso o precio. Null = no se usan.
+  scaleBarcode          Json?
+  /// Detectar el lector de códigos USB o Bluetooth (se apaga si molesta al escribir rápido).
+  scannerEnabled        Boolean       @default(true)
   lowStockAlerts        Boolean       @default(true)
   noSalesReminder       Boolean       @default(true)
   weeklySummary         Boolean       @default(true)

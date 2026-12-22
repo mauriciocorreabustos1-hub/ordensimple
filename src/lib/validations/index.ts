@@ -4,6 +4,7 @@ import { MAX_CARD_FEE } from "@/lib/card-fees"
 import { RECIPE_UNITS } from "@/lib/recipes"
 import { z } from "zod"
 import { addonGroupsSchema } from "@/lib/addons"
+import { scaleConfigSchema } from "@/lib/scale"
 import { CURRENCY_CODES } from "@/lib/currency"
 import { COUNTRIES } from "@/lib/constants"
 
@@ -119,6 +120,11 @@ export const preferencesSchema = z.object({
   tableCount: z.number().int().min(0).max(200).optional(),
   employeesProductsOnly: z.boolean().optional(),
   tableExtras: z.array(z.string().trim().min(1).max(30, "Máximo 30 caracteres")).max(30, "Máximo 30 lugares").optional(),
+  scannerEnabled: z.boolean().optional(),
+  scaleBarcode: scaleConfigSchema
+    .refine((c) => 12 - c.prefix.length - c.codeLength >= 4, "Con ese prefijo y ese largo no queda espacio para el peso o el precio")
+    .nullable()
+    .optional(),
 })
 export type PreferencesInput = z.input<typeof preferencesSchema>
 

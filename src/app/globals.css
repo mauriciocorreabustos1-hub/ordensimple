@@ -454,3 +454,8 @@ body:has([data-foco]) [data-app-chrome] {
     animation: app-imprimir 0.9s steps(14, end) both;
   }
 }
+
+/* Con una ventana abierta, la página de atrás no recibe toques; los avisos sí, para poder usar sus botones. */
+[data-sonner-toaster] {
+  pointer-events: auto;
+}

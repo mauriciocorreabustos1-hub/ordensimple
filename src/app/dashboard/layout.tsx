@@ -1,6 +1,9 @@
 import type { Metadata } from "next"
 import { AppSidebar } from "@/components/app/app-sidebar"
 import { GlobalSearch, SearchButton } from "@/components/app/global-search"
+import { ScaleProvider, ScanGuard } from "@/components/app/scan-listener"
+import { readScaleConfig } from "@/lib/scale"
+import { getCurrency } from "@/lib/currency"
 import { Logo } from "@/components/app/logo"
 import { MobileNav } from "@/components/app/mobile-nav"
 import { productCodes } from "@/lib/barcodes"
@@ -77,6 +80,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
 
   return (
     <OfflineSalesProvider businessId={ctx.businessId}>
+      <ScaleProvider config={readScaleConfig(ctx.settings.scaleBarcode)} decimals={getCurrency(ctx.currency).decimals} scanner={ctx.settings.scannerEnabled}>
       <QuickActionsProvider
         currency={ctx.currency}
         timezone={ctx.timezone}
@@ -137,12 +141,14 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
           <MobileNav userName={ctx.user.name} userEmail={ctx.user.email} role={ctx.role} profile={profile} showPro={ctx.business.plan === "FREE"} />
         </div>
         <GlobalSearch role={ctx.role} profile={profile} />
+        <ScanGuard enabled={ctx.settings.scannerEnabled} />
         {/* Tutorial de bienvenida: se abre solo la primera vez que la persona entra a la app. */}
         <WelcomeTour show={!(ctx.user as { welcomeTourAt?: Date | null }).welcomeTourAt} />
         {/* Guía práctica (anotar una venta, un gasto…): empieza desde la bienvenida. */}
         <GuidedTour />
         {teamSize > 1 ? <DiscountApprovals currency={ctx.currency} /> : null}
       </QuickActionsProvider>
+      </ScaleProvider>
     </OfflineSalesProvider>
   )
 }

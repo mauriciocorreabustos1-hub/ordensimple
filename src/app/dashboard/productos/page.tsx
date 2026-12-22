@@ -2,7 +2,9 @@ import { formatQuantity, saleUnitOf } from "@/lib/units"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { productCodes } from "@/lib/barcodes"
+import { codeKey, productCodes } from "@/lib/barcodes"
+import { LOW_MARGIN } from "@/lib/radar"
+import { ProductScan } from "@/components/products/product-scan"
 import { availableStock } from "@/lib/combos"
 import { formatDate, toDateKey } from "@/lib/dates"
 import { AlertTriangle, Barcode, Boxes, FileUp, ListChecks, Package, PackageX, Scissors, Search } from "lucide-react"
@@ -78,10 +80,29 @@ export default async function ProductsPage({ searchParams }: PageProps<"/dashboa
   const params = await searchParams
   const q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : ""
   const words = plain(q).split(/\s+/).filter(Boolean)
+  // Un código leído con el lector calza exacto, aunque esté guardado como EAN-13 y se lea como UPC-A (o al revés).
+  const wanted = q ? codeKey(q) : ""
+  const lowMargin = (p: (typeof products)[number]) => p.cost > 0 && p.price > 0 && marginRatio(p.price, p.cost) < LOW_MARGIN
+  const FILTERS = {
+    reponer: { label: "Por reponer", test: (p: (typeof products)[number]) => p.active && p.trackStock && stockState(p) !== "ok" },
+    margen: { label: `Margen bajo el ${formatPercent(LOW_MARGIN, 0)}`, test: lowMargin },
+    "sin-codigo": { label: "Sin código", test: (p: (typeof products)[number]) => !productCodes(p).length },
+    pausados: { label: "Pausados", test: (p: (typeof products)[number]) => !p.active },
+  }
+  type FilterKey = keyof typeof FILTERS
+  const ver = typeof params.ver === "string" && params.ver in FILTERS ? (params.ver as FilterKey) : null
   const visible = products.filter((p) => {
+    if (ver && !FILTERS[ver].test(p)) return false
     const text = plain([p.name, p.category?.name, ...productCodes(p)].join(" "))
-    return words.every((w) => text.includes(w))
+    return words.every((w) => text.includes(w)) || productCodes(p).some((c) => codeKey(c) === wanted)
   })
+  const filterLinks = (Object.keys(FILTERS) as FilterKey[]).map((k) => ({ key: k, label: FILTERS[k].label, count: products.filter(FILTERS[k].test).length })).filter((f) => f.count || f.key === ver)
+  const filterHref = (k: FilterKey | null) => {
+    const s = new URLSearchParams()
+    if (q) s.set("q", q)
+    if (k) s.set("ver", k)
+    return `/dashboard/productos${s.size ? `?${s}` : ""}`
+  }
   const money = (n: number) => formatMoney(n, ctx.currency)
   const canManage = can(ctx.role, "products:manage")
   const photos = canManage && photosConfigured()
@@ -144,6 +165,16 @@ export default async function ProductsPage({ searchParams }: PageProps<"/dashboa
 
   return (
     <div className="space-y-6">
+      {canManage ? (
+        <ProductScan
+          products={products.map((p) => ({ id: p.id, codes: productCodes(p), price: p.price, saleUnit: p.saleUnit }))}
+          startCode={typeof params.nuevo === "string" ? params.nuevo.trim().slice(0, 120) || null : null}
+          currency={ctx.currency}
+          categories={categoryNames}
+          pickable={pickable}
+          extras={{ addonSources }}
+        />
+      ) : null}
       <PageHeader
         title="Productos"
         description="Tu catálogo con costos y precios. Te mostramos cuánto ganas con cada uno."
@@ -224,9 +255,26 @@ export default async function ProductsPage({ searchParams }: PageProps<"/dashboa
               </Button>
             ) : null}
           </div>
-          {q ? (
+          {filterLinks.length ? (
+            <nav aria-label="Filtrar productos" className="-mt-2 flex gap-2 overflow-x-auto pb-1">
+              {[{ key: null, label: "Todos", count: products.length }, ...filterLinks].map((f) => (
+                <Link
+                  key={f.key ?? "todos"}
+                  href={filterHref(f.key)}
+                  aria-current={ver === f.key ? "page" : undefined}
+                  className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm ${ver === f.key ? "border-primary bg-accent font-medium" : "hover:bg-accent/60"}`}
+                >
+                  {f.label}
+                  <span className="tabular text-muted-foreground">{f.count}</span>
+                </Link>
+              ))}
+            </nav>
+          ) : null}
+          {q || ver ? (
             <p className="text-sm text-muted-foreground">
-              {visible.length === 1 ? "1 producto" : `${visible.length} productos`} con “{q}”.{" "}
+              {visible.length === 1 ? "1 producto" : `${visible.length} productos`}
+              {q ? ` con “${q}”` : ""}
+              {ver ? ` en “${FILTERS[ver].label}”` : ""}.{" "}
               <Link href="/dashboard/productos" className="font-medium text-primary hover:underline">
                 Ver todos
               </Link>
@@ -314,7 +362,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/dashboa
                       <TableCell className={`tabular text-right font-medium ${profit <= 0 ? "text-danger" : ""}`}>
                         {money(profit)}
                       </TableCell>
-                      <TableCell className="tabular text-right">{formatPercent(marginRatio(p.price, p.cost), 0)}</TableCell>
+                      <TableCell className={`tabular text-right ${lowMargin(p) ? "font-medium text-warning" : ""}`}>{formatPercent(marginRatio(p.price, p.cost), 0)}</TableCell>
                       <TableCell>
                         <StockBadge state={stockState(p)} stock={p.stock} unit={p.saleUnit} />
                       </TableCell>

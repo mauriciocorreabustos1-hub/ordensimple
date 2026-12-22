@@ -3,6 +3,7 @@ import { SALE_UNITS } from "@/lib/units"
 import { MAX_CARD_FEE } from "@/lib/card-fees"
 import { RECIPE_UNITS } from "@/lib/recipes"
 import { z } from "zod"
+import { addonGroupsSchema } from "@/lib/addons"
 import { CURRENCY_CODES } from "@/lib/currency"
 import { COUNTRIES } from "@/lib/constants"
 
@@ -260,6 +261,8 @@ export const productSchema = z.object({
   combo: z.array(z.object({ productId: z.string().min(1).max(64), quantity: z.number().positive().max(100_000) })).max(20, "Máximo 20 productos por combo").optional(),
   /** Al editar una variante: pasar el mismo costo y precio a las demás. */
   applyToVariants: z.boolean().optional(),
+  /** Agregados que el cliente elige al pedir. Vacío: no tiene. Si no viene, no se toca. */
+  addons: addonGroupsSchema.optional(),
 })
 /** Varios productos a la vez: solo viene lo que cambia, y lo que la pantalla mostraba (`was`). */
 export const bulkProductsSchema = z
@@ -614,7 +617,14 @@ export const webOrderSchema = z.object({
   zoneId: optionalText(16),
   items: z
     // Con decimales en lo que se vende por kilo, litro o metro (el servidor revisa que la medida lo permita).
-    .array(z.object({ productId: z.string().min(1).max(40), quantity: z.number().positive().max(999) }))
+    .array(
+      z.object({
+        productId: z.string().min(1).max(40),
+        quantity: z.number().positive().max(999),
+        /** Agregados elegidos (el servidor revisa que sean del producto y calcula su precio). */
+        addons: z.array(z.string().max(12)).max(40).optional(),
+      }),
+    )
     .min(1, "Agrega al menos un producto")
     .max(30, "Máximo 30 productos por pedido"),
   /** Cupón de descuento del negocio (opcional). */

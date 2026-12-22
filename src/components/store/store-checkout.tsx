@@ -42,7 +42,7 @@ export function Checkout({
   config: StoreConfig
   /** El local está cerrado ahora: cuándo abre (null si está abierto o no puso horario). */
   closed: string | null
-  onChange: (p: StoreProduct, n: number) => void
+  onChange: (p: StoreProduct, n: number, key?: string) => void
   table: string | null
   gross: number
   /** Promociones "2×1" a medias: qué le falta agregar para aprovecharlas. */
@@ -120,7 +120,7 @@ export function Checkout({
         address: delivery ? address : undefined,
         zoneId: zone?.id,
         note: note || undefined,
-        items: lines.map((l) => ({ productId: l.id, quantity: l.quantity })),
+        items: lines.map((l) => ({ productId: l.id, quantity: l.quantity, ...(l.addonIds.length ? { addons: l.addonIds } : {}) })),
         couponCode: coupon && couponOff ? coupon.code : undefined,
         // Lo que el cliente ve en pantalla (o el total nuevo, si ya se lo mostramos y lo aceptó).
         expectedTotal: changed ? changed.total : final,

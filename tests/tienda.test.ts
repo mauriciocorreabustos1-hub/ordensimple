@@ -9,6 +9,8 @@ import { weekdayIndex } from "@/lib/booking"
 import { addDays, toDateKey } from "@/lib/dates"
 import { db } from "@/lib/db"
 import { contrast } from "@/lib/links"
+import { addonGroupsSchema, cartKey, pickAddons, readAddons, readCartKey } from "@/lib/addons"
+import { productSchema } from "@/lib/validations"
 import { can, type Permission } from "@/lib/roles"
 import { deliveryProblem, hoursLines, readStoreConfig, storeInk, storeOpen, zoneFee, type StoreConfigInput } from "@/lib/store-config"
 import type { ActionResult } from "@/server/actions/result"
@@ -54,6 +56,33 @@ describe("cuentas", () => {
     assert.ok(deliveryProblem(c, { delivery: false, table: false }))
     assert.equal(deliveryProblem(c, { delivery: true, zoneId: zone.id, table: false }), null)
     assert.equal(deliveryProblem(c, { delivery: false, table: true }), null)
+  })
+})
+
+describe("agregados", () => {
+  const groups = [
+    { id: "pan01", name: "Pan", min: 1, max: 1, options: [{ id: "nor01", name: "Normal", price: 0 }, { id: "int01", name: "Integral", price: 300 }] },
+    { id: "ext01", name: "Extras", min: 0, max: 2, options: [{ id: "pal01", name: "Palta", price: 800 }, { id: "tom01", name: "Tomate", price: 500 }, { id: "may01", name: "Mayo", price: 0 }] },
+  ]
+  test("se revisa lo elegido y el precio sale de lo guardado", () => {
+    assert.deepEqual(pickAddons(groups, ["pal01", "int01"]), { ids: ["int01", "pal01"], extra: 1100, label: "Integral, Palta" })
+    assert.match((pickAddons(groups, ["pal01"]) as { error: string }).error, /Pan.*elige 1/)
+    assert.match((pickAddons(groups, ["nor01", "int01"]) as { error: string }).error, /hasta 1/)
+    assert.match((pickAddons(groups, ["nor01", "pal01", "tom01", "may01"]) as { error: string }).error, /hasta 2/)
+    assert.match((pickAddons(groups, ["nor01", "otro1"]) as { error: string }).error, /ya no está/)
+    assert.match((pickAddons(groups, ["nor01", "nor01"]) as { error: string }).error, /repetida/)
+    assert.deepEqual(pickAddons([], []), { ids: [], extra: 0, label: "" })
+  })
+  test("lo guardado se valida y lo dañado no se usa", () => {
+    assert.ok(addonGroupsSchema.safeParse(groups).success)
+    assert.equal(addonGroupsSchema.safeParse([{ ...groups[0], min: 3 }]).success, false)
+    assert.equal(addonGroupsSchema.safeParse([{ ...groups[0], options: [{ id: "x0001", name: "A", price: -5 }] }]).success, false)
+    assert.equal(addonGroupsSchema.safeParse([groups[0], { ...groups[1], id: "pan01" }]).success, false)
+    assert.equal(productSchema.safeParse({ name: "Completo", cost: 0, price: 1000, stock: 0, minStock: 0, trackStock: false, active: true, addons: [{ ...groups[0], name: "" }] }).success, false)
+    assert.deepEqual(readAddons("basura"), [])
+    assert.equal(readAddons([{ ...groups[1], max: 20 }])[0].max, 3)
+    assert.deepEqual(readCartKey(cartKey("abc", ["int01", "pal01"])), { productId: "abc", ids: ["int01", "pal01"] })
+    assert.equal(cartKey("abc"), "abc")
   })
 })
 
@@ -175,6 +204,30 @@ describe("acciones contra la base local", () => {
     const free = await order({ items: [{ productId: pan, quantity: 20 }], expectedTotal: 20000 })
     assert.ok(free.ok && free.data && !("changed" in free.data) && free.data.delivery?.fee === 0, free.message)
     ok(await order({ delivery: false, zoneId: undefined, address: undefined, items: [{ productId: pan, quantity: 1 }], expectedTotal: 1000 }))
+  })
+
+  test("pedido con agregados: el servidor revisa las opciones, cobra su precio y cuenta el stock junto", async () => {
+    const { createWebOrder, acceptWebOrderAsSale } = await import("@/server/actions/store")
+    const addons = [
+      { id: "pan01", name: "Pan", min: 1, max: 1, options: [{ id: "nor01", name: "Normal", price: 0 }, { id: "int01", name: "Integral", price: 300 }] },
+      { id: "ext01", name: "Extras", min: 0, max: 2, options: [{ id: "pal01", name: "Palta", price: 800 }, { id: "tom01", name: "Tomate", price: 500 }] },
+    ]
+    const completo = (await db.product.create({ data: { businessId: a, name: "Completo", cost: 900, price: 2500, stock: 3, addons } })).id
+    const order = (items: { productId: string; quantity: number; addons?: string[] }[]) => createWebOrder({ slug, customerName: "Ana", delivery: false, items })
+    no(await order([{ productId: completo, quantity: 1 }]), /Completo.*Pan.*elige 1/)
+    no(await order([{ productId: completo, quantity: 1, addons: ["nor01", "zzz01"] }]), /ya no está/)
+    no(await order([{ productId: completo, quantity: 1, addons: ["int01", "pal01"] }, { productId: completo, quantity: 1, addons: ["pal01", "int01"] }]), /repetidos/)
+    // Dos líneas del mismo producto: el stock (3) se cuenta sumando las dos.
+    no(await order([{ productId: completo, quantity: 2, addons: ["int01", "pal01"] }, { productId: completo, quantity: 2, addons: ["nor01"] }]), /quedan 3/)
+    const r = await order([{ productId: completo, quantity: 2, addons: ["pal01", "int01"] }, { productId: completo, quantity: 1, addons: ["nor01"] }])
+    assert.ok(r.ok && r.data && !("changed" in r.data), r.message)
+    assert.deepEqual(r.data.items.map((i) => [i.name, i.unitPrice, i.quantity]), [["Completo (Integral, Palta)", 3600, 2], ["Completo (Normal)", 2500, 1]])
+    assert.equal(r.data.total, 9700)
+    const saved = await db.webOrder.findFirstOrThrow({ where: { businessId: a, total: 9700 } })
+    ok(await acceptWebOrderAsSale(saved.id, "CASH"))
+    const sale = await db.sale.findFirstOrThrow({ where: { businessId: a, total: 9700 }, include: { items: true } })
+    assert.deepEqual(sale.items.map((i) => i.description).sort(), ["Completo (Integral, Palta)", "Completo (Normal)"])
+    assert.equal((await db.product.findUniqueOrThrow({ where: { id: completo } })).stock, 0)
   })
 
   test("sin despacho, sin retiro o cerrado", async () => {

@@ -16,6 +16,8 @@ import { formatMoney } from "@/lib/currency"
 import { cn } from "@/lib/utils"
 import { DiscountField, type DiscountValue } from "@/components/sales/discount-field"
 import { ProductImage } from "@/components/products/product-image"
+import { AddonPicker } from "@/components/comandas/addon-picker"
+import type { AddonGroup } from "@/lib/addons"
 import { applyPromotions, type PromoRule } from "@/lib/promotions"
 import { BillStep, personGroups } from "@/components/comandas/bill-split"
 import { cancelComanda, chargeComanda, createComanda, saveComanda, sendComandaToKitchen } from "@/server/actions/comandas"
@@ -38,7 +40,7 @@ export type ComandaLine = {
   person: number | null
 }
 export type ComandaData = { id: string; label: string; createdAt: string; items: ComandaLine[] }
-export type ComandaProduct = { id: string; name: string; price: number; category: string | null; categoryId?: string | null; imageUrl?: string | null }
+export type ComandaProduct = { id: string; name: string; price: number; category: string | null; categoryId?: string | null; imageUrl?: string | null; addons?: AddonGroup[] }
 
 /** Lo que falta pagar de cada plato (cuando cada uno paga lo suyo, lo pagado ya no se cobra). */
 const leftOf = (i: ComandaLine) => Math.max(0, i.quantity - i.paidQty)
@@ -441,6 +443,8 @@ function ComandaEditor({
   const [category, setCategory] = React.useState<string | null>(null)
   const [noteFor, setNoteFor] = React.useState<number | null>(null)
   const [custom, setCustom] = React.useState<{ description: string; price: number } | null>(null)
+  /** Producto con agregados que se está anotando (se eligen antes de sumarlo). */
+  const [picking, setPicking] = React.useState<ComandaProduct | null>(null)
   const [step, setStep] = React.useState<"edit" | "charge" | "cancel" | "bill">("edit")
   /** Si el cobro se abrió desde la cuenta impresa (al terminar, vuelve a ella). */
   const [fromBill, setFromBill] = React.useState(false)
@@ -919,14 +923,26 @@ function ComandaEditor({
                   ))}
                 </div>
               ) : null}
-              <div className="grid max-h-[46dvh] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 md:max-h-[52dvh]">
+              {picking ? (
+                <AddonPicker
+                  key={picking.id}
+                  product={{ name: picking.name, price: picking.price, addons: picking.addons ?? [] }}
+                  money={money}
+                  onAdd={(line) => {
+                    add({ productId: picking.id, ...line })
+                    setPicking(null)
+                  }}
+                  onCancel={() => setPicking(null)}
+                />
+              ) : null}
+              <div className={cn("grid max-h-[46dvh] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 md:max-h-[52dvh]", picking && "hidden")}>
                 {shown.map((p) => {
                   const qty = comanda.items.filter((i) => i.productId === p.id).reduce((s, i) => s + i.quantity, 0)
                   return (
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => add({ productId: p.id, description: p.name, unitPrice: p.price })}
+                      onClick={() => (p.addons?.length ? setPicking(p) : add({ productId: p.id, description: p.name, unitPrice: p.price }))}
                       className={cn(
                         "relative flex min-h-20 flex-col justify-between rounded-xl border bg-card p-3 text-left text-sm transition-colors hover:border-primary/50 active:scale-[0.98]",
                         qty > 0 && "border-primary/60 bg-accent/40",

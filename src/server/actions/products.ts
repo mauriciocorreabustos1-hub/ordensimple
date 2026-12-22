@@ -98,7 +98,7 @@ export async function createProduct(input: ProductInput): Promise<ActionResult> 
   if (!parsed.success) return validationError(parsed.error)
   const { categoryName, codes, variants = [], combo, applyToVariants: _all, ...data } = parsed.data
   // Un servicio no lleva stock ni vencimiento, y siempre tiene duración (para la Agenda y las reservas).
-  if (data.isService) Object.assign(data, { trackStock: false, stock: 0, minStock: 0, expiresAt: "", durationMin: data.durationMin ?? 30 })
+  if (data.isService) Object.assign(data, { trackStock: false, stock: 0, minStock: 0, expiresAt: "", durationMin: data.durationMin ?? 30, ...(data.addons ? { addons: [] } : {}) })
   else data.durationMin = null
   void _all
   const noun = data.isService ? "Servicio" : "Producto"
@@ -183,7 +183,7 @@ export async function updateProduct(id: string, input: ProductInput): Promise<Ac
   if (!parsed.success) return validationError(parsed.error)
   const { categoryName, codes, variants: _variants, combo, applyToVariants, ...data } = parsed.data
   // Un servicio no lleva stock ni vencimiento, y siempre tiene duración (para la Agenda y las reservas).
-  if (data.isService) Object.assign(data, { trackStock: false, stock: 0, minStock: 0, expiresAt: "", durationMin: data.durationMin ?? 30 })
+  if (data.isService) Object.assign(data, { trackStock: false, stock: 0, minStock: 0, expiresAt: "", durationMin: data.durationMin ?? 30, ...(data.addons ? { addons: [] } : {}) })
   else data.durationMin = null
   void _variants
   const noun = data.isService ? "Servicio" : "Producto"

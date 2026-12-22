@@ -25,6 +25,7 @@ import { db } from "@/lib/db"
 import { productLimit } from "@/lib/plans"
 import { can } from "@/lib/roles"
 import { deleteProduct } from "@/server/actions/products"
+import { readAddons } from "@/lib/addons"
 import { requireBusiness, requirePermission } from "@/server/session"
 
 export const metadata: Metadata = { title: "Productos" }
@@ -98,7 +99,11 @@ export default async function ProductsPage({ searchParams }: PageProps<"/dashboa
   const pickable = products
     .filter((p) => !p.comboItems.length)
     .map((p) => ({ id: p.id, name: p.name, codes: productCodes(p), stock: p.stock, saleUnit: p.saleUnit, cost: p.cost, price: p.price }))
+  // Los agregados de otros productos, para copiarlos sin escribirlos de nuevo.
+  const addonSources = products.flatMap((p) => (readAddons(p.addons).length ? [{ id: p.id, name: p.name, addons: readAddons(p.addons) }] : [])).slice(0, 60)
   const extrasOf = (p: (typeof products)[number]): ProductExtras => ({
+    addons: readAddons(p.addons),
+    addonSources,
     combo: p.comboItems.map((c) => ({ productId: c.productId, quantity: c.quantity })),
     variantName: p.variantGroup ? p.variantName : null,
     gallery: photos ? p.gallery : undefined,
@@ -164,7 +169,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/dashboa
                   Etiquetas
                 </Link>
               </Button>
-              <ProductDialog currency={ctx.currency} categories={categoryNames} products={pickable} />
+              <ProductDialog currency={ctx.currency} categories={categoryNames} products={pickable} extras={{ addonSources }} />
             </>
           ) : null
         }
@@ -201,7 +206,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/dashboa
           icon={Package}
           title="Aún no tienes productos"
           description="Agrega lo que vendes con su costo y precio. Así sabrás cuánto ganas con cada uno y podrás registrar ventas más rápido."
-          action={canManage ? <ProductDialog currency={ctx.currency} categories={categoryNames} products={pickable} /> : null}
+          action={canManage ? <ProductDialog currency={ctx.currency} categories={categoryNames} products={pickable} extras={{ addonSources }} /> : null}
         />
       ) : (
         <>

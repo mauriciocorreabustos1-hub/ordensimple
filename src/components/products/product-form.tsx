@@ -22,10 +22,20 @@ import type { ProductInput } from "@/lib/validations"
 import { createProduct, updateProduct } from "@/server/actions/products"
 import type { PickProduct } from "@/components/app/product-picker"
 import { ProductGallery } from "@/components/products/product-gallery"
+import { AddonsEditor, cleanAddons } from "@/components/products/product-addons"
+import type { AddonGroup } from "@/lib/addons"
 import { ComboEditor, PriceHistory, VariantEditor, type ComboLine, type PriceHistoryRow, type VariantLine } from "@/components/products/product-extras"
 
 /** Lo que solo algunos productos tienen: combo, variante e historial. */
-export type ProductExtras = { combo?: { productId: string; quantity: number }[]; variantName?: string | null; history?: PriceHistoryRow[]; gallery?: string[] }
+export type ProductExtras = {
+  combo?: { productId: string; quantity: number }[]
+  variantName?: string | null
+  history?: PriceHistoryRow[]
+  gallery?: string[]
+  addons?: AddonGroup[]
+  /** Otros productos con agregados, para copiarlos. */
+  addonSources?: { id: string; name: string; addons: AddonGroup[] }[]
+}
 
 export type ProductFormValues = {
   name: string
@@ -108,6 +118,7 @@ export function ProductForm({
   const [combo, setCombo] = React.useState<ComboLine[]>(() => (extras.combo ?? []).map((c, key) => ({ ...c, key })))
   const [variants, setVariants] = React.useState<VariantLine[]>([])
   const [applyToVariants, setApplyToVariants] = React.useState(false)
+  const [addons, setAddons] = React.useState<AddonGroup[]>(extras.addons ?? [])
   const pickable = products.filter((p) => p.id !== productId)
   const comboCost = Math.round(combo.reduce((s, c) => s + (products.find((p) => p.id === c.productId)?.cost ?? 0) * c.quantity, 0))
   const cost = kind === "combo" ? comboCost : v.cost
@@ -156,6 +167,8 @@ export function ProductForm({
     if (kind === "variants" && !named.length) return void toast.error("Escribe el nombre de cada variante")
     // Lo que quedó escrito sin tocar "Agregar" también se guarda.
     const codes = newCode.trim() && !v.codes.includes(newCode.trim()) ? [...v.codes, newCode.trim()] : v.codes
+    const cleanedAddons = cleanAddons(addons)
+    if (typeof cleanedAddons === "string") return void toast.error(cleanedAddons)
     const input: ProductInput = {
       ...v,
       codes,
@@ -163,6 +176,7 @@ export function ProductForm({
       ...(kind === "combo" || wasCombo ? { combo: kind === "combo" ? parts.map(({ productId, quantity }) => ({ productId, quantity })) : [] } : {}),
       ...(kind === "variants" ? { variants: named.map(({ name, stock }) => ({ name, stock })) } : {}),
       ...(applyToVariants ? { applyToVariants } : {}),
+      ...(cleanedAddons.length || extras.addons?.length ? { addons: cleanedAddons } : {}),
     }
     startTransition(async () => {
       const result = productId ? await updateProduct(productId, input) : await createProduct(input)
@@ -423,6 +437,7 @@ export function ProductForm({
           </span>
         </label>
       ) : null}
+      <AddonsEditor groups={addons} onChange={setAddons} currency={currency} sources={extras.addonSources?.filter((s) => s.id !== productId)} />
       {productId && extras.gallery ? <ProductGallery productId={productId} name={v.name} initial={extras.gallery} /> : null}
       {extras.history?.length ? <PriceHistory rows={extras.history} /> : null}
 

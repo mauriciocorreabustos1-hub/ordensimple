@@ -14,6 +14,7 @@ import { formatMoney } from "@/lib/currency"
 import { startOfDay } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
 import { requireBusiness } from "@/server/session"
+import { readAddons } from "@/lib/addons"
 
 export const metadata: Metadata = { title: "Comandas" }
 
@@ -53,7 +54,7 @@ export default async function ComandasPage() {
     }),
     db.product.findMany({
       where: { businessId: ctx.businessId, active: true },
-      select: { id: true, name: true, price: true, imageUrl: true, categoryId: true, category: { select: { name: true } } },
+      select: { id: true, name: true, price: true, imageUrl: true, categoryId: true, category: { select: { name: true } }, addons: true },
       orderBy: { name: "asc" },
       take: 500,
     }),
@@ -103,7 +104,7 @@ export default async function ComandasPage() {
             person: i.person,
           })),
         }))}
-        products={products.map((p) => ({ id: p.id, name: p.name, price: p.price, category: p.category?.name ?? null, categoryId: p.categoryId, imageUrl: p.imageUrl }))}
+        products={products.map((p) => ({ id: p.id, name: p.name, price: p.price, category: p.category?.name ?? null, categoryId: p.categoryId, imageUrl: p.imageUrl, addons: readAddons(p.addons) }))}
         promotions={await activePromotions(ctx.businessId, ctx.business.plan)}
         timezone={ctx.timezone}
         businessName={ctx.business.name}

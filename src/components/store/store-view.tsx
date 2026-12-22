@@ -8,7 +8,8 @@ import { BusinessLogo } from "@/components/app/business-logo"
 import { WhatsAppIcon } from "@/components/landing/social-links"
 import { BookingFlow } from "@/components/store/booking-flow"
 import { ProductSheet } from "@/components/store/product-sheet"
-import { CartLines, Catalog, groupProducts, matches, pricing, type CartLine, type StoreItem } from "@/components/store/store-catalog"
+import { CartLines, Catalog, groupProducts, inCart, matches, pricing, type CartLine, type StoreItem } from "@/components/store/store-catalog"
+import { cartKey, pickAddons, readCartKey, withAddons } from "@/lib/addons"
 import { Checkout, type Done } from "@/components/store/store-checkout"
 import { formatMoney } from "@/lib/currency"
 import { applyPromotions } from "@/lib/promotions"
@@ -90,10 +91,18 @@ export function StoreView({
   React.useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(CART_KEY(slug)) ?? "{}") as Record<string, number>
-      // Solo lo que sigue a la venta, y hasta lo que queda.
-      const valid = products.flatMap((p) => {
-        const n = Math.min(Number(saved?.[p.id]) || 0, p.max)
-        return n > 0 && validQuantity(n, p.unit) ? [[p.id, n] as const] : []
+      // Solo lo que sigue a la venta, con agregados que todavía existen, y hasta lo que queda.
+      const byId = new Map(products.map((p) => [p.id, p]))
+      const used = new Map<string, number>()
+      const valid = Object.entries(saved ?? {}).flatMap(([key, value]) => {
+        const { productId, ids } = readCartKey(key)
+        const p = byId.get(productId)
+        const choice = p && pickAddons(p.addons, ids)
+        if (!p || !choice || "error" in choice || cartKey(p.id, choice.ids) !== key) return []
+        const n = Math.min(Number(value) || 0, p.max - (used.get(p.id) ?? 0))
+        if (n <= 0 || !validQuantity(n, p.unit)) return []
+        used.set(p.id, (used.get(p.id) ?? 0) + n)
+        return [[key, n] as const]
       })
       // eslint-disable-next-line react-hooks/set-state-in-effect -- el carro guardado solo existe en el navegador
       if (valid.length && !preview) setCart(Object.fromEntries(valid))
@@ -111,12 +120,15 @@ export function StoreView({
   const send = React.useCallback((kind: string, productId?: string) => counts && track(slug, { kind, productId, ...(kind === "VIEW" ? { ref: document.referrer || null, search: location.search || null } : {}) }), [slug, counts])
   React.useEffect(() => void send("VIEW"), [send])
 
-  const change = (p: StoreProduct, n: number) => {
-    if (n > (cart[p.id] ?? 0)) send("CART", p.id)
+  const change = (p: StoreProduct, n: number, key = p.id) => {
+    if (n > (cart[key] ?? 0)) send("CART", p.id)
     setCart((c) => {
       const next = { ...c }
-      if (n <= 0) delete next[p.id]
-      else next[p.id] = Math.min(p.max, n)
+      // Lo que queda se reparte entre las líneas del mismo producto (con distintos agregados).
+      const others = inCart(c, p.id) - (c[key] ?? 0)
+      if (n <= 0) delete next[key]
+      else next[key] = Math.min(p.max - others, n)
+      if (next[key] !== undefined && next[key] <= 0) delete next[key]
       return next
     })
   }
@@ -214,10 +226,19 @@ export function StoreView({
   }
 
   // ── Total ──
-  const lines: CartLine[] = products.filter((p) => cart[p.id]).map((p) => ({ ...p, quantity: Math.min(cart[p.id], p.max) }))
+  const lines: CartLine[] = products.flatMap((p) =>
+    Object.entries(cart).flatMap(([key, quantity]) => {
+      const { productId, ids } = readCartKey(key)
+      const choice = productId === p.id ? pickAddons(p.addons, ids) : null
+      if (!choice || "error" in choice) return []
+      // El tope de cada línea: lo que queda menos lo que llevan las otras líneas del mismo producto.
+      const max = p.max - (inCart(cart, p.id) - quantity)
+      return [{ ...p, key, addonIds: choice.ids, name: withAddons(p.name, choice.label), price: p.price + choice.extra, max, quantity: Math.min(quantity, max) }]
+    }),
+  )
   const gross = lines.reduce((s, l) => s + lineTotal(l.quantity, l.price), 0)
   const promo = applyPromotions(
-    lines.map((l) => ({ key: l.id, productId: l.id, categoryId: l.categoryId, quantity: l.quantity, unitPrice: l.price })),
+    lines.map((l) => ({ key: l.key, productId: l.id, categoryId: l.categoryId, quantity: l.quantity, unitPrice: l.price })),
     data.promotions,
     { now, timezone, channel: "online" },
   )
@@ -225,7 +246,7 @@ export function StoreView({
   const count = itemCount(lines)
   const hints = lines.flatMap((l) => {
     const h = price.hint(l, l.quantity)
-    return h ? [{ id: l.id, text: `${l.name}: ${h.charAt(0).toLowerCase()}${h.slice(1)}` }] : []
+    return h ? [{ id: l.key, text: `${l.name}: ${h.charAt(0).toLowerCase()}${h.slice(1)}` }] : []
   })
   const [checkout, setCheckout] = React.useState(false)
   const [done, setDone] = React.useState<Done | null>(null)

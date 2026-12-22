@@ -6,6 +6,12 @@ import { allowsDecimals, formatQuantity, lineTotal, roundQuantity, SALE_UNIT_INF
 import { promoActive, promoBadge, promoHint, type PromoRule } from "@/lib/promotions"
 import { cn } from "@/lib/utils"
 import type { StoreProduct } from "@/server/store-page"
+import { readCartKey } from "@/lib/addons"
+
+/** Cuánto lleva de un producto, sumando sus líneas con distintos agregados. */
+export const inCart = (cart: Record<string, number>, productId: string) =>
+  Object.entries(cart).reduce((s, [key, n]) => s + (readCartKey(key).productId === productId ? n : 0), 0)
+const linesOf = (cart: Record<string, number>, productId: string) => Object.keys(cart).filter((key) => readCartKey(key).productId === productId).length
 
 /** Lo que se ve como una sola ficha: un producto, o todas las variantes (tallas, colores, sabores) de uno. */
 export type StoreItem = { key: string; name: string; category: string | null; options: StoreProduct[] }
@@ -130,7 +136,8 @@ export type CatalogProps = {
   view: "fotos" | "carta"
   price: Pricing
   cart: Record<string, number>
-  onChange: (p: StoreProduct, n: number) => void
+  /** `key`: la línea del carro (el producto con sus agregados). Sin ella, el producto solo. */
+  onChange: (p: StoreProduct, n: number, key?: string) => void
   onOpen: (item: StoreItem) => void
   /** La primera sección carga sus fotos de inmediato. */
   eager?: boolean
@@ -139,9 +146,9 @@ export type CatalogProps = {
 /** Agregar directo, o abrir la ficha si hay que elegir la variante o el peso. */
 function AddButton({ item, cart, onChange, onOpen, floating }: Pick<CatalogProps, "cart" | "onChange" | "onOpen"> & { item: StoreItem; floating?: boolean }) {
   const p = item.options[0]
-  const inCart = item.options.reduce((s, o) => s + (cart[o.id] ? 1 : 0), 0)
-  if (item.options.length === 1 && cart[p.id]) return <Stepper product={p} quantity={cart[p.id]} onChange={(n) => onChange(p, n)} className={floating ? "absolute inset-x-2 bottom-2 shadow-md" : "w-28"} />
-  const choose = item.options.length > 1 || allowsDecimals(p.unit)
+  const lines = item.options.reduce((s, o) => s + linesOf(cart, o.id), 0)
+  const choose = item.options.length > 1 || allowsDecimals(p.unit) || p.addons.length > 0
+  if (!choose && cart[p.id]) return <Stepper product={p} quantity={cart[p.id]} onChange={(n) => onChange(p, n)} className={floating ? "absolute inset-x-2 bottom-2 shadow-md" : "w-28"} />
   return (
     <button
       type="button"
@@ -152,7 +159,7 @@ function AddButton({ item, cart, onChange, onOpen, floating }: Pick<CatalogProps
         floating && "absolute right-2 bottom-2 shadow-md",
       )}
     >
-      {inCart ? <span className="tabular text-sm font-semibold">{inCart}</span> : <Plus className="size-5" />}
+      {lines ? <span className="tabular text-sm font-semibold">{lines}</span> : <Plus className="size-5" />}
     </button>
   )
 }
@@ -164,7 +171,7 @@ export function Catalog({ items, view, price, cart, onChange, onOpen, eager }: C
         {items.map((item) => {
           const p = item.options[0]
           const badge = price.badge(p)
-          const hint = price.hint(p, cart[p.id] ?? 0)
+          const hint = price.hint(p, inCart(cart, p.id))
           const photo = item.options.find((o) => o.photos.length)?.photos[0]
           return (
             <li key={item.key} className="flex items-start gap-3 border-b py-3.5">
@@ -192,7 +199,7 @@ export function Catalog({ items, view, price, cart, onChange, onOpen, eager }: C
       {items.map((item, i) => {
         const p = item.options[0]
         const badge = price.badge(p)
-        const hint = price.hint(p, cart[p.id] ?? 0)
+        const hint = price.hint(p, inCart(cart, p.id))
         return (
           <li key={item.key} className="flex flex-col">
             <div className="relative">
@@ -215,19 +222,20 @@ export function Catalog({ items, view, price, cart, onChange, onOpen, eager }: C
   )
 }
 
-export type CartLine = StoreProduct & { quantity: number }
+/** Una línea del pedido: el producto (con sus agregados en el nombre y el precio) y cuánto lleva. */
+export type CartLine = StoreProduct & { quantity: number; key: string; addonIds: string[] }
 
 /** Lo que lleva el pedido, con sus cantidades para corregir. */
-export function CartLines({ lines, money, onChange }: { lines: CartLine[]; money: Pricing["money"]; onChange: (p: StoreProduct, n: number) => void }) {
+export function CartLines({ lines, money, onChange }: { lines: CartLine[]; money: Pricing["money"]; onChange: (p: StoreProduct, n: number, key?: string) => void }) {
   return (
     <ul className="divide-y">
       {lines.map((l) => (
-        <li key={l.id} className="flex items-center gap-3 py-3">
+        <li key={l.key} className="flex items-center gap-3 py-3">
           <span className="min-w-0 flex-1">
             <span className="block text-sm leading-snug">{l.name}</span>
             <span className="tabular text-sm font-semibold">{money(lineTotal(l.quantity, l.price))}</span>
           </span>
-          <Stepper product={l} quantity={l.quantity} onChange={(n) => onChange(l, n)} className="w-30" />
+          <Stepper product={l} quantity={l.quantity} onChange={(n) => onChange(l, n, l.key)} className="w-30" />
         </li>
       ))}
     </ul>

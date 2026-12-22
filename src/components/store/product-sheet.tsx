@@ -5,7 +5,8 @@ import { Check, Share2, X } from "lucide-react"
 import { allowsDecimals, formatQuantity, lineTotal } from "@/lib/units"
 import { cn } from "@/lib/utils"
 import type { StoreProduct } from "@/server/store-page"
-import { perUnit, Stepper, StorePhoto, type Pricing, type StoreItem } from "@/components/store/store-catalog"
+import { inCart, perUnit, Stepper, StorePhoto, type Pricing, type StoreItem } from "@/components/store/store-catalog"
+import { addonRule, cartKey, pickAddons } from "@/lib/addons"
 
 /** "Usos" o "Beneficios": un punto por cada línea que escribió el negocio. */
 function SheetList({ title, text }: { title: string; text: string }) {
@@ -76,13 +77,13 @@ export function ProductSheet({
   startAt: string | null
   price: Pricing
   cart: Record<string, number>
-  onChange: (p: StoreProduct, n: number) => void
+  onChange: (p: StoreProduct, n: number, key?: string) => void
   /** Al cambiar de variante, para que la dirección de la página la recuerde. */
   onSelect: (p: StoreProduct) => void
   onShare: (p: StoreProduct) => void
   onClose: () => void
 }) {
-  const [id, setId] = React.useState(() => item.options.find((o) => o.id === startAt)?.id ?? item.options.find((o) => cart[o.id])?.id ?? item.options[0].id)
+  const [id, setId] = React.useState(() => item.options.find((o) => o.id === startAt)?.id ?? item.options.find((o) => inCart(cart, o.id))?.id ?? item.options[0].id)
   const p = item.options.find((o) => o.id === id) ?? item.options[0]
   const panel = React.useRef<HTMLDivElement>(null)
   const closeRef = React.useRef<HTMLButtonElement>(null)
@@ -113,7 +114,30 @@ export function ProductSheet({
   }, [])
 
   const photos = p.photos.length ? p.photos : (item.options.find((o) => o.photos.length)?.photos ?? [])
-  const n = cart[p.id] ?? 0
+  // Agregados: lo elegido arma la línea del carro (el mismo producto con otros agregados es otra línea).
+  const [chosen, setChosen] = React.useState<string[]>([])
+  const [needs, setNeeds] = React.useState<string | null>(null)
+  const choice = pickAddons(p.addons, chosen)
+  const ready = !("error" in choice)
+  const extra = ready ? choice.extra : p.addons.flatMap((g) => g.options).reduce((s, o) => s + (chosen.includes(o.id) ? o.price : 0), 0)
+  const key = ready ? cartKey(p.id, choice.ids) : null
+  const n = key ? (cart[key] ?? 0) : 0
+  const room = p.max - (inCart(cart, p.id) - n)
+  const toggle = (groupId: string, optionId: string) => {
+    const g = p.addons.find((x) => x.id === groupId)!
+    const mine = g.options.map((o) => o.id)
+    setNeeds(null)
+    setChosen((c) => {
+      if (c.includes(optionId)) return c.filter((x) => x !== optionId)
+      // Si el grupo es de una sola opción, la nueva reemplaza a la anterior.
+      if (g.max === 1) return [...c.filter((x) => !mine.includes(x)), optionId]
+      return c.filter((x) => mine.includes(x)).length >= g.max ? c : [...c, optionId]
+    })
+  }
+  const add = (q: number) => {
+    if (!key) return setNeeds("error" in choice ? choice.error : null)
+    onChange(p, Math.min(q, room), key)
+  }
   const off = price.sale(p)
   const badge = price.badge(p)
   const hint = price.hint(p, n)
@@ -144,7 +168,7 @@ export function ProductSheet({
                   {item.name}
                 </h2>
                 <p className="tabular mt-2 text-xl font-semibold">
-                  {price.money(off ?? p.price)}
+                  {price.money((off ?? p.price) + extra)}
                   <span className="text-base font-normal text-muted-foreground">{perUnit(p.unit)}</span>
                   {off !== null ? <s className="ml-2 text-base font-normal text-muted-foreground">{price.money(p.price)}</s> : null}
                   {badge ? <span className="ml-2 bg-[var(--brand)] px-2 py-1 align-middle text-sm text-[var(--brand-foreground)]">{badge}</span> : null}
@@ -163,6 +187,7 @@ export function ProductSheet({
                         aria-pressed={o.id === p.id}
                         onClick={() => {
                           setId(o.id)
+                          setChosen([])
                           onSelect(o)
                         }}
                         className={cn("min-h-10 rounded-md border px-3.5 py-2 text-sm", o.id === p.id ? "border-primary font-semibold ring-1 ring-primary" : "hover:border-foreground/40")}
@@ -175,14 +200,37 @@ export function ProductSheet({
                 </fieldset>
               ) : null}
 
+              {p.addons.map((g) => (
+                <fieldset key={g.id}>
+                  <legend className="mb-2 flex w-full items-baseline justify-between gap-3 text-sm">
+                    <span className="font-semibold">{g.name}</span>
+                    <span className={cn("text-muted-foreground", g.min > 0 && "font-medium text-foreground")}>{addonRule(g)}</span>
+                  </legend>
+                  <div className="divide-y border-y">
+                    {g.options.map((o) => {
+                      const on = chosen.includes(o.id)
+                      return (
+                        <button key={o.id} type="button" role={g.max === 1 ? "radio" : "checkbox"} aria-checked={on} onClick={() => toggle(g.id, o.id)} className="flex min-h-12 w-full items-center gap-3 py-2 text-left text-[15px]">
+                          <span className={cn("flex size-5 shrink-0 items-center justify-center border-2", g.max === 1 ? "rounded-full" : "rounded-[4px]", on ? "border-[var(--brand)] bg-[var(--brand)] text-[var(--brand-foreground)]" : "border-muted-foreground/50")}>
+                            {on ? <Check className="size-3.5" strokeWidth={3} /> : null}
+                          </span>
+                          <span className="min-w-0 flex-1">{o.name}</span>
+                          {o.price ? <span className="tabular text-muted-foreground">+{price.money(o.price)}</span> : null}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </fieldset>
+              ))}
+
               {byWeight ? (
                 <fieldset>
                   <legend className="mb-2 text-sm font-semibold">¿Cuánto quieres?</legend>
                   <div className="flex flex-wrap gap-2">
                     {amounts.map((w) => (
-                      <button key={w} type="button" aria-pressed={n === w} onClick={() => onChange(p, w)} className={cn("min-h-10 rounded-md border px-3.5 py-2 text-left text-sm", n === w ? "border-primary font-semibold ring-1 ring-primary" : "hover:border-foreground/40")}>
+                      <button key={w} type="button" aria-pressed={n === w} onClick={() => add(w)} className={cn("min-h-10 rounded-md border px-3.5 py-2 text-left text-sm", n === w ? "border-primary font-semibold ring-1 ring-primary" : "hover:border-foreground/40")}>
                         {w < 1 && p.unit === "kg" ? `${w * 1000} g` : formatQuantity(w, p.unit)}
-                        <span className="tabular ml-1.5 font-normal text-muted-foreground">{price.money(lineTotal(w, p.price))}</span>
+                        <span className="tabular ml-1.5 font-normal text-muted-foreground">{price.money(lineTotal(w, p.price + extra))}</span>
                       </button>
                     ))}
                   </div>
@@ -195,16 +243,21 @@ export function ProductSheet({
               {p.max <= 5 ? <p className="text-sm font-medium text-warning">{!byWeight && p.max === 1 ? "Queda la última unidad" : `Quedan ${formatQuantity(p.max, p.unit)}${byWeight ? "" : " unidades"}`}</p> : null}
             </div>
             <div className="sticky bottom-0 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              {needs ? (
+                <p role="alert" className="mb-3 text-sm font-medium text-destructive">
+                  {needs}
+                </p>
+              ) : null}
               {n ? (
                 <div className="flex gap-3">
-                  <Stepper product={p} quantity={n} onChange={(q) => onChange(p, q)} className="h-12 flex-1" />
+                  <Stepper product={{ ...p, max: room }} quantity={n} onChange={(q) => onChange(p, q, key!)} className="h-12 flex-1" />
                   <button type="button" onClick={onClose} className="h-12 flex-1 rounded-md border border-foreground font-semibold">
                     Seguir comprando
                   </button>
                 </div>
               ) : (
-                <button type="button" className={cta} onClick={() => onChange(p, byWeight ? Math.min(p.max, amounts.includes(1) ? 1 : (amounts[0] ?? p.max)) : 1)}>
-                  Agregar al pedido
+                <button type="button" className={cn(cta, room <= 0 && "opacity-50")} disabled={room <= 0} onClick={() => add(byWeight ? (amounts.includes(1) ? 1 : (amounts[0] ?? p.max)) : 1)}>
+                  {room <= 0 ? "Ya tienes todo lo que queda" : "Agregar al pedido"}
                 </button>
               )}
             </div>

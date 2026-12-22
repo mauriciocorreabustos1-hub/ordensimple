@@ -183,6 +183,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
       "Con tu marca: portada, color, letra y secciones a tu gusto, y ves cada cambio al instante",
       "El cliente arma su pedido y te lo manda por WhatsApp, ordenado y con emojis",
       "Retiro en el local o despacho por zonas, con su costo y compra mínima",
+      "Agregados por producto: tu cliente elige “sin cebolla” o “extra queso”, con su precio",
       "Los precios salen de tu sistema: nadie los puede cambiar",
       "Pedidos web: lo registras como venta (o comanda) con un toque",
       "Aviso al celular apenas entra un pedido",

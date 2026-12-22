@@ -10,6 +10,7 @@ import { allowsDecimals } from "@/lib/units"
 import { bookableDays, bookableServices, bookableStaff, getBookableBusiness } from "@/server/booking"
 import { storePayRule } from "@/server/mp-marketplace"
 import { activePromotions } from "@/server/sale-core"
+import { readAddons } from "@/lib/addons"
 
 const SELECT = {
   id: true,
@@ -57,7 +58,7 @@ export async function getStoreData(b: { id: string; name: string; currency: stri
   const [products, promotions, coupons, payRule, best, services, staff] = await Promise.all([
     db.product.findMany({
       where: { businessId: b.id, ...FOR_SALE, OR: [{ trackStock: false }, { stock: { gt: 0 } }, { comboItems: { some: {} } }] },
-      select: { id: true, name: true, description: true, uses: true, benefits: true, price: true, saleUnit: true, stock: true, trackStock: true, comboItems: COMBO_STOCK, imageUrl: true, gallery: true, categoryId: true, category: { select: { name: true } }, variantGroup: true, variantName: true },
+      select: { id: true, name: true, description: true, uses: true, benefits: true, price: true, saleUnit: true, stock: true, trackStock: true, comboItems: COMBO_STOCK, imageUrl: true, gallery: true, categoryId: true, category: { select: { name: true } }, variantGroup: true, variantName: true, addons: true },
       orderBy: [{ category: { name: "asc" } }, { name: "asc" }],
       take: 500,
     }),
@@ -91,6 +92,7 @@ export async function getStoreData(b: { id: string; name: string; currency: stri
           benefits: p.benefits,
           group: p.variantGroup && p.variantName ? p.variantGroup : null,
           variant: p.variantName,
+          addons: readAddons(p.addons),
         },
       ]
     }).filter((p) => p.max > 0),

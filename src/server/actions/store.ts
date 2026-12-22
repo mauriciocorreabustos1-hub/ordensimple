@@ -30,6 +30,7 @@ import { parseImageDataUrl } from "@/lib/image-data"
 import { deletePhoto, isOurPhoto, photosConfigured } from "@/server/product-photos"
 import { deliveryProblem, minimumFor, readStoreConfig, storeOpen, zoneFee } from "@/lib/store-config"
 import { allowsDecimals, lineTotal, validQuantity } from "@/lib/units"
+import { cartKey, pickAddons, readAddons, withAddons } from "@/lib/addons"
 
 const PRO_ONLY = "La tienda online es parte del plan Pro."
 
@@ -167,21 +168,32 @@ export async function createWebOrder(input: WebOrderInput): Promise<ActionResult
     const opening = storeOpen(config.hours, new Date(), business.timezone)
     if (!table && opening && !opening.open && !config.ordersWhenClosed) return { ok: false, message: `Ahora no se reciben pedidos. ${opening.label}.` }
     const ids = [...new Set(items.map((i) => i.productId))]
-    if (ids.length !== items.length) return { ok: false, message: "Hay productos repetidos en el pedido." }
+    // El mismo producto puede ir en varias líneas, cada una con agregados distintos.
+    if (new Set(items.map((i) => cartKey(i.productId, [...(i.addons ?? [])].sort()))).size !== items.length) return { ok: false, message: "Hay productos repetidos en el pedido." }
     const products = await db.product.findMany({
       where: { businessId: business.id, id: { in: ids }, active: true, isService: false, price: { gt: 0 } },
-      select: { id: true, name: true, price: true, saleUnit: true, stock: true, trackStock: true, comboItems: COMBO_STOCK },
+      select: { id: true, name: true, price: true, saleUnit: true, stock: true, trackStock: true, comboItems: COMBO_STOCK, addons: true },
     })
     const byId = new Map(products.map((p) => [p.id, p]))
-    const lines = items.map((i) => ({ product: byId.get(i.productId), quantity: i.quantity }))
-    if (lines.some((l) => !l.product)) return { ok: false, message: "Un producto ya no está disponible. Recarga la página." }
+    if (items.some((i) => !byId.has(i.productId))) return { ok: false, message: "Un producto ya no está disponible. Recarga la página." }
+    // Los agregados se revisan contra lo guardado en el producto, y su precio sale de ahí (no del navegador).
+    const lines = []
+    for (const i of items) {
+      const product = byId.get(i.productId)!
+      const choice = pickAddons(readAddons(product.addons), i.addons ?? [])
+      if ("error" in choice) return { ok: false, message: `${product.name}: ${choice.error}` }
+      lines.push({ product, quantity: i.quantity, choice })
+    }
     const odd = lines.find((l) => !validQuantity(l.quantity, l.product!.saleUnit))
     if (odd) return { ok: false, message: `Revisa la cantidad de ${odd.product!.name}.` }
-    const short = lines.find((l) => (availableStock(l.product!) ?? Infinity) < l.quantity)
+    // El stock se cuenta por producto, aunque vaya en varias líneas con distintos agregados.
+    const wanted = new Map<string, number>()
+    for (const l of lines) wanted.set(l.product.id, (wanted.get(l.product.id) ?? 0) + l.quantity)
+    const short = lines.find((l) => (availableStock(l.product) ?? Infinity) < wanted.get(l.product.id)!)
     if (short) {
       return { ok: false, message: `De ${short.product!.name} quedan ${availableStock(short.product!)}. Ajusta la cantidad.` }
     }
-    const orderItems = lines.map((l) => ({ productId: l.product!.id, name: l.product!.name, quantity: l.quantity, unitPrice: l.product!.price, unit: l.product!.saleUnit }))
+    const orderItems = lines.map((l) => ({ productId: l.product.id, name: withAddons(l.product.name, l.choice.label).slice(0, 120), quantity: l.quantity, unitPrice: l.product.price + l.choice.extra, unit: l.product.saleUnit }))
     const subtotal = orderItems.reduce((s, i) => s + lineTotal(i.quantity, i.unitPrice), 0)
     if (subtotal > MAX_TOTAL) return { ok: false, message: "El pedido es demasiado grande." }
     // Promociones de la tienda y cupón: siempre se calculan aquí, nunca se confía en lo que manda el navegador.

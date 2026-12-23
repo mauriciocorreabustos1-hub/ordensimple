@@ -32,9 +32,9 @@ export function StructuredData() {
         contactPoint: { "@type": "ContactPoint", telephone: WHATSAPP.phone, contactType: "customer service", availableLanguage: "es", areaServed: "CL" },
         areaServed: "CL",
         sameAs: SOCIAL_LINKS.map((s) => s.href),
-        parentOrganization: { "@id": `${ORFEX_URL}/#organization` },
+        parentOrganization: { "@id": `${ORFEX_URL}/#org` },
       },
-      { "@type": "Organization", "@id": `${ORFEX_URL}/#organization`, name: "Orfex Group", url: ORFEX_URL, subOrganization: { "@id": `${url}/#organization` } },
+      { "@type": "Organization", "@id": `${ORFEX_URL}/#org`, name: "Orfex Group", url: ORFEX_URL, subOrganization: { "@id": `${url}/#organization` } },
       {
         "@type": "SoftwareApplication",
         "@id": `${url}/#software`,

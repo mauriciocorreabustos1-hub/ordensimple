@@ -116,7 +116,7 @@ export function vatCredit(d: Figures & { source: string; inRcv: boolean; rcvTota
   if (!t) return { state: "revisar", text: "Falta saber qué documento es." }
   if (d.type === 45 || d.type === 46) return { state: "revisar", text: "Es una factura de compra: su IVA lo revisa tu contador y aquí no se descuenta." }
   if (!t.credit) return { state: "no", text: `Una ${t.label.toLowerCase()} no permite descontar IVA.` }
-  if (d.noVat) return { state: "no", text: `Decidiste no descontarlo: ${(NO_VAT[d.noVat] ?? NO_VAT.otro).toLowerCase()}.` }
+  if (d.noVat) return { state: "no", text: `Decidiste no descontarlo: ${(Object.hasOwn(NO_VAT, d.noVat) ? NO_VAT[d.noVat] : NO_VAT.otro).toLowerCase()}.` }
   if (!d.vat) return { state: "no", text: d.vatLost ? "El registro del SII lo marca como no recuperable." : "El documento no trae IVA." }
   if (issueMonth && !taxPeriods(issueMonth).includes(d.period)) return { state: "revisar", text: "El mes tributario está fuera de plazo: es el de emisión o uno de los dos siguientes." }
   if (!isVerified(d)) return { state: "revisar", text: "Falta confirmarlo con su XML o con el registro del SII." }

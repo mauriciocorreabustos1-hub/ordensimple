@@ -324,7 +324,7 @@ describe("acciones", { concurrency: false }, () => {
 
     // Sin derecho a descontar: todo es costo y no suma IVA.
     const car = await up(dte({ folio: 802, date: "2026-10-05", net: 10_000, vat: 1900 }))
-    assert.equal((await actions.saveFiscalVat(car.id!, { period: "2026-10", noVat: "inventado" })).ok, false)
+    for (const noVat of ["inventado", "constructor", "toString", "__proto__"]) assert.equal((await actions.saveFiscalVat(car.id!, { period: "2026-10", noVat })).ok, false, noVat)
     assert.ok((await actions.saveFiscalVat(car.id!, { period: "2026-10", noVat: "auto" })).ok)
     assert.ok((await actions.approveFiscalDocument(car.id!, { mode: "PAID", items: [] })).ok)
     const e = await db.taxDocument.findUniqueOrThrow({ where: { id: car.id }, include: { expense: true } })

@@ -12,7 +12,7 @@ export const fiscalSettingsSchema = z.object({
 /** Corregir a mano lo que se leyó de una imagen. */
 export const fiscalDocSchema = z.object({
   direction: z.enum(["PURCHASE", "SALE"]),
-  type: z.number().int().refine((t) => t in DOC_TYPES, "Elige el tipo"),
+  type: z.number().int().refine((t) => Object.hasOwn(DOC_TYPES, t), "Elige el tipo"),
   folio: z.string().trim().regex(/^\d{1,10}$/, "Solo números"),
   partyRut: rutField.optional(),
   partyName: optionalText(100),
@@ -66,5 +66,5 @@ export const fiscalItemsSchema = z
 export type FiscalItemInput = z.input<typeof fiscalItemsSchema>[number]
 
 export const monthKey = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/, "Mes inválido")
-export const fiscalVatSchema = z.object({ period: monthKey, noVat: z.string().refine((v) => v in NO_VAT, "Elige el motivo").nullable() })
+export const fiscalVatSchema = z.object({ period: monthKey, noVat: z.string().refine((v) => Object.hasOwn(NO_VAT, v), "Elige el motivo").nullable() })
 export const receiptsSchema = z.object({ month: monthKey, receipts: amount, receiptsExempt: amount })

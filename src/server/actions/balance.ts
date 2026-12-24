@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache"
 import { db } from "@/lib/db"
+import { changesText } from "@/lib/activity-areas"
 import { formatMoney, formatNumber } from "@/lib/currency"
 import { dateKeyToUtc } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
@@ -188,8 +189,16 @@ export async function saveLoan(input: LoanInput, id?: string): Promise<ActionRes
       })
       : null
     if (id) {
+      const before = await db.loan.findFirst({ where: { id, businessId: ctx.businessId } })
       const { count } = await db.loan.updateMany({ where: { id, businessId: ctx.businessId }, data })
-      if (!count) return { ok: false, message: "Préstamo no encontrado." }
+      if (!before || !count) return { ok: false, message: "Préstamo no encontrado." }
+      const cuota = (n: number | null) => (n ? formatMoney(n, ctx.currency) : "ninguna")
+      const changes = changesText([
+        ["nombre", before.lender, data.lender],
+        ["deuda", formatMoney(before.balance, ctx.currency), formatMoney(data.balance, ctx.currency)],
+        ["cuota", cuota(before.installment), cuota(data.installment)],
+      ])
+      if (changes) await logActivity(ctx, "finanzas", `Editó el préstamo de ${before.lender}: ${changes}`)
     } else {
       const loan = db.loan.create({ data: { businessId: ctx.businessId, ...data } })
       if (deposit) await db.$transaction([loan, deposit])
@@ -227,6 +236,7 @@ export async function payLoanInstallment(id: string, input: LoanPaymentInput): P
       return count === 1
     })
     if (!paid) return { ok: false, message: "Ese préstamo acaba de cambiar. Recarga la página." }
+    await logActivity(ctx, "finanzas", `Anotó el pago de ${formatMoney(amount, ctx.currency)} del préstamo de ${loan.lender} (${source === "NONE" ? "solo bajó la deuda, sin sacar dinero" : source === "BANK" ? "del banco" : "de la caja"})`)
     return done(source === "NONE" ? "Cuota descontada de lo que debes" : `Cuota pagada. Salió ${source === "BANK" ? "del banco" : "de la caja"}.`)
   } catch (error) {
     return toActionError(error)

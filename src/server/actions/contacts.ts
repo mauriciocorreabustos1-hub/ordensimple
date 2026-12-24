@@ -59,12 +59,18 @@ export async function deleteCustomer(id: string): Promise<ActionResult> {
     // Las ventas se conservan; solo pierden el vínculo con el cliente.
     const customer = await db.customer.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { name: true } })
     if (!customer) return { ok: false, message: "Cliente no encontrado." }
-    // Al borrarlo se pierde su cuenta de fiado: con deuda, solo quien puede borrar ventas.
-    const debt = await getCustomerBalance(ctx.businessId, parsedId.data)
-    if (debt > 0 && !can(ctx.role, "sales:delete")) return { ok: false, message: `${customer.name} debe ${formatMoney(debt, ctx.currency)}. Solo el dueño o un administrador puede eliminar a un cliente con deuda.` }
-    const { count } = await db.customer.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId } })
-    if (count === 0) return { ok: false, message: "Cliente no encontrado." }
-    await logActivity(ctx, "contactos", `Eliminó al cliente ${customer.name}${debt > 0 ? `, que debía ${formatMoney(debt, ctx.currency)}` : ""}`)
+    // Con él se borran sus abonos (plata que entró) y su cuenta de fiado: aunque esté al día, solo quien puede borrar ventas.
+    const [debt, payments] = await Promise.all([
+      getCustomerBalance(ctx.businessId, parsedId.data),
+      db.customerPayment.aggregate({ where: { businessId: ctx.businessId, customerId: parsedId.data }, _sum: { amount: true } }),
+    ])
+    const paid = payments._sum.amount ?? 0
+    // La condición va en el mismo borrado, por si le anotan un fiado o un abono justo ahora.
+    const noCredit = can(ctx.role, "sales:delete") ? {} : { payments: { none: {} }, sales: { none: { paymentMethod: "FIADO" as const } } }
+    const { count } = await db.customer.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId, ...noCredit } })
+    if (count === 0) return { ok: false, message: `${customer.name} tiene fiado o abonos anotados. Solo el dueño o un administrador puede eliminarlo.` }
+    const lost = [debt > 0 ? `debía ${formatMoney(debt, ctx.currency)}` : "", paid > 0 ? `tenía ${formatMoney(paid, ctx.currency)} en abonos` : ""].filter(Boolean).join(" y ")
+    await logActivity(ctx, "contactos", `Eliminó al cliente ${customer.name}${lost ? `, que ${lost}` : ""}`)
   } catch (error) {
     return toActionError(error)
   }

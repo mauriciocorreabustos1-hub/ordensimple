@@ -217,7 +217,9 @@ export async function updateProduct(id: string, input: ProductInput): Promise<Ac
     if ("error" in prepared) return { ok: false, message: prepared.error! }
     const categoryId = await resolveCategory(ctx, categoryName)
     const lots = await db.productLot.count({ where: { productId: current.id, businessId: ctx.businessId, remaining: { gt: 0 } } })
+    let variantsChanged = 0
     await db.$transaction(async (tx) => {
+      variantsChanged = 0
       await tx.product.update({
         where: { id: current.id },
         // Con lotes, el próximo vencimiento lo dan ellos: no se cambia desde aquí.
@@ -226,7 +228,10 @@ export async function updateProduct(id: string, input: ProductInput): Promise<Ac
       const after = { cost: data.cost, price: data.price }
       await recordPriceChange(tx, ctx.businessId, current, after, "Edición", { userId: ctx.user.id })
       if (applyToVariants && current.variantGroup) {
-        const others = await tx.product.findMany({ where: { businessId: ctx.businessId, variantGroup: current.variantGroup, id: { not: current.id } }, select: { id: true, cost: true, price: true } })
+        const others = await tx.product.findMany({ where: { businessId: ctx.businessId, variantGroup: current.variantGroup, id: { not: current.id } }, select: { id: true, cost: true, price: true, wholesalePrice: true, wholesaleMin: true } })
+        const differs = (o: (typeof others)[number]) =>
+          o.price !== data.price || o.cost !== data.cost || (data.wholesalePrice !== undefined && (o.wholesalePrice !== data.wholesalePrice || o.wholesaleMin !== data.wholesaleMin))
+        variantsChanged = others.filter(differs).length
         await tx.product.updateMany({ where: { businessId: ctx.businessId, id: { in: others.map((o) => o.id) } }, data: { ...after, wholesalePrice: data.wholesalePrice, wholesaleMin: data.wholesaleMin } })
         for (const o of others) await recordPriceChange(tx, ctx.businessId, o, after, "Edición", { userId: ctx.user.id })
       }
@@ -255,13 +260,22 @@ export async function updateProduct(id: string, input: ProductInput): Promise<Ac
         })
       }
     })
+    const orNone = (v: number | null | undefined, text: (n: number) => string) => (v ? text(v) : "ninguno")
     const changes = changesText([
       ["nombre", current.name, data.name],
       ["precio", formatMoney(current.price, ctx.currency), formatMoney(data.price, ctx.currency)],
       ["costo", formatMoney(current.cost, ctx.currency), formatMoney(data.cost, ctx.currency)],
+      ...(data.wholesalePrice !== undefined
+        ? ([
+            ["precio por mayor", orNone(current.wholesalePrice, (n) => formatMoney(n, ctx.currency)), orNone(data.wholesalePrice, (n) => formatMoney(n, ctx.currency))],
+            ["mínimo por mayor", orNone(current.wholesaleMin, formatNumber), orNone(data.wholesaleMin, formatNumber)],
+          ] as [string, string, string][])
+        : []),
       ...(data.trackStock ? [["stock", formatNumber(current.stock), formatNumber(data.stock)] as [string, string, string]] : []),
     ])
-    if (changes) await logActivity(ctx, "productos", `Editó ${current.name}: ${changes}`)
+    const variantsText = variantsChanged ? `aplicó su precio (${formatMoney(data.price, ctx.currency)}) y costo (${formatMoney(data.cost, ctx.currency)}) a ${variantsChanged} ${variantsChanged === 1 ? "variante" : "variantes"}` : ""
+    const summary = [changes, variantsText].filter(Boolean).join("; ")
+    if (summary) await logActivity(ctx, "productos", `Editó ${current.name}: ${summary}`)
   } catch (error) {
     if (isUniqueSkuError(error)) return { ok: false, message: "Ese código de barras ya está en otro producto." }
     return toActionError(error)

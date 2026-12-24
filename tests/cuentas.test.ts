@@ -142,6 +142,11 @@ describe("cuentas de un negocio", () => {
     }
     // Ya anotada como gasto: solo baja la deuda.
     ok(await balance.payLoanInstallment(loan.id, { amount: 50_000, source: "NONE" }))
+    assert.equal((await log())[0], "Anotó el pago de $50.000 del préstamo de Banco (solo bajó la deuda, sin sacar dinero)")
+    const { balance: owed } = await db.loan.findUniqueOrThrow({ where: { id: loan.id } })
+    ok(await balance.saveLoan({ lender: "Banco", balance: owed + 1000, installment: 100_000, dueDay }, loan.id))
+    assert.match((await log())[0], /^Editó el préstamo de Banco: deuda de /)
+    ok(await balance.saveLoan({ lender: "Banco", balance: owed, installment: 100_000, dueDay }, loan.id))
     assert.equal((await look()).cash, done.cash)
     for (const w of await db.ownerWithdrawal.findMany({ where: { businessId: id, kind: "LOAN" } })) ok(await balance.deleteWithdrawal(w.id))
     assert.equal((await db.loan.findUniqueOrThrow({ where: { id: loan.id } })).balance, 250_000)
@@ -185,17 +190,33 @@ describe("cuentas de un negocio", () => {
     assert.equal((await listActivity(other, null, 1)).rows.length, 0)
   })
 
-  test("un empleado no puede borrar a un cliente que debe", async () => {
+  test("un empleado no puede borrar a un cliente con fiado o abonos, aunque esté al día", async () => {
     const [sales, contacts] = [await import("@/server/actions/sales"), await import("@/server/actions/contacts")]
     ok(await sales.createQuickSale({ amount: 7000, date: today, paymentMethod: "FIADO", customerName: "Rosa" }))
     const rosa = await db.customer.findFirstOrThrow({ where: { businessId: id, name: "Rosa" } })
     const free = await db.customer.create({ data: { businessId: id, name: "Sin deuda" } })
     await as("EMPLOYEE")
     assert.equal((await contacts.deleteCustomer(rosa.id)).ok, false)
+    await db.customerPayment.create({ data: { businessId: id, customerId: rosa.id, amount: 7000 } })
+    assert.equal((await contacts.deleteCustomer(rosa.id)).ok, false, "al día, pero sus abonos son plata que entró")
+    assert.equal(await db.customerPayment.count({ where: { customerId: rosa.id } }), 1)
+    await db.customerPayment.updateMany({ where: { customerId: rosa.id }, data: { amount: 2000 } })
     ok(await contacts.deleteCustomer(free.id))
     await as()
     ok(await contacts.deleteCustomer(rosa.id))
-    assert.equal((await log())[0], "Eliminó al cliente Rosa, que debía $7.000")
+    assert.equal((await log())[0], "Eliminó al cliente Rosa, que debía $5.000 y tenía $2.000 en abonos")
+  })
+
+  test("el precio por mayor y los precios aplicados a las variantes quedan en el historial", async () => {
+    const { updateProduct } = await import("@/server/actions/products")
+    const variantGroup = `g-${tag}`
+    const make = (name: string, price: number) => db.product.create({ data: { businessId: id, name, cost: 500, price, variantGroup } })
+    const [a] = [await make("Polera S", 1000), await make("Polera M", 900), await make("Polera L", 1000)]
+    const input = { name: "Polera S", cost: 500, price: 1000, stock: 0, minStock: 0, saleUnit: "u", trackStock: false, active: true } as unknown as Parameters<typeof updateProduct>[1]
+    ok(await updateProduct(a.id, { ...input, applyToVariants: true }))
+    assert.equal((await log())[0], "Editó Polera S: aplicó su precio ($1.000) y costo ($500) a 1 variante")
+    ok(await updateProduct(a.id, { ...input, wholesalePrice: 800, wholesaleMin: 6 }))
+    assert.equal((await log())[0], "Editó Polera S: precio por mayor de ninguno a $800, mínimo por mayor de ninguno a 6")
   })
 
   test("los avisos son de cada persona y negocio, se ven una vez como nuevos y no salen como anuncio", async () => {

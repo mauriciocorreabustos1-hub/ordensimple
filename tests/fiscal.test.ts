@@ -9,6 +9,7 @@ import { gzipSync } from "node:zlib"
 import { db } from "@/lib/db"
 import { parseDteXml, parseStamp } from "@/lib/dte"
 import { checkDocument, docKey, expenseFigures, fiscalTotals, lineCosts, matchProduct, orient, splitTotal, surePairs, type Checkable } from "@/lib/fiscal"
+import { parseInvoiceText } from "@/lib/pdf-invoice"
 import { BILLING_ENABLED } from "@/lib/plans"
 import { parseRcv } from "@/lib/rcv"
 import { can, type Permission } from "@/lib/roles"
@@ -35,7 +36,54 @@ const HEAD = "Nro;Tipo Doc;Tipo Compra;RUT Proveedor;Razon Social;Folio;Fecha Do
 const rcv = (rows: string[]) => Buffer.from([HEAD, ...rows].join("\r\n") + "\r\n", "latin1")
 const rcvName = "RCV_COMPRA_REGISTRO_76086428-5_202611.csv"
 
+const pdfText = `MOLINOS DEL SUR S.A.\tR.U.T.: 96.790.240-3
+Giro: Molienda de trigo\tFACTURA ELECTRÓNICA
+AV. MATTA N° 500, Santiago\tNº 1.234
+S.I.I. - SANTIAGO CENTRO
+Señor(es): Panadería La Espiga\tFecha Emisión: 2 de Diciembre de 2026
+R.U.T.: 76.086.428-5\tVencimiento: 01/01/2027
+Descripción\tCantidad\tPrecio\tTotal
+Harina 25 kg\t4\t20.000\t80.000
+Total ítems: 1
+MONTO NETO\t$ 80.000
+I.V.A. 19%\t$ 15.200
+TOTAL\t$ 95.200
+Timbre Electrónico SII
+Res. 80 de 22-08-2014`
+
 describe("lectores", () => {
+  test("PDF: toma lo rotulado y las cifras solo si cuadran", () => {
+    const d = parseInvoiceText(pdfText, OWN)!
+    assert.deepEqual([d.type, d.folio, d.issuerRut, d.receiverRut, d.date, d.dueDate], [33, "1234", SUP, OWN, "2026-12-02", "2027-01-01"])
+    assert.deepEqual([d.issuerName, d.receiverName, d.net, d.exempt, d.vat, d.total, d.notes], ["MOLINOS DEL SUR S.A.", "Panadería La Espiga", 80_000, 0, 15_200, 95_200, []])
+    // El timbre manda: si el texto no cuadra con su total, se calcula y se avisa.
+    const stamp = parseStamp(`<TED><DD><RE>${SUP}</RE><TD>33</TD><F>1234</F><FE>2026-12-03</FE><RR>${OWN}</RR><RSR>LA ESPIGA</RSR><MNT>119000</MNT></DD></TED>`)
+    const s = parseInvoiceText(pdfText, OWN, stamp)!
+    assert.deepEqual([s.date, s.net, s.vat, s.total, s.notes.length], ["2026-12-03", 100_000, 19_000, 119_000, 1])
+    assert.equal(parseInvoiceText("Cotización N° 5\nTotal $ 10.000", OWN), null)
+  })
+
+  test("PDF: otros diseños, ventas propias, notas, exentas y totales en tabla", () => {
+    const table = parseInvoiceText(`R.U.T.: 96790240-3\nFACTURA ELECTRONICA\nN° 77\nComercial Sur Ltda.\nCLIENTE: Mi Negocio\tRUT: 76086428-5\nFECHA EMISION\tFECHA VENCIMIENTO\n05-11-2026\t05-12-2026\nNETO\tEXENTO\tIVA\tTOTAL\n10.000\t500\t1.900\t12.400`, OWN)!
+    assert.deepEqual([table.folio, table.issuerName, table.date, table.dueDate, table.net, table.exempt, table.vat, table.total], ["77", "Comercial Sur Ltda.", "2026-11-05", "2026-12-05", 10_000, 500, 1900, 12_400])
+    const fuel = parseInvoiceText(`RUT 96.790.240-3\nFACTURA ELECTRÓNICA\nFOLIO: 9\nFecha: 05-Nov-2026\nRUT: 76.086.428-5\nNeto $10.000  IVA (19%) $1.900  Impuesto específico $3.000  Total $14.900`, OWN)!
+    assert.deepEqual([fuel.folio, fuel.date, fuel.net, fuel.vat, fuel.otherTax, fuel.total], ["9", "2026-11-05", 10_000, 1900, 3000, 14_900])
+    const sale = parseInvoiceText(pdfText.replace("96.790.240-3", "@").replace("76.086.428-5", "96.790.240-3").replace("@", "76.086.428-5"), OWN)!
+    assert.deepEqual([sale.issuerRut, sale.receiverRut, orient(sale, OWN)?.direction], [OWN, SUP, "SALE"])
+    const note = parseInvoiceText(`RUT 96.790.240-3\nNOTA DE CRÉDITO ELECTRÓNICA\nN° 12\nFecha emisión 2026-11-20\nRUT 76.086.428-5\nReferencia: Factura Electrónica N° 1234 del 2026-11-02\nNeto 1.000\nIVA 190\nTotal 1.190`, OWN)!
+    assert.deepEqual([note.type, note.folio, note.refType, note.refFolio, note.date, note.total], [61, "12", 33, "1234", "2026-11-20", 1190])
+    const exempt = parseInvoiceText(`RUT 96.790.240-3\nFACTURA NO AFECTA O EXENTA ELECTRÓNICA\nN° 3\nTotal $ 45.000`, OWN)!
+    assert.deepEqual([exempt.type, exempt.exempt, exempt.vat, exempt.total, exempt.date], [34, 45_000, 0, 45_000, null])
+    const guide = parseInvoiceText("RUT 96.790.240-3\nGUÍA DE DESPACHO ELECTRÓNICA\nN° 8", OWN)!
+    assert.deepEqual([guide.type, guide.notes.length], [null, 1])
+  })
+
+  test("PDF: un texto enorme o torcido no cuelga la lectura", () => {
+    const from = performance.now()
+    for (const s of ["N ".repeat(30_000), "1.111".repeat(12_000), "TOTAL ".repeat(10_000), "FACTURA ELECTRONICA N° ".repeat(2600), ("FACTURA ELECTRONICA\t" + "9".repeat(380) + "\n").repeat(150)]) parseInvoiceText(s, OWN)
+    assert.ok(performance.now() - from < 1500)
+  })
+
   test("RUT: revisa el dígito y lo escribe siempre igual", () => {
     assert.equal(parseRut("76.086.428-5"), OWN)
     assert.equal(parseRut("076086428-5"), OWN)
@@ -298,6 +346,21 @@ describe("acciones", { concurrency: false }, () => {
     assert.deepEqual([paid.reduce((s, e) => s + e.amount, 0), paid.reduce((s, e) => s + e.specificTax, 0)], [13_710, 3000])
     const month = await queries.getFiscalMonth(A, "2026-11", TZ)
     assert.equal(month.looseExpenses.count, 0, "los abonos de una factura con documento no cuentan como sueltos")
+  })
+
+  test("PDF: se llena solo, queda por confirmar y el XML después lo completa sin repetirlo", async () => {
+    const own = pdfText.replace("1.234", "9.001")
+    const pdf = Buffer.from("%PDF-1.4 factura 9001")
+    const a = await fiscal.importFile(ctx, "factura.pdf", pdf, null, own)
+    assert.deepEqual([a.created, a.warning], [1, undefined])
+    const d = (await queries.getFiscalDocument(A, a.id!, TZ))!
+    assert.deepEqual([d.doc.source, d.doc.folio, d.doc.partyRut, d.doc.total, d.verified, d.credit?.state], ["pdf", "9001", SUP, 95_200, false, "revisar"])
+    assert.equal((await fiscal.importFile(ctx, "factura.pdf", pdf, null, own)).duplicates, 1)
+    const x = await up(dte({ folio: 9001, date: "2026-12-02", net: 80_000, vat: 15_200, items: item("Harina", 4, 80_000) }))
+    assert.deepEqual([x.updated, x.id], [1, a.id])
+    assert.deepEqual([(await queries.getFiscalDocument(A, a.id!, TZ))!.verified, await db.taxDocument.count({ where: { businessId: A, folio: "9001" } })], [true, 1])
+    // Sin texto ni timbre (escaneado): se guarda y se completa a mano, como antes.
+    assert.match((await fiscal.importFile(ctx, "escaneado.pdf", Buffer.from("%PDF-1.4 imagen"), null, "")).warning ?? "", /Completa los datos/)
   })
 
   test("mes tributario e IVA: se eligen aparte de la fecha y Resultados los respeta, también con abonos", async () => {

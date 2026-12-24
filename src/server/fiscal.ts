@@ -6,6 +6,7 @@ import { toMonthKey, zonedTimeToUtc } from "@/lib/dates"
 import { parseDteXml, parseStamp } from "@/lib/dte"
 import { DOC_TYPES, docKey, orient, SOURCE_RANK, splitTotal, type FiscalSource, type Oriented, type ParsedDoc } from "@/lib/fiscal"
 import { canUseFeature } from "@/lib/plans"
+import { parseInvoiceText } from "@/lib/pdf-invoice"
 import { parseRcv, RcvError } from "@/lib/rcv"
 import { formatRut, parseRut } from "@/lib/rut"
 import { XmlError, xmlText } from "@/lib/xml"
@@ -16,6 +17,8 @@ import type { BusinessContext } from "@/server/session"
 import { readCsv, SpreadsheetError } from "@/server/spreadsheet"
 
 export const FISCAL_MAX_BYTES = 4 * 1024 * 1024
+/** Una factura trae unos pocos miles de letras. */
+const PDF_TEXT_MAX = 60_000
 export const FILE_KEY = "documentos-tributarios"
 const AI_PER_DAY = 60
 const FILES_PER_HOUR = 300
@@ -177,7 +180,7 @@ function mergeStamp(stamp: ParsedDoc | null, ai: ParsedDoc | null): ParsedDoc {
   return { ...stamp, ...splitTotal(stamp.total), notes: ["El neto y el IVA se calcularon desde el total del timbre. Si la factura trae exento u otros impuestos, corrígelos."] }
 }
 
-export async function importFile(ctx: BusinessContext, name: string, raw: Buffer, stampText?: string | null): Promise<ImportOutcome> {
+export async function importFile(ctx: BusinessContext, name: string, raw: Buffer, stampText?: string | null, pdfText?: string | null): Promise<ImportOutcome> {
   if (!(await allowAttempt(`fiscal:${ctx.businessId}`, FILES_PER_HOUR, 3_600_000))) throw new FiscalError("Subiste muchos archivos seguidos. Espera un momento y sigue.")
   const { rut, aiAccepted } = await fiscalSettings(ctx.businessId)
   if (!rut) throw new FiscalError("Antes de subir documentos, escribe el RUT de tu negocio.")
@@ -253,6 +256,8 @@ export async function importFile(ctx: BusinessContext, name: string, raw: Buffer
 
   const type = (kind as { type: string }).type
   const stamp = stampText ? parseStamp(stampText.slice(0, 5000)) : null
+  // El timbre manda; el texto del PDF agrega lo que el timbre no trae.
+  const text = type === "application/pdf" && pdfText ? parseInvoiceText(pdfText.slice(0, PDF_TEXT_MAX), rut, stamp) : null
   let ai: ParsedDoc | null = null
   let warning: string | undefined
   if (aiConfigured() && aiAccepted) {
@@ -265,15 +270,15 @@ export async function importFile(ctx: BusinessContext, name: string, raw: Buffer
         warning = error.message
       }
     }
-  } else if (!stamp) warning = "Guardamos el archivo. Completa los datos mirando el documento."
-  const doc = mergeStamp(stamp, ai)
+  } else if (!stamp && !text) warning = "Guardamos el archivo. Completa los datos mirando el documento."
+  const doc = !ai && text ? text : mergeStamp(stamp, ai)
   const o = orient(doc, rut)
   if (!o && stamp?.receiverRut) throw new FiscalError(`Ese documento está a nombre del RUT ${formatRut(stamp.receiverRut)}, no del de tu negocio.`)
   // En una imagen el RUT de quien compra puede faltar o leerse mal: se toma como compra y se avisa.
   if (!o && doc.receiverRut) doc.notes = [...doc.notes, `Se leyó a nombre del RUT ${formatRut(doc.receiverRut)}, que no es el de tu negocio. Compruébalo.`]
   const oriented: Oriented = o ?? { direction: "PURCHASE", partyRut: doc.issuerRut, partyName: doc.issuerName }
   const fileId = await store(type)
-  const saved = await saveDocs(ctx, [{ doc, ...oriented, stamped: Boolean(stamp) }], ai ? "ia" : stamp ? "timbre" : "manual", { fileId, fallbackKey: `ARCHIVO:${sha256}` })
+  const saved = await saveDocs(ctx, [{ doc, ...oriented, stamped: Boolean(stamp) }], ai ? "ia" : stamp ? "timbre" : text ? "pdf" : "manual", { fileId, fallbackKey: `ARCHIVO:${sha256}` })
   await dropUnusedFile(ctx.businessId, fileId)
   return { ...saved, skipped: 0, foreign: 0, warning }
 }

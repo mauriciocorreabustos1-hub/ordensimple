@@ -7,6 +7,7 @@ import { AlertTriangle, CheckCircle2, FileUp, Loader2, XCircle } from "lucide-re
 import { Button } from "@/components/ui/button"
 import { dataUrlToBlob } from "@/lib/data-url"
 import { isImageFile, shrinkImage } from "@/lib/image-shrink"
+import { readPdf } from "@/lib/read-pdf"
 import { readStamp } from "@/lib/read-stamp"
 import { cn } from "@/lib/utils"
 
@@ -51,6 +52,11 @@ export function FiscalImport({ aiOn }: { aiOn: boolean }) {
       } else {
         if (file.size > MAX) return { state: "error", text: "Pesa más de 4 MB." }
         body.append("archivo", file)
+        if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+          const pdf = await readPdf(file)
+          if (pdf?.stamp) body.append("timbre", pdf.stamp)
+          if (pdf?.text) body.append("texto", pdf.text.slice(0, 60_000))
+        }
       }
     } catch {
       return { state: "error", text: "No pudimos abrir esa imagen." }
@@ -101,7 +107,7 @@ export function FiscalImport({ aiOn }: { aiOn: boolean }) {
           <p className="font-medium">Sube tus facturas</p>
           <p className="max-w-xl text-sm text-muted-foreground">
             El XML de la factura, el detalle del Registro de Compras y Ventas (CSV) que descargas en sii.cl, un PDF o una foto.
-            {aiOn ? "" : " De las fotos se lee el timbre electrónico; en los PDF completas los datos a mano."}
+            {aiOn ? "" : " De las fotos se lee el timbre electrónico y de los PDF, además, sus cifras. Los productos solo vienen en el XML."}
           </p>
         </div>
         <Button size="lg" className="h-11 shrink-0 px-5" disabled={busy} onClick={() => input.current?.click()}>

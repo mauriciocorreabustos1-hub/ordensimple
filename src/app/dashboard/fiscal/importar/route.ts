@@ -13,14 +13,17 @@ export async function POST(request: Request) {
   const ctx = await requireBusiness()
   if (!can(ctx.role, "suppliers:manage")) return fail("No tienes permiso para subir documentos.", 403)
   if (!fiscalOpen(ctx)) return fail("OrdenFiscal es parte del plan Pro, para negocios de Chile.", 403)
-  if (Number(request.headers.get("content-length") ?? 0) > FISCAL_MAX_BYTES + 64 * 1024) return fail(TOO_BIG, 413)
+  if (Number(request.headers.get("content-length") ?? 0) > FISCAL_MAX_BYTES + 128 * 1024) return fail(TOO_BIG, 413)
   let file: File | null = null
   let stamp: string | null = null
+  let text: string | null = null
   try {
     const form = await request.formData()
     const f = form.get("archivo")
     const t = form.get("timbre")
     file = f instanceof File ? f : null
+    const x = form.get("texto")
+    text = typeof x === "string" ? x : null
     stamp = typeof t === "string" ? t : null
   } catch {
     return fail("No pudimos leer el archivo.", 400)
@@ -28,7 +31,7 @@ export async function POST(request: Request) {
   if (!file || file.size === 0) return fail("Elige un archivo.", 400)
   if (file.size > FISCAL_MAX_BYTES) return fail(TOO_BIG, 413)
   try {
-    const outcome = await importFile(ctx, file.name, Buffer.from(await file.arrayBuffer()), stamp)
+    const outcome = await importFile(ctx, file.name, Buffer.from(await file.arrayBuffer()), stamp, text)
     revalidatePath("/dashboard/fiscal")
     return Response.json(outcome)
   } catch (error) {

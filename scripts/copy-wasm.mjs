@@ -12,3 +12,16 @@ if (!dir) {
   for (const f of fs.readdirSync("public/wasm")) if (f.startsWith("zxing_reader-")) fs.rmSync(`public/wasm/${f}`)
   fs.copyFileSync(`${dir}/dist/reader/zxing_reader.wasm`, `public/wasm/zxing_reader-${version}.wasm`)
 }
+
+// El lector de PDF (OrdenFiscal): su proceso aparte y lo que usa para abrir documentos escaneados.
+const pdf = "node_modules/pdfjs-dist"
+if (!fs.existsSync(`${pdf}/package.json`)) {
+  console.warn("No se encontró pdfjs-dist: las facturas en PDF se completarán a mano.")
+} else {
+  const { version } = JSON.parse(fs.readFileSync(`${pdf}/package.json`, "utf8"))
+  const to = `public/wasm/pdf-${version}`
+  for (const f of fs.readdirSync("public").includes("wasm") ? fs.readdirSync("public/wasm") : []) if (f.startsWith("pdf-")) fs.rmSync(`public/wasm/${f}`, { recursive: true })
+  fs.mkdirSync(to, { recursive: true })
+  fs.copyFileSync(`${pdf}/legacy/build/pdf.worker.min.mjs`, `${to}/pdf.worker.min.mjs`)
+  for (const f of fs.readdirSync(`${pdf}/wasm`)) if (!f.startsWith("quickjs")) fs.copyFileSync(`${pdf}/wasm/${f}`, `${to}/${f}`)
+}

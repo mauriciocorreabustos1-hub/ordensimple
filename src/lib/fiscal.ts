@@ -3,11 +3,11 @@ import { VAT_CL, vatFromGross } from "@/lib/vat"
 // OrdenFiscal: tipos y cuentas. Todo lo que toca impuestos se calcula aquí con reglas fijas; la IA solo transcribe.
 
 export type Direction = "PURCHASE" | "SALE"
-export type FiscalSource = "xml" | "rcv" | "timbre" | "ia" | "manual"
+export type FiscalSource = "xml" | "rcv" | "timbre" | "ia" | "pdf" | "manual"
 
 /** Quién manda si el mismo documento llega por dos lados: el XML, luego el registro del SII y al final lo leído de una imagen. */
-export const SOURCE_RANK: Record<FiscalSource, number> = { manual: 0, ia: 1, timbre: 2, rcv: 3, xml: 4 }
-export const SOURCE_LABEL: Record<FiscalSource, string> = { xml: "XML", rcv: "Registro del SII", timbre: "Timbre electrónico", ia: "Leído con IA", manual: "Escrito a mano" }
+export const SOURCE_RANK: Record<FiscalSource, number> = { manual: 0, pdf: 1, ia: 1, timbre: 2, rcv: 3, xml: 4 }
+export const SOURCE_LABEL: Record<FiscalSource, string> = { xml: "XML", rcv: "Registro del SII", timbre: "Timbre electrónico", ia: "Leído con IA", pdf: "Texto del PDF", manual: "Escrito a mano" }
 
 type DocType = { label: string; /** Da derecho a descontar IVA. */ credit?: boolean; /** Resta (nota de crédito). */ minus?: boolean; exemptOnly?: boolean }
 /** Códigos del SII que puede llevar un documento del registro. */
@@ -177,7 +177,7 @@ export function checkDocument(d: Checkable, now = new Date()): { level: Confiden
     if (![d.net + d.exempt, d.total - d.otherTax, d.total].some((x) => Math.abs(x - sum) <= slack)) warn("Los productos no suman el neto: puede haber un descuento, o falta una línea.")
   }
   for (const n of d.notes) warn(n)
-  if (!isVerified(d) && !issues.length && !d.stamped) warn("Se leyó de una imagen: compara las cifras con el documento.")
+  if (!isVerified(d) && !issues.length && !d.stamped) warn(d.source === "pdf" ? "Se leyó del PDF: compara las cifras con el documento." : "Se leyó de una imagen: compara las cifras con el documento.")
   return { level: issues.some((i) => i.blocks) ? "baja" : issues.length ? "media" : "alta", issues }
 }
 

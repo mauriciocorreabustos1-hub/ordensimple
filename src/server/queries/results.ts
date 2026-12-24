@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { startOfMonth, zonedTimeToUtc } from "@/lib/dates"
 import { buildStatement, EMPTY_PERIOD, vatWithCarry, withoutVatCredit, type RawPeriod } from "@/lib/income-statement"
 import { vatFromGross } from "@/lib/vat"
+import { cardFeesBetween, cardFeesSeries } from "@/server/queries/card-fees"
 
 type ExpenseRow = {
   categoryId: string | null
@@ -14,6 +15,9 @@ type ExpenseRow = {
   specific: bigint | number | null
   withholding: bigint | number | null
 }
+
+/** Lo que se queda la máquina de tarjetas es un gasto, aunque no se anote uno por uno. Sin factura a la vista, no descuenta IVA. */
+export const CARD_FEES = "Comisión máquina de tarjetas"
 
 /** ¿Este gasto descuenta IVA? Solo con factura y si es un gasto que puede traer IVA. */
 const creditsVat = (row: { name: string | null; hasInvoice: boolean }) => row.hasInvoice && !withoutVatCredit(row.name)
@@ -34,8 +38,11 @@ function addExpense(raw: RawPeriod, row: { name: string | null; isVariable: bool
 
 /** Estado de resultados de un período, con el detalle de gastos por categoría. */
 export async function getIncomeStatement(businessId: string, from: Date, to: Date, vatRate: number | null) {
-  const [sales, known, expenses, waste] = await Promise.all([
-    db.sale.aggregate({ where: { businessId, date: { gte: from, lt: to } }, _sum: { total: true }, _count: true }),
+  const [sales, salesCount, cardFees, known, expenses, waste] = await Promise.all([
+    db.sale.aggregate({ where: { businessId, date: { gte: from, lt: to } }, _sum: { total: true } }),
+    // Igual que en Inicio y Reportes: una devolución resta plata, pero no es una venta más.
+    db.sale.count({ where: { businessId, date: { gte: from, lt: to }, returnOfId: null } }),
+    cardFeesBetween(businessId, from, to),
     db.$queryRaw<{ revenue: bigint | null; cost: bigint | null }[]>`
       SELECT SUM(i."subtotal") AS revenue, SUM(i."quantity" * i."unitCost") AS cost
       FROM "sale_item" i JOIN "sale" s ON s."id" = i."saleId"
@@ -60,6 +67,10 @@ export async function getIncomeStatement(businessId: string, from: Date, to: Dat
   }
   const rate = vatRate ?? 0
   const byCategory = new Map<string, { name: string; isVariable: boolean; total: number }>()
+  if (cardFees) {
+    raw.otherExpenses += cardFees
+    byCategory.set("card-fees", { name: CARD_FEES, isVariable: false, total: cardFees })
+  }
   for (const row of expenses) {
     const total = Number(row.total ?? 0)
     const specific = Number(row.specific ?? 0)
@@ -73,7 +84,7 @@ export async function getIncomeStatement(businessId: string, from: Date, to: Dat
 
   return {
     raw,
-    salesCount: sales._count,
+    salesCount,
     statement: buildStatement(raw, vatRate),
     categories: [...byCategory.values()].sort((a, b) => b.total - a.total),
   }
@@ -82,7 +93,8 @@ export async function getIncomeStatement(businessId: string, from: Date, to: Dat
 /** Montos de cada mes ("YYYY-MM") entre dos fechas, en la zona horaria del negocio. */
 async function getMonthlyRaw(businessId: string, from: Date, to: Date, timezone: string) {
   type Bucket = { bucket: string }
-  const [sales, known, expenses, waste] = await Promise.all([
+  const [cardFees, sales, known, expenses, waste] = await Promise.all([
+    cardFeesSeries(businessId, from, to, timezone, "month"),
     db.$queryRaw<(Bucket & { total: bigint | null })[]>`
       SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM') AS bucket, SUM("total") AS total
       FROM "sale"
@@ -128,6 +140,7 @@ async function getMonthlyRaw(businessId: string, from: Date, to: Date, timezone:
       specific: Number(r.specific ?? 0),
       withholding: Number(r.withholding ?? 0),
     })
+  for (const [bucket, fee] of cardFees) get(bucket).otherExpenses += fee
   for (const r of waste) get(r.bucket).waste = Number(r.cost ?? 0)
   return (key: string) => months.get(key) ?? EMPTY_PERIOD
 }

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { Prisma } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
+import { changesText, preferencesSummary } from "@/lib/activity-areas"
 import { isFoodBusiness } from "@/lib/business-kind"
 import { COUNTRIES } from "@/lib/constants"
 import { isPurchaseCategory } from "@/lib/income-statement"
@@ -17,6 +18,7 @@ import {
 import { verifyPassword } from "better-auth/crypto"
 import { cancelSubscriptionsOf } from "@/server/billing"
 import { allowAttempt } from "@/server/rate-limit"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness, requireUser } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -53,6 +55,8 @@ export async function updateBusiness(input: BusinessSettingsInput): Promise<Acti
       where: { id: ctx.businessId },
       data: { name: data.name, type: data.type ?? null, country: data.country, currency: data.currency, timezone },
     })
+    const changes = changesText([["nombre", ctx.business.name, data.name], ["país", ctx.business.country, data.country], ["moneda", ctx.business.currency, data.currency]])
+    if (changes) await logActivity(ctx, "ajustes", `Cambió los datos del negocio: ${changes}`)
   } catch (error) {
     return toActionError(error)
   }
@@ -80,6 +84,8 @@ export async function updatePreferences(input: PreferencesInput): Promise<Action
       create: { businessId: ctx.businessId, ...data },
       update: data,
     })
+    const summary = preferencesSummary(ctx.settings, rest)
+    if (summary) await logActivity(ctx, "ajustes", summary)
   } catch (error) {
     return toActionError(error)
   }
@@ -116,8 +122,10 @@ export async function deleteExpenseCategory(id: string): Promise<ActionResult> {
   try {
     assertCan(ctx, "settings:manage")
     // Los gastos de esta categoría quedan "Sin categoría" (onDelete: SetNull).
+    const category = await db.expenseCategory.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { name: true } })
     const { count } = await db.expenseCategory.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId } })
-    if (count === 0) return { ok: false, message: "Categoría no encontrada." }
+    if (!category || count === 0) return { ok: false, message: "Categoría no encontrada." }
+    await logActivity(ctx, "ajustes", `Eliminó la categoría de gastos ${category.name}`)
   } catch (error) {
     return toActionError(error)
   }

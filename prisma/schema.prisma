@@ -48,6 +48,8 @@ enum NotificationType {
   NO_SALES
   TIP
   SYSTEM
+  /// Avisos automáticos del negocio (stock, pagos, fiado, pedidos): se ven en Avisos.
+  ALERT
 }
 
 // ─── Autenticación (Better Auth) ────────────────────────────────────────────
@@ -265,9 +267,28 @@ model Business {
   supportTickets    SupportTicket[]
   productLots       ProductLot[]
   storeEvents       StoreEvent[]
+  activity          ActivityLog[]
 
   @@index([sellerId])
   @@map("business")
+}
+
+/// Historial del negocio: quién cambió o borró algo (ventas, gastos, precios, equipo, ajustes). Se guarda un año.
+model ActivityLog {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId     String?
+  /// Copiado al anotar: el historial se entiende aunque la persona ya no esté.
+  userName   String
+  /// Ver `ACTIVITY_AREAS`.
+  area       String
+  summary    String
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, createdAt])
+  @@index([createdAt])
+  @@map("activity_log")
 }
 
 model BusinessMember {
@@ -282,6 +303,9 @@ model BusinessMember {
   commissionRate Float?
   /// Secciones del inicio que esta persona escondió (las elige en "Personalizar").
   hiddenWidgets  String[] @default([])
+  /// Menú de esta persona: secciones favoritas (en orden) y grupos que dejó cerrados.
+  favorites      String[] @default([])
+  closedGroups   String[] @default([])
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -1662,11 +1686,14 @@ model OwnerWithdrawal {
   date        DateTime
   /// De dónde salió la plata: CASH (caja) o BANK (banco). Los productos salen del stock.
   source      String   @default("CASH")
-  /// MONEY (saca plata), GOODS (saca productos) o DEPOSIT (pone plata en el negocio: ahorros, un préstamo, sencillo).
+  /// MONEY (saca plata), GOODS (saca productos), DEPOSIT (pone plata en el negocio: ahorros, un préstamo, sencillo)
+  /// o LOAN (cuota de un préstamo: sale plata, pero no es retiro ni gasto).
   kind        String   @default("MONEY")
   productId   String?
   quantity    Int?
   note        String?
+  /// Cuota pagada: de qué préstamo.
+  loanId      String?
   createdById String?
   createdAt   DateTime @default(now())
 

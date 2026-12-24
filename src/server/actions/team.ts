@@ -12,6 +12,7 @@ import { invitationEmail } from "@/lib/email-templates"
 import { effectivePlan, memberLimit, PLANS } from "@/lib/plans"
 import { ROLE_LABEL } from "@/lib/roles"
 import { allowAttempt } from "@/server/rate-limit"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness, requireUser } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -115,6 +116,7 @@ export async function inviteMember(input: z.input<typeof inviteSchema>): Promise
     })
     await sendEmail({ to: email, ...mail }).catch((e) => console.error("[team] correo de invitación", e))
 
+    await logActivity(ctx, "equipo", `Invitó a ${email} como ${ROLE_LABEL[role]}`, targets.map((b) => b.id))
     revalidatePath("/dashboard/configuracion")
     return {
       ok: true,
@@ -208,7 +210,7 @@ export async function changeMemberRole(memberId: string, role: z.input<typeof te
   try {
     assertCan(ctx, "members:manage")
     const ownedIds = (await ownedBusinesses(ctx.user.id)).map((b) => b.id)
-    const member = await db.businessMember.findFirst({ where: { id: memberId, businessId: { in: ownedIds } } })
+    const member = await db.businessMember.findFirst({ where: { id: memberId, businessId: { in: ownedIds } }, include: { user: { select: { name: true } } } })
     if (!member) return { ok: false, message: "No encontramos a esa persona." }
     if (member.role === "OWNER") return { ok: false, message: "No se puede cambiar el rol del dueño." }
     // El rol es el mismo en todas las sucursales del dueño a las que entra.
@@ -216,6 +218,7 @@ export async function changeMemberRole(memberId: string, role: z.input<typeof te
       where: { userId: member.userId, businessId: { in: ownedIds }, role: { not: "OWNER" } },
       data: { role: parsedRole.data },
     })
+    await logActivity(ctx, "equipo", `Cambió el rol de ${member.user.name} de ${ROLE_LABEL[member.role]} a ${ROLE_LABEL[parsedRole.data]}`)
     revalidatePath("/dashboard/configuracion")
     return { ok: true, message: `Ahora es ${ROLE_LABEL[parsedRole.data]}` }
   } catch (error) {
@@ -229,7 +232,7 @@ export async function removeMember(memberId: string): Promise<ActionResult> {
   try {
     assertCan(ctx, "members:manage")
     const ownedIds = (await ownedBusinesses(ctx.user.id)).map((b) => b.id)
-    const member = await db.businessMember.findFirst({ where: { id: memberId, businessId: { in: ownedIds } } })
+    const member = await db.businessMember.findFirst({ where: { id: memberId, businessId: { in: ownedIds } }, include: { user: { select: { name: true } } } })
     if (!member) return { ok: false, message: "No encontramos a esa persona." }
     if (member.role === "OWNER") return { ok: false, message: "No se puede quitar al dueño del negocio." }
     // Se quita de todas las sucursales del dueño (para quitar solo de algunas está "Cambiar sucursales").
@@ -238,6 +241,7 @@ export async function removeMember(memberId: string): Promise<ActionResult> {
       // Si tenía abierta una de esas sucursales, la próxima vez entra a otro negocio suyo.
       db.user.updateMany({ where: { id: member.userId, activeBusinessId: { in: ownedIds } }, data: { activeBusinessId: null } }),
     ])
+    await logActivity(ctx, "equipo", `Quitó a ${member.user.name} del equipo`)
     revalidatePath("/dashboard/configuracion")
     return { ok: true, message: "Ya no tiene acceso a tus sucursales" }
   } catch (error) {
@@ -249,10 +253,15 @@ export async function removeMember(memberId: string): Promise<ActionResult> {
 export async function leaveBusiness(): Promise<ActionResult> {
   const ctx = await requireBusiness()
   if (ctx.role === "OWNER") return { ok: false, message: "El dueño no puede salir de su propio negocio." }
-  await db.$transaction([
-    db.businessMember.deleteMany({ where: { businessId: ctx.businessId, userId: ctx.user.id } }),
-    db.user.update({ where: { id: ctx.user.id }, data: { activeBusinessId: null } }),
-  ])
+  try {
+    await db.$transaction([
+      db.businessMember.deleteMany({ where: { businessId: ctx.businessId, userId: ctx.user.id } }),
+      db.user.update({ where: { id: ctx.user.id }, data: { activeBusinessId: null } }),
+    ])
+  } catch (error) {
+    return toActionError(error)
+  }
+  await logActivity(ctx, "equipo", `${ctx.user.name} dejó el equipo`)
   redirect("/dashboard")
 }
 

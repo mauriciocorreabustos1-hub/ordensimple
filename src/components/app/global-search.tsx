@@ -2,11 +2,13 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { FileText, Loader2, Package, Receipt, Search, ShoppingBag, Truck, Users, type LucideIcon } from "lucide-react"
+import { Bell, FileText, Loader2, Package, Receipt, Search, ShoppingBag, Truck, Users, type LucideIcon } from "lucide-react"
 import { useQuickActions } from "@/components/app/quick-actions"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import type { Role } from "@/generated/prisma/enums"
 import { navItemsFor, type NavProfile } from "@/lib/navigation"
+import { favoriteItems } from "@/lib/menu-prefs"
+import { useMenuPrefs } from "@/components/app/menu-prefs"
 import { can } from "@/lib/roles"
 import { SETTINGS_SECTIONS, settingsHref } from "@/lib/settings-sections"
 import { cn } from "@/lib/utils"
@@ -92,6 +94,7 @@ export function GlobalSearch({ role, profile }: { role: Role; profile: NavProfil
 function SearchPanel({ role, profile, onClose }: { role: Role; profile: NavProfile; onClose: () => void }) {
   const router = useRouter()
   const { open: openAction } = useQuickActions()
+  const { favorites } = useMenuPrefs()
   const [text, setText] = React.useState("")
   const [found, setFound] = React.useState<{ text: string; hits: SearchHit[]; failed?: boolean }>({ text: "", hits: [] })
   const [active, setActive] = React.useState(0)
@@ -123,10 +126,13 @@ function SearchPanel({ role, profile, onClose }: { role: Role; profile: NavProfi
   }
   const words = plain(query).split(/\s+/).filter(Boolean)
   const fits = (s: string) => words.every((w) => plain(s).includes(w))
+  const nav = navItemsFor(role, profile)
+  const starred = favoriteItems(nav, favorites)
   const sections: (Item & { match: string })[] = [
     { key: "venta", group: "Registrar", title: "Registrar venta", match: "registrar venta vender nueva", icon: ShoppingBag, run: () => (onClose(), openAction("sale")) },
     { key: "gasto", group: "Registrar", title: "Registrar gasto", match: "registrar gasto nuevo compra", icon: Receipt, run: () => (onClose(), openAction("expense")) },
-    ...navItemsFor(role, profile).map((i) => ({ key: i.href, group: "Ir a", title: i.label, match: `${i.label} ${ALSO[i.href] ?? ""}`, icon: i.icon, run: go(i.href) })),
+    ...[...starred, ...nav.filter((i) => !starred.includes(i))].map((i) => ({ key: i.href, group: "Ir a", title: i.label, match: `${i.label} ${ALSO[i.href] ?? ""}`, icon: i.icon, run: go(i.href) })),
+    { key: "avisos", group: "Ir a", title: "Avisos", match: "avisos notificaciones alertas", icon: Bell, run: go("/dashboard/avisos") },
     ...(can(role, "settings:manage") && words.length
       ? SETTINGS_SECTIONS.map((s) => ({ key: `conf-${s.id}`, group: "Ir a", title: `Configuración, ${s.label}`, match: `configuracion ${s.label} ${s.hint}`, icon: s.icon, run: go(settingsHref(s.id)) }))
       : []),

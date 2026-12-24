@@ -22,7 +22,7 @@ export function myTickets(ctx: Viewer) {
 /** Avisos sin leer de una persona en el negocio que tiene abierto (los del equipo los ve en cualquiera). */
 export function unreadNotices(userId: string, businessId: string) {
   return db.notification.findMany({
-    where: { userId, readAt: null, OR: [{ businessId }, { announcementId: { not: null } }] },
+    where: { userId, readAt: null, type: { not: "ALERT" }, OR: [{ businessId }, { announcementId: { not: null } }] },
     orderBy: { createdAt: "desc" },
     take: 3,
     select: { id: true, title: true, body: true, url: true },

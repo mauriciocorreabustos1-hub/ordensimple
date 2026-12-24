@@ -9,7 +9,7 @@ import { formatDate, zonedTimeToUtc } from "@/lib/dates"
 import { optionalText } from "@/lib/validations"
 import { allowAttempt } from "@/server/rate-limit"
 import { bookableDays, bookableServices, bookableStaff, freeSlots, getBookableBusiness } from "@/server/booking"
-import { businessManagers, sendPush } from "@/server/push"
+import { businessManagers, notifyPeople } from "@/server/push"
 import { webCustomer } from "@/server/web-customer"
 import { validationError, type ActionResult } from "@/server/actions/result"
 
@@ -122,7 +122,7 @@ export async function createBooking(
   const dayLabel = formatDate(startAt, b.timezone, { weekday: "long", day: "numeric", month: "long" })
   // Aviso al celular del dueño, los administradores y quien atiende.
   after(async () =>
-    sendPush([...(await businessManagers(b.id)), result.staffId], {
+    notifyPeople(b.id, [...(await businessManagers(b.id)), result.staffId], {
       title: `📅 Nueva reserva: ${d.customerName}`,
       body: `${dayLabel} a las ${d.time} · ${service.name}${staffName ? ` · con ${staffName.split(" ")[0]}` : ""}`,
       url: `/dashboard/agenda?dia=${d.day}`,

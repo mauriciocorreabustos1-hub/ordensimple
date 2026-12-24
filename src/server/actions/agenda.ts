@@ -10,7 +10,7 @@ import { formatDate, zonedTimeToUtc } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
 import { canApproveDiscounts } from "@/lib/roles"
 import { appointmentSchema, idSchema, paymentMethod as paymentMethodSchema, type AppointmentInput } from "@/lib/validations"
-import { sendPush } from "@/server/push"
+import { notifyPeople } from "@/server/push"
 import { applyStock, buildLines, customItemsBlocked, FIADO_PRO, priceBelowList, fiadoBlocked, lineData, resolveCustomer, type Tx } from "@/server/sale-core"
 import { assertCan, requireBusiness, type BusinessContext } from "@/server/session"
 import { earnLoyalty } from "@/server/loyalty"
@@ -130,7 +130,7 @@ export async function createAppointment(input: AppointmentInput): Promise<Action
       const staffId = d.staffId
       const tz = ctx.timezone
       after(() =>
-        sendPush([staffId], {
+        notifyPeople(ctx.businessId, [staffId], {
           title: `📅 Nueva cita: ${d.customerName}`,
           body: `${formatDate(d.startAt, tz, { weekday: "long", day: "numeric", month: "short" })} a las ${hhmm(clockOf(d.startAt, tz).hour * 60 + clockOf(d.startAt, tz).minute)} · ${d.serviceName}`,
           url: `/dashboard/agenda?dia=${d.date}`,

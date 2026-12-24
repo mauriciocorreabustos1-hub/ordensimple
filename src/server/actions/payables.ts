@@ -7,6 +7,7 @@ import { dateKeyToInstant, formatDate, toDateKey, zonedTimeToUtc } from "@/lib/d
 import { canUseFeature } from "@/lib/plans"
 import { idSchema, payablePaymentSchema, payableSchema, type PayableInput } from "@/lib/validations"
 import { purchaseCategory } from "@/server/purchases"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -128,8 +129,10 @@ export async function deletePayable(id: string): Promise<ActionResult> {
   if (!parsedId.success) return { ok: false, message: "Pago no encontrado." }
   try {
     assertCan(ctx, "suppliers:manage")
+    const payable = await db.payable.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { description: true, amount: true } })
     const { count } = await db.payable.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId, paidAt: null } })
-    if (count === 0) return { ok: false, message: "Pago no encontrado." }
+    if (!payable || count === 0) return { ok: false, message: "Pago no encontrado." }
+    await logActivity(ctx, "gastos", `Eliminó el pago pendiente “${payable.description}” de ${formatMoney(payable.amount, ctx.currency)}`)
   } catch (error) {
     return toActionError(error)
   }

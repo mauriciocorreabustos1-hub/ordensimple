@@ -140,7 +140,7 @@ export default async function BalancePage() {
             <p className="text-sm font-medium">{b.cashSince ? "Dinero en caja y banco" : "¿Cuánto dinero tienes hoy en caja y banco?"}</p>
             <p className="text-xs text-muted-foreground">
               {b.cashSince
-                ? `Partiste con lo que anotaste el ${formatDate(b.cashSince, ctx.timezone, { day: "numeric", month: "long" })} y desde ahí sumamos lo que anotas que entra (ventas cobradas y abonos) y restamos lo que sale (gastos y retiros). Si no calza con lo que tienes, corrígelo aquí.`
+                ? `Partiste con lo que anotaste el ${formatDate(b.cashSince, ctx.timezone, { day: "numeric", month: "long" })} y desde ahí sumamos lo que anotas que entra (ventas cobradas y abonos) y restamos lo que sale (gastos, retiros, cuotas y la comisión de la máquina de tarjetas). Si no calza con lo que tienes, corrígelo aquí.`
                 : "Cuenta la caja y mira tu cuenta del banco, y anota el total. Desde ahí la app lo sigue sola con tus ventas, gastos y retiros."}
             </p>
             <div className="max-w-sm">
@@ -336,7 +336,8 @@ export default async function BalancePage() {
             {b.loans.length ? (
               <ul className="divide-y rounded-xl border px-3">
                 {b.loans.map((l) => {
-                  const days = b.nextDue(l.dueDay)
+                  const paid = b.loanPayments.some((x) => x.loanId === l.id)
+                  const days = paid ? null : b.nextDue(l.dueDay)
                   return (
                     <li key={l.id} className="space-y-2 py-3">
                       <div className="flex items-start justify-between gap-3">
@@ -357,7 +358,7 @@ export default async function BalancePage() {
                           </Badge>
                         ) : null}
                         <span className="ml-auto flex items-center gap-1">
-                          {l.installment && l.balance > 0 ? <PayInstallmentButton id={l.id} label={l.lender} /> : null}
+                          {l.installment && l.balance > 0 ? <PayInstallmentButton id={l.id} label={l.lender} installment={Math.min(l.installment, l.balance)} currency={ctx.currency} /> : null}
                           <LoanDialog
                             currency={ctx.currency}
                             loan={{
@@ -385,8 +386,33 @@ export default async function BalancePage() {
                 No tienes préstamos anotados. Si el negocio debe dinero, agrégalo para que el balance sea real.
               </p>
             )}
+            {b.loanPayments.length ? (
+              <div className="space-y-1.5">
+                <p className="font-medium">Pagado este mes</p>
+                <ul className="divide-y rounded-xl border px-3">
+                  {b.loanPayments.map((x) => (
+                    <li key={x.id} className="flex items-center justify-between gap-3 py-2">
+                      <span className="min-w-0">
+                        <span className="block truncate">{x.note ?? "Cuota de préstamo"}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {formatDate(x.date, ctx.timezone, { day: "numeric", month: "short" })}, {x.source === "BANK" ? "del banco" : "de la caja"}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        <span className="tabular font-medium">{money(x.amount)}</span>
+                        <ConfirmDelete
+                          title="¿Borrar el pago de esta cuota?"
+                          description="El monto vuelve a lo que debes y al dinero en caja y banco."
+                          onConfirm={deleteWithdrawal.bind(null, x.id)}
+                        />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <p className="text-xs text-muted-foreground">
-              “Pagué la cuota” descuenta la cuota completa de lo que debes. Si parte era interés, corrige el saldo con el lápiz.
+              “Pagué la cuota” baja lo que debes y saca el dinero de tu caja o banco; no cuenta como gasto. Si parte era interés, anótala como gasto y paga aquí solo el resto.
             </p>
           </CardContent>
         </Card>

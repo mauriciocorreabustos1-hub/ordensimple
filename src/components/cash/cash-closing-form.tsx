@@ -36,7 +36,7 @@ export function CashClosingForm({
   cashSales: number
   cashPayments: number
   expensesTotal: number
-  /** Retiros del dueño sacados de la caja ese día. */
+  /** Retiros y cuotas pagadas sacados de la caja ese día. */
   withdrawalsCash?: number
   /** Plata que el dueño puso en la caja ese día. */
   depositsCash?: number
@@ -79,7 +79,7 @@ export function CashClosingForm({
     cashPayments ? `Abonos de fiado en efectivo: ${money(cashPayments)}` : null,
     tipsCash ? `Propinas en efectivo: ${money(tipsCash)}` : null,
     expensesFromCash && expensesTotal ? `Gastos pagados con caja: ${money(expensesTotal)}` : null,
-    withdrawalsCash ? `Retiros del dueño: ${money(withdrawalsCash)}` : null,
+    withdrawalsCash ? `Retiros y cuotas pagadas: ${money(withdrawalsCash)}` : null,
     depositsCash ? `Aporte del dueño: ${money(depositsCash)}` : null,
     "",
     `Efectivo esperado: ${money(expected)}`,
@@ -131,7 +131,7 @@ export function CashClosingForm({
             <div className="flex justify-between"><span className="text-muted-foreground">− Gastos pagados con la caja</span><span className="tabular">{money(cashOut)}</span></div>
           ) : null}
           {withdrawalsCash ? (
-            <div className="flex justify-between"><span className="text-muted-foreground">− Retiros del dueño</span><span className="tabular">{money(withdrawalsCash)}</span></div>
+            <div className="flex justify-between"><span className="text-muted-foreground">− Retiros y cuotas pagadas</span><span className="tabular">{money(withdrawalsCash)}</span></div>
           ) : null}
           <div className="flex justify-between border-t pt-2 text-base font-semibold">
             <span>Debería haber</span>

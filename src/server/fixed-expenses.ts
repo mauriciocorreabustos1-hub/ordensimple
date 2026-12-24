@@ -4,7 +4,7 @@ import { formatMoney } from "@/lib/currency"
 import { addDays, startOfDay, toDateKey } from "@/lib/dates"
 import { dueBefore, nextDue } from "@/lib/fixed-expenses"
 import type { Tx } from "@/server/sale-core"
-import { businessManagers, sendPush } from "@/server/push"
+import { businessManagers, notifyPeople } from "@/server/push"
 
 /** Los gastos fijos de un negocio, con lo necesario para mostrarlos y anotarlos. */
 export async function getFixedExpenses(businessId: string) {
@@ -77,7 +77,7 @@ export async function runFixedExpenses(now = new Date()) {
   let reminded = 0
   for (const r of rows) {
     if (nextDue(r, r.business.timezone).key !== toDateKey(now, r.business.timezone)) continue
-    await sendPush(await businessManagers(r.businessId), {
+    await notifyPeople(r.businessId, await businessManagers(r.businessId), {
       title: `Hoy toca: ${r.description}`,
       body: `Es un gasto fijo de unos ${formatMoney(r.amount, r.business.currency)}. Confirma el monto en Gastos.`,
       url: "/dashboard/gastos",

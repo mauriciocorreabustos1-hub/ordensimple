@@ -354,6 +354,9 @@ export const loanSchema = z.object({
   note: optionalText(200),
 })
 export type LoanInput = z.input<typeof loanSchema>
+/** Pago de una cuota: de dónde salió la plata, o NONE si ese pago ya está anotado de otra forma. */
+export const loanPaymentSchema = z.object({ amount: positiveMoney, source: z.enum(["CASH", "BANK", "NONE"]) })
+export type LoanPaymentInput = z.input<typeof loanPaymentSchema>
 
 export const balanceSettingsSchema = z.object({
   ownerSalary: money.nullable().optional(),

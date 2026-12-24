@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { ArrowRight, BookOpen, FlaskConical, Scale, Tag, Target } from "lucide-react"
+import { requireBusiness, requirePermission } from "@/server/session"
 import { PageHeader } from "@/components/app/page-header"
 
 export const metadata: Metadata = { title: "Herramientas" }
@@ -38,7 +39,8 @@ const TOOLS = [
   },
 ]
 
-export default function ToolsPage() {
+export default async function ToolsPage() {
+  requirePermission(await requireBusiness(), "finances:view")
   return (
     <div className="space-y-6">
       <PageHeader title="Herramientas" description="Calculadoras simples para tomar mejores decisiones. Las calculadoras no modifican tus datos; tus recetas sí se guardan." />

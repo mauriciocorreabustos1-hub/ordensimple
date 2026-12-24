@@ -2,7 +2,7 @@ import "server-only"
 import { db } from "@/lib/db"
 import { applyMoves } from "@/lib/split-payment"
 import { splitMoves } from "@/server/split-payment"
-import { addDays, formatDate, startOfDay, toDateKey, toMonthKey, zonedParts } from "@/lib/dates"
+import { addDays, formatDate, startOfDay, startOfMonth, toDateKey, toMonthKey, zonedParts } from "@/lib/dates"
 import { dueBefore, shiftMonth } from "@/lib/fixed-expenses"
 import { ppmAmount, vatDueDate, vatInfo } from "@/lib/vat"
 import { getYearSummary } from "@/server/queries/results"
@@ -10,7 +10,9 @@ import type { ChartPoint } from "@/components/dashboard/sales-expenses-chart"
 import { getDebtors } from "@/server/queries/fiado"
 import { fixedDueBefore } from "@/server/fixed-expenses"
 import { payablesDueBefore } from "@/server/queries/payables"
-import { paidIn } from "@/server/queries/cash"
+import { CASH_OUT, paidIn } from "@/server/queries/cash"
+import { cardFeesBetween, cardFeesSeries, cardFeesSince } from "@/server/queries/card-fees"
+import { CARD_FEES } from "@/server/queries/results"
 
 type Row = { bucket: string; total: bigint | number | null }
 
@@ -19,7 +21,7 @@ type Row = { bucket: string; total: bigint | number | null }
  * hasta que lo pagan) y la que salió (gastos, el día en que se pagaron y no el de la factura), día a día.
  */
 export async function getCashFlow(businessId: string, from: Date, to: Date, timezone: string) {
-  const [salesIn, paymentsIn, out, byMethod, abonosBy, byCategory, fiadoSold, withdrawalsOut, depositsIn, moves] = await Promise.all([
+  const [salesIn, paymentsIn, out, byMethod, abonosBy, byCategory, fiadoSold, withdrawalsOut, depositsIn, moves, loansOut, feesOut, feesTotal] = await Promise.all([
     db.$queryRaw<Row[]>`
       SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS bucket, SUM("total") AS total
       FROM "sale" WHERE "businessId" = ${businessId} AND "date" >= ${from} AND "date" < ${to} AND "paymentMethod" <> 'FIADO'
@@ -55,7 +57,18 @@ export async function getCashFlow(businessId: string, from: Date, to: Date, time
       FROM "owner_withdrawal" WHERE "businessId" = ${businessId} AND "date" >= ${from} AND "date" < ${to} AND "kind" = 'DEPOSIT'
       GROUP BY bucket`,
     splitMoves(businessId, from, to),
+    // Cuotas de préstamos: sale plata, pero no es gasto ni retiro.
+    db.$queryRaw<Row[]>`
+      SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS bucket, SUM("amount") AS total
+      FROM "owner_withdrawal" WHERE "businessId" = ${businessId} AND "date" >= ${from} AND "date" < ${to} AND "kind" = 'LOAN'
+      GROUP BY bucket`,
+    // La máquina deposita menos de lo que se vendió: su comisión nunca llega a la cuenta.
+    cardFeesSeries(businessId, from, to, timezone, "day"),
+    cardFeesBetween(businessId, from, to),
   ])
+  // Redondeadas por día pueden sumar unos pesos distinto que el mes: la diferencia va al último día, para calzar con Reportes.
+  const lastFee = [...feesOut.keys()].sort().at(-1)
+  if (lastFee) feesOut.set(lastFee, feesOut.get(lastFee)! + feesTotal - [...feesOut.values()].reduce((s, n) => s + n, 0))
 
   const map = (rows: Row[]) => new Map(rows.map((r) => [r.bucket, Number(r.total ?? 0)]))
   const sIn = map(salesIn)
@@ -63,6 +76,7 @@ export async function getCashFlow(businessId: string, from: Date, to: Date, time
   const sOut = map(out)
   const wOut = map(withdrawalsOut)
   const dIn = map(depositsIn)
+  const lOut = map(loansOut)
 
   // Días del mes hasta hoy (o hasta el final del mes, si ya pasó).
   const today = startOfDay(new Date(), timezone)
@@ -72,7 +86,7 @@ export async function getCashFlow(businessId: string, from: Date, to: Date, time
   for (let d = from; d < last; d = addDays(d, 1, timezone)) {
     const key = toDateKey(d, timezone)
     const inflow = (sIn.get(key) ?? 0) + (pIn.get(key) ?? 0) + (dIn.get(key) ?? 0)
-    const outflow = (sOut.get(key) ?? 0) + (wOut.get(key) ?? 0)
+    const outflow = (sOut.get(key) ?? 0) + (wOut.get(key) ?? 0) + (lOut.get(key) ?? 0) + (feesOut.get(key) ?? 0)
     balance += inflow - outflow
     days.push({
       key,
@@ -94,9 +108,11 @@ export async function getCashFlow(businessId: string, from: Date, to: Date, time
     salesIn: [...sIn.values()].reduce((s, n) => s + n, 0),
     abonos: abonosBy._sum.amount ?? 0,
     byMethod: applyMoves(byMethod.map((m) => ({ method: m.paymentMethod, total: m._sum.total ?? 0, count: 0 })), moves).sort((a, b) => b.total - a.total),
-    byCategory: byCategory.map((c) => ({ name: c.name ?? "Sin categoría", total: Number(c.total ?? 0) })),
+    byCategory: byCategory.map((c) => ({ name: c.name ?? "Sin categoría", total: Number(c.total ?? 0) })).concat(lastFee ? [{ name: CARD_FEES, total: feesTotal }] : []).sort((a, b) => b.total - a.total),
     /** Retiros del dueño en plata (salen de la caja o del banco). */
     withdrawals: [...wOut.values()].reduce((s, n) => s + n, 0),
+    /** Cuotas de préstamos pagadas (tampoco son gasto). */
+    loans: [...lOut.values()].reduce((s, n) => s + n, 0),
     /** Plata que puso el dueño (no es venta). */
     deposits: [...dIn.values()].reduce((s, n) => s + n, 0),
     /** Lo que se vendió fiado este mes: es venta, pero la plata todavía no entra. */
@@ -121,20 +137,21 @@ export async function getCashOnHand(businessId: string, { openingCash, openingCa
   if (openingCash === null || openingCash === undefined) return null
   if (!openingCashAt) return openingCash
   const createdAt = { gte: openingCashAt }
-  const [sales, payments, expenses, owner] = await Promise.all([
+  const [sales, payments, expenses, owner, fees] = await Promise.all([
     db.sale.aggregate({ where: { businessId, createdAt, paymentMethod: { not: "FIADO" } }, _sum: { total: true } }),
     db.customerPayment.aggregate({ where: { businessId, createdAt }, _sum: { amount: true } }),
     db.expense.aggregate({ where: { businessId, createdAt }, _sum: { amount: true } }),
-    db.ownerWithdrawal.groupBy({ by: ["kind"], where: { businessId, createdAt, kind: { in: ["MONEY", "DEPOSIT"] } }, _sum: { amount: true } }),
+    db.ownerWithdrawal.groupBy({ by: ["kind"], where: { businessId, createdAt, kind: { in: [...CASH_OUT, "DEPOSIT"] } }, _sum: { amount: true } }),
+    cardFeesSince(businessId, openingCashAt),
   ])
   const ownerSum = (kind: string) => owner.find((o) => o.kind === kind)?._sum.amount ?? 0
-  return openingCash + (sales._sum.total ?? 0) + (payments._sum.amount ?? 0) + ownerSum("DEPOSIT") - (expenses._sum.amount ?? 0) - ownerSum("MONEY")
+  return openingCash + (sales._sum.total ?? 0) + (payments._sum.amount ?? 0) + ownerSum("DEPOSIT") - (expenses._sum.amount ?? 0) - CASH_OUT.reduce((s, k) => s + ownerSum(k), 0) - fees
 }
 
 export type UpcomingPayment = { id: string; kind: "supplier" | "fixed" | "loan" | "tax"; description: string; amount: number; dueDate: Date; detail: string | null }
 
 /** Impuesto mensual (en Chile, el F29) de este mes y del anterior, si todavía no vence. */
-async function taxesDue(ctx: CashContext, until: Date, now: Date): Promise<UpcomingPayment[]> {
+export async function taxesDue(ctx: CashContext, until: Date, now: Date): Promise<UpcomingPayment[]> {
   const vat = vatInfo(ctx.business.country)
   const chile = ctx.business.country === "CL"
   if (!vat || (!ctx.settings.chargesVat && !chile)) return []
@@ -154,14 +171,19 @@ async function taxesDue(ctx: CashContext, until: Date, now: Date): Promise<Upcom
   return out
 }
 
-/** Cuotas de préstamos con monto y día de pago. No se sabe si la de este mes ya se pagó, así que solo cuentan las que vienen. */
+/** Cuotas de préstamos con monto y día de pago que vienen. Si la de este mes ya se pagó antes de su fecha, no se cuenta otra vez. */
 async function loansDue(ctx: CashContext, until: Date, now: Date): Promise<UpcomingPayment[]> {
-  const loans = await db.loan.findMany({ where: { businessId: ctx.businessId, balance: { gt: 0 }, installment: { gt: 0 }, dueDay: { not: null } } })
+  const [loans, paid] = await Promise.all([
+    db.loan.findMany({ where: { businessId: ctx.businessId, balance: { gt: 0 }, installment: { gt: 0 }, dueDay: { not: null } } }),
+    db.ownerWithdrawal.findMany({ where: { businessId: ctx.businessId, kind: "LOAN", loanId: { not: null }, date: { gte: startOfMonth(now, ctx.timezone) } }, select: { loanId: true } }),
+  ])
   const today = startOfDay(now, ctx.timezone)
+  const thisMonth = toMonthKey(now, ctx.timezone)
+  const paidNow = new Set(paid.map((p) => p.loanId))
   return loans.flatMap((l) => {
     let left = l.balance
     return dueBefore([{ day: l.dueDay!, lastMonth: shiftMonth(toMonthKey(now, ctx.timezone), -1) }], until, ctx.timezone)
-      .filter((d) => d.dueDate >= today)
+      .filter((d) => d.dueDate >= today && !(d.month === thisMonth && paidNow.has(l.id)))
       .flatMap((d) => {
         const amount = Math.min(l.installment!, left)
         left -= amount
@@ -218,11 +240,13 @@ export async function getCashForecast(ctx: CashContext, outlook: CashOutlook, ca
   if (!firstSale || firstSale.date >= addDays(from, 1, timezone)) return null
   const collectedIn = async (gte: Date, lt: Date) => {
     const where = { businessId, date: { gte, lt } }
-    const [sales, payments] = await Promise.all([
+    const [fees, sales, payments] = await Promise.all([
+      cardFeesBetween(businessId, gte, lt),
       db.sale.aggregate({ where: { ...where, paymentMethod: { not: "FIADO" } }, _sum: { total: true } }),
       db.customerPayment.aggregate({ where, _sum: { amount: true } }),
     ])
-    return { sales: sales._sum.total ?? 0, payments: payments._sum.amount ?? 0 }
+    // Lo que de verdad llega: sin la comisión de la máquina.
+    return { sales: (sales._sum.total ?? 0) - fees, payments: payments._sum.amount ?? 0 }
   }
   const tomorrow = addDays(today, 1, timezone)
   const [past, todayIn, todayOut, credit] = await Promise.all([

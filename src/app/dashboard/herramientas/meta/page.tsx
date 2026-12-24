@@ -5,12 +5,13 @@ import { db } from "@/lib/db"
 import { daysInMonth, monthName, startOfMonth, toMonthKey, zonedParts } from "@/lib/dates"
 import { getBaseline } from "@/server/queries/baseline"
 import { totalsBetween } from "@/server/queries/aggregates"
-import { requireBusiness } from "@/server/session"
+import { requireBusiness, requirePermission } from "@/server/session"
 
 export const metadata: Metadata = { title: "Meta de ganancia" }
 
 export default async function GoalPage() {
   const ctx = await requireBusiness()
+  requirePermission(ctx, "finances:view")
   const now = new Date()
   const [baseline, month, goal] = await Promise.all([
     getBaseline(ctx.businessId, ctx.timezone, now),

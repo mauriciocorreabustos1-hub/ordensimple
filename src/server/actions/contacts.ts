@@ -2,8 +2,12 @@
 
 import { revalidatePath } from "next/cache"
 import { db } from "@/lib/db"
+import { formatMoney } from "@/lib/currency"
+import { can } from "@/lib/roles"
+import { getCustomerBalance } from "@/server/queries/fiado"
 import { canUseFeature } from "@/lib/plans"
 import { customerSchema, idSchema, supplierSchema, type CustomerInput, type SupplierInput } from "@/lib/validations"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 import { notifyIntegrations } from "@/server/webhooks"
@@ -53,8 +57,14 @@ export async function deleteCustomer(id: string): Promise<ActionResult> {
   try {
     assertCan(ctx, "customers:manage")
     // Las ventas se conservan; solo pierden el vínculo con el cliente.
+    const customer = await db.customer.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { name: true } })
+    if (!customer) return { ok: false, message: "Cliente no encontrado." }
+    // Al borrarlo se pierde su cuenta de fiado: con deuda, solo quien puede borrar ventas.
+    const debt = await getCustomerBalance(ctx.businessId, parsedId.data)
+    if (debt > 0 && !can(ctx.role, "sales:delete")) return { ok: false, message: `${customer.name} debe ${formatMoney(debt, ctx.currency)}. Solo el dueño o un administrador puede eliminar a un cliente con deuda.` }
     const { count } = await db.customer.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId } })
     if (count === 0) return { ok: false, message: "Cliente no encontrado." }
+    await logActivity(ctx, "contactos", `Eliminó al cliente ${customer.name}${debt > 0 ? `, que debía ${formatMoney(debt, ctx.currency)}` : ""}`)
   } catch (error) {
     return toActionError(error)
   }
@@ -104,8 +114,10 @@ export async function deleteSupplier(id: string): Promise<ActionResult> {
   try {
     assertCan(ctx, "suppliers:manage")
     // Los gastos se conservan; solo pierden el vínculo con el proveedor.
+    const supplier = await db.supplier.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { name: true } })
     const { count } = await db.supplier.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId } })
-    if (count === 0) return { ok: false, message: "Proveedor no encontrado." }
+    if (!supplier || count === 0) return { ok: false, message: "Proveedor no encontrado." }
+    await logActivity(ctx, "contactos", `Eliminó al proveedor ${supplier.name}`)
   } catch (error) {
     return toActionError(error)
   }

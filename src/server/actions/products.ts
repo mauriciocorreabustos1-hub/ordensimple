@@ -6,10 +6,13 @@ import { revalidatePath } from "next/cache"
 import { zonedTimeToUtc } from "@/lib/dates"
 import { Prisma } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
+import { changesText } from "@/lib/activity-areas"
+import { formatMoney, formatNumber } from "@/lib/currency"
 import { deletePhoto } from "@/server/product-photos"
 import { PLANS, productLimit } from "@/lib/plans"
 import { cleanCodes, codeVariants } from "@/lib/barcodes"
 import { idSchema, productSchema, type ProductInput } from "@/lib/validations"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness, type BusinessContext } from "@/server/session"
 import { comboCost, recordPriceChange } from "@/server/price-history"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
@@ -252,6 +255,13 @@ export async function updateProduct(id: string, input: ProductInput): Promise<Ac
         })
       }
     })
+    const changes = changesText([
+      ["nombre", current.name, data.name],
+      ["precio", formatMoney(current.price, ctx.currency), formatMoney(data.price, ctx.currency)],
+      ["costo", formatMoney(current.cost, ctx.currency), formatMoney(data.cost, ctx.currency)],
+      ...(data.trackStock ? [["stock", formatNumber(current.stock), formatNumber(data.stock)] as [string, string, string]] : []),
+    ])
+    if (changes) await logActivity(ctx, "productos", `Editó ${current.name}: ${changes}`)
   } catch (error) {
     if (isUniqueSkuError(error)) return { ok: false, message: "Ese código de barras ya está en otro producto." }
     return toActionError(error)
@@ -267,11 +277,13 @@ export async function toggleProductActive(id: string, active: boolean): Promise<
 
   try {
     assertCan(ctx, "products:manage")
+    const product = await db.product.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { name: true } })
     const { count } = await db.product.updateMany({
       where: { id: parsedId.data, businessId: ctx.businessId },
       data: { active: Boolean(active) },
     })
-    if (count === 0) return { ok: false, message: "Producto no encontrado." }
+    if (!product || count === 0) return { ok: false, message: "Producto no encontrado." }
+    await logActivity(ctx, "productos", `${active ? "Activó" : "Desactivó"} ${product.name}`)
   } catch (error) {
     return toActionError(error)
   }
@@ -289,9 +301,10 @@ export async function deleteProduct(id: string): Promise<ActionResult> {
     const inCombo = await db.comboItem.findFirst({ where: { businessId: ctx.businessId, productId: parsedId.data }, select: { combo: { select: { name: true } } } })
     if (inCombo) return { ok: false, message: `Este producto es parte del combo “${inCombo.combo.name}”. Quítalo del combo o desactívalo.` }
     // Las ventas antiguas conservan el nombre y precio; solo pierden el vínculo con el producto.
-    const photo = await db.product.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { imageUrl: true, gallery: true } })
+    const photo = await db.product.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { name: true, imageUrl: true, gallery: true } })
     const { count } = await db.product.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId } })
     if (count === 0) return { ok: false, message: "Producto no encontrado." }
+    await logActivity(ctx, "productos", `Eliminó ${photo?.name ?? "un producto"}`)
     // Su foto ya no se usa: se borra para no pagar por guardarla.
     for (const url of [photo?.imageUrl, ...(photo?.gallery ?? [])]) await deletePhoto(url)
   } catch (error) {

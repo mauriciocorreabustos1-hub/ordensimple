@@ -2,13 +2,15 @@
 
 import { revalidatePath } from "next/cache"
 import { db } from "@/lib/db"
+import { changesText } from "@/lib/activity-areas"
 import { formatMoney } from "@/lib/currency"
 import { can } from "@/lib/roles"
 import { claimFixedMonth } from "@/server/fixed-expenses"
-import { dateKeyToInstant, startOfMonth, toDateKey, zonedParts } from "@/lib/dates"
+import { dateKeyToInstant, formatDate, startOfMonth, toDateKey, zonedParts } from "@/lib/dates"
 import { isHonorarium } from "@/lib/income-statement"
 import { honorariumRetentionRate } from "@/lib/vat"
 import { expenseSchema, idSchema, type ExpenseInput } from "@/lib/validations"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -79,6 +81,11 @@ async function saveExpense(id: string | null, input: ExpenseInput): Promise<Save
       else await tx.expense.create({ data: { ...data, businessId: ctx.businessId, createdById: ctx.user.id } })
       return true
     })
+    if (saved && current) {
+      const day = (d: Date) => formatDate(d, ctx.timezone)
+      const changes = changesText([["monto", formatMoney(current.amount, ctx.currency), formatMoney(amount, ctx.currency)], ["nombre", current.description, description], ["fecha", day(current.date), day(dateKeyToInstant(date, ctx.timezone))]])
+      await logActivity(ctx, "gastos", `Editó el gasto “${current.description}”${changes ? `: ${changes}` : ""}`)
+    }
     if (!saved) return { ok: false, message: "Ese gasto fijo ya se anotó o cambió. Recarga la página." }
     if (category?.monthlyBudget && can(ctx.role, "expenses:edit")) {
       const day = dateKeyToInstant(date, ctx.timezone)
@@ -102,8 +109,10 @@ export async function deleteExpense(id: string): Promise<ActionResult> {
 
   try {
     assertCan(ctx, "expenses:delete")
+    const expense = await db.expense.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { description: true, amount: true, date: true } })
     const { count } = await db.expense.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId } })
-    if (count === 0) return { ok: false, message: "Gasto no encontrado." }
+    if (!expense || count === 0) return { ok: false, message: "Gasto no encontrado." }
+    await logActivity(ctx, "gastos", `Eliminó el gasto “${expense.description}” de ${formatMoney(expense.amount, ctx.currency)} del ${formatDate(expense.date, ctx.timezone)}`)
   } catch (error) {
     return toActionError(error)
   }

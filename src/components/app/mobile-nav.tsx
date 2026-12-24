@@ -10,7 +10,9 @@ import { NavLinks } from "@/components/app/app-sidebar"
 import { useQuickActions } from "@/components/app/quick-actions"
 import { SocialButtons, WhatsAppButton } from "@/components/landing/social-links"
 import { useSignOut } from "@/components/app/user-menu"
-import { isActive, type NavProfile } from "@/lib/navigation"
+import { isActive, navItemsFor, type NavProfile } from "@/lib/navigation"
+import { mobileShortcut } from "@/lib/menu-prefs"
+import { useMenuPrefs } from "@/components/app/menu-prefs"
 import { cn } from "@/lib/utils"
 
 /** Barra inferior para celular: lo más usado a un toque, el resto en "Más". */
@@ -30,6 +32,8 @@ export function MobileNav({
   const pathname = usePathname()
   const { open } = useQuickActions()
   const signOut = useSignOut()
+  const { favorites } = useMenuPrefs()
+  const own = mobileShortcut(navItemsFor(role, profile), favorites)
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [plusOpen, setPlusOpen] = React.useState(false)
 
@@ -40,12 +44,12 @@ export function MobileNav({
         href={href}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground",
+          "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground",
           active && "text-primary",
         )}
       >
         <Icon className="size-5" />
-        {label}
+        <span className="max-w-full truncate px-0.5">{label}</span>
       </Link>
     )
   }
@@ -69,8 +73,10 @@ export function MobileNav({
               <Plus className="size-6" />
             </button>
           </div>
-          {/* En restaurantes y cafés, las comandas van a un toque; Gastos sigue en "Más". */}
-          {profile.food
+          {/* La primera favorita. Sin favoritas: en restaurantes y cafés las comandas van a un toque, y Gastos sigue en "Más". */}
+          {own
+            ? tab(own.href, own.label, own.icon)
+            : profile.food
             ? tab("/dashboard/comandas", "Comandas", ClipboardList)
             : profile.services
               ? tab("/dashboard/agenda", "Agenda", CalendarDays)
@@ -78,6 +84,8 @@ export function MobileNav({
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={menuOpen}
             className="flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground"
           >
             <Menu className="size-5" />
@@ -136,7 +144,7 @@ export function MobileNav({
             <button
               type="button"
               onClick={() => void signOut()}
-              className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm text-destructive hover:bg-destructive/10"
+              className="flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sm text-destructive hover:bg-destructive/10"
             >
               <LogOut className="size-4" />
               Cerrar sesión

@@ -6,6 +6,7 @@ import { db } from "@/lib/db"
 import { validQuantity } from "@/lib/units"
 import { bulkProductsSchema, type BulkProductsInput } from "@/lib/validations"
 import { refreshCombos } from "@/server/price-history"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -21,6 +22,7 @@ export async function bulkUpdateProducts(input: BulkProductsInput): Promise<Acti
   if (!parsed.success) return validationError(parsed.error)
   const changes = new Map(parsed.data.map((c) => [c.id, c]))
   const ids = [...changes.keys()]
+  let summary = ""
   try {
     assertCan(ctx, "products:manage")
     const problem = await db.$transaction(
@@ -82,12 +84,14 @@ export async function bulkUpdateProducts(input: BulkProductsInput): Promise<Acti
             createdById: ctx.user.id,
           })),
         })
+        summary = `Editó ${next.length === 1 ? next[0].before.name : `${next.length} productos a la vez (${names(next.map((n) => n.before.name))})`}${priced.length ? `, con cambios de precio o costo en ${priced.length}` : ""}`
         await refreshCombos(tx, ctx.businessId, next.filter((n) => n.cost !== n.before.cost).map((n) => n.before.id), ctx.user.id)
         return null
       },
       { timeout: 20_000 },
     )
     if (problem) return { ok: false, message: problem }
+    await logActivity(ctx, "productos", summary)
   } catch (error) {
     return toActionError(error)
   }

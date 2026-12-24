@@ -1,7 +1,7 @@
 import "server-only"
 import { db } from "@/lib/db"
 import { totalsBetween } from "@/server/queries/aggregates"
-import { paidIn } from "@/server/queries/cash"
+import { CASH_OUT, paidIn } from "@/server/queries/cash"
 import { getIncomeStatement } from "@/server/queries/results"
 
 /**
@@ -16,7 +16,7 @@ export async function getMoneySummary(businessId: string, from: Date, to: Date, 
     db.sale.aggregate({ where: { businessId, date, paymentMethod: { not: "FIADO" } }, _sum: { total: true } }),
     db.customerPayment.aggregate({ where: { businessId, date }, _sum: { amount: true } }),
     db.expense.aggregate({ where: { businessId, ...paidIn(date) }, _sum: { amount: true } }),
-    db.ownerWithdrawal.groupBy({ by: ["kind"], where: { businessId, date, kind: { in: ["MONEY", "DEPOSIT"] } }, _sum: { amount: true } }),
+    db.ownerWithdrawal.groupBy({ by: ["kind"], where: { businessId, date, kind: { in: [...CASH_OUT, "DEPOSIT"] } }, _sum: { amount: true } }),
     withProfit ? getIncomeStatement(businessId, from, to, vatRate) : Promise.resolve(null),
   ])
   const ownerSum = (kind: string) => owner.find((o) => o.kind === kind)?._sum.amount ?? 0
@@ -26,7 +26,7 @@ export async function getMoneySummary(businessId: string, from: Date, to: Date, 
     salesCount: totals.salesCount,
     collected,
     expenses: totals.expenses,
-    cashFlow: collected + ownerSum("DEPOSIT") - (paid._sum.amount ?? 0) - ownerSum("MONEY"),
+    cashFlow: collected + ownerSum("DEPOSIT") - (paid._sum.amount ?? 0) - CASH_OUT.reduce((s, k) => s + ownerSum(k), 0) - totals.cardFees,
     profit: income?.statement.profit ?? null,
     /** Sin costos anotados, la utilidad sale inflada: hay que decirlo. */
     costKnown: income ? income.statement.costMethod !== "none" || totals.sales === 0 : true,

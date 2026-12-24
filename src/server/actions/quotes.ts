@@ -12,7 +12,7 @@ import { canUseFeature, effectivePlan } from "@/lib/plans"
 import { quoteNumber, quoteState, type QuoteItem } from "@/lib/quotes"
 import { canApproveDiscounts } from "@/lib/roles"
 import { idSchema, paymentMethod as paymentMethodSchema, quoteInfoSchema, quoteSchema, type QuoteInfoInput, type QuoteInput } from "@/lib/validations"
-import { businessManagers, sendPush } from "@/server/push"
+import { businessManagers, notifyPeople } from "@/server/push"
 import { allowAttempt } from "@/server/rate-limit"
 import { applyStock, buildLines, customItemsBlocked, FIADO_PRO, fiadoBlocked, lineData, MAX_TOTAL, priceBelowList, quantityError, resolveCustomer } from "@/server/sale-core"
 import { assertCan, requireBusiness, type BusinessContext } from "@/server/session"
@@ -267,7 +267,7 @@ export async function respondToQuote(token: string, accept: boolean): Promise<Ac
     if (r.count !== 1) return { ok: false, message: "Esta cotización ya se respondió." }
     notifyIntegrations(quote.businessId, "orden.actualizada", ID.quote(quote.id))
     after(async () =>
-      sendPush(await businessManagers(quote.businessId), {
+      notifyPeople(quote.businessId, await businessManagers(quote.businessId), {
         title: accept ? `✅ Cotización n.º ${quoteNumber(quote.number)} aceptada` : `❌ Cotización n.º ${quoteNumber(quote.number)} rechazada`,
         body: `${quote.customerName} · ${formatMoney(quote.total, quote.business.currency)}`,
         url: "/dashboard/cotizaciones",

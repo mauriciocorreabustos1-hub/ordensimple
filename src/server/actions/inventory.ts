@@ -7,6 +7,7 @@ import { canUseFeature } from "@/lib/plans"
 import { formatQuantity, roundQuantity, SALE_UNIT_INFO, saleUnitOf, validQuantity } from "@/lib/units"
 import { inventoryMovementSchema, type InventoryMovementInput } from "@/lib/validations"
 import { addLot, lotDate } from "@/server/lots"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -77,6 +78,7 @@ export async function createInventoryMovement(input: InventoryMovementInput): Pr
       return false
     })
     if (lotFailed) return { ok: false, message: "En ese lote no queda esa cantidad. Revisa o elige otro." }
+    if (type !== "IN") await logActivity(ctx, "stock", `${type === "WASTE" ? "Merma" : type === "OUT" ? "Salida" : "Conteo"} de ${product.name}: stock de ${formatNumber(product.stock)} a ${formatNumber(roundQuantity(product.stock + delta, product.saleUnit))}${reason ? ` (${reason})` : ""}`)
   } catch (error) {
     return toActionError(error)
   }

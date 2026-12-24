@@ -193,7 +193,7 @@ function CloseForm({
         {shift.cashPayments ? line("+ Abonos de fiado en efectivo", shift.cashPayments) : null}
         {shift.depositsCash ? line("+ Aporte del dueño", shift.depositsCash) : null}
         {cashOut ? line("− Gastos pagados con la caja", cashOut) : null}
-        {shift.withdrawalsCash ? line("− Retiros del dueño", shift.withdrawalsCash) : null}
+        {shift.withdrawalsCash ? line("− Retiros y cuotas pagadas", shift.withdrawalsCash) : null}
         <div className="flex justify-between border-t pt-2 text-base font-semibold">
           <span>Debería haber</span>
           <span className="tabular">{money(expected)}</span>

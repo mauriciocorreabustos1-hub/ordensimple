@@ -6,6 +6,7 @@ import { processReferralRewards } from "@/server/referrals"
 import { resumeGiftPauses } from "@/server/billing"
 import { retryFullAmounts } from "@/server/sellers"
 import { runFixedExpenses } from "@/server/fixed-expenses"
+import { cleanOldActivity } from "@/server/activity"
 import { recordError } from "@/server/error-log"
 import { db } from "@/lib/db"
 import { mercadoLibre } from "@/server/mercadolibre"
@@ -62,7 +63,8 @@ export async function GET(request: Request) {
   // Al final y por separado: mira a quién ya se le escribió hoy. Solo si está encendido en el panel.
   const reactivacion = await step(failed, "reactivación", () => runReactivation(now))
   const informeSemanal = await step(failed, "informe semanal", () => sendOwnerReport(now))
+  const limpieza = await step(failed, "limpieza del historial", () => cleanOldActivity(now))
   // Para ver en el panel (Equipo y sistema) que corrió y cuánto demoró.
   await db.cronRun.create({ data: { ok: failed.length === 0, ms: Date.now() - started, failed } }).catch((e) => console.error("[cron] no se anotó", e))
-  return Response.json({ gastosFijos, bienvenida, avisos, verificacion, invitaciones, cobrosReanudados, preciosNormales, codigosMercadoLibre, planes, reactivacion, informeSemanal })
+  return Response.json({ gastosFijos, bienvenida, avisos, verificacion, invitaciones, cobrosReanudados, preciosNormales, codigosMercadoLibre, planes, reactivacion, informeSemanal, limpieza })
 }

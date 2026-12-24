@@ -6,7 +6,7 @@ import { getAppUrl } from "@/lib/app-url"
 import { formatMoney } from "@/lib/currency"
 import { onlineFee, saleMethodFromMp, type OnlineStatus } from "@/lib/online-payments"
 import { quoteNumber } from "@/lib/quotes"
-import { businessManagers, sendPush } from "@/server/push"
+import { businessManagers, notifyPeople } from "@/server/push"
 import { sendOrderConfirmation } from "@/server/order-email"
 import { notifyIntegrations } from "@/server/webhooks"
 import { ID } from "@/lib/api-v1"
@@ -238,7 +238,7 @@ export async function syncPayment(businessId: string, mpPaymentId: string) {
     const l = await db.paymentLink.findUnique({ where: { id: payment.linkId }, select: { title: true } })
     if (l) title = `💳 Pagaron ${l.title}: ${money}`
   }
-  await sendPush(await businessManagers(businessId), { title, body: "Con Mercado Pago. Ya está en tu cuenta.", url, tag: `pago-${payment.id}` }).catch(() => {})
+  await notifyPeople(businessId, await businessManagers(businessId), { title, body: "Con Mercado Pago. Ya está en tu cuenta.", url, tag: `pago-${payment.id}` }).catch(() => {})
   return payment
 }
 

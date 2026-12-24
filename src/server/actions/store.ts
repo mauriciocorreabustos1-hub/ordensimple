@@ -8,7 +8,7 @@ import { z } from "zod"
 import { after } from "next/server"
 import { db } from "@/lib/db"
 import { formatMoney } from "@/lib/currency"
-import { businessManagers, sendPush } from "@/server/push"
+import { businessManagers, notifyPeople } from "@/server/push"
 import { isFoodBusiness } from "@/lib/business-kind"
 import { canUseFeature, effectivePlan } from "@/lib/plans"
 import { ORDER_STAGES, RESERVED_SLUGS, type OrderStage } from "@/lib/store"
@@ -263,7 +263,7 @@ export async function createWebOrder(input: WebOrderInput): Promise<ActionResult
     if (customerEmail && !paymentRequired) after(() => sendOrderConfirmation(order.id, false).catch((e) => console.error("[pedido] correo", e)))
     // Si hay que pagarlo online, el aviso al negocio llega cuando se paga (no por pedidos que nadie pagó).
     if (!paymentRequired) after(async () =>
-      sendPush(await businessManagers(business.id), {
+      notifyPeople(business.id, await businessManagers(business.id), {
         title: table ? `🍽️ Pedido desde ${table}` : "🛒 Nuevo pedido web",
         body: `${customerName}: ${count} ${count === 1 ? "producto" : "productos"} · ${formatMoney(total, business.currency)}${delivery ? " · despacho" : ""}`,
         url: "/dashboard/pedidos",

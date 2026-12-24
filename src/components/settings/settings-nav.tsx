@@ -18,7 +18,7 @@ const HASH_SECTION: Record<string, SettingsSection> = {
 }
 
 /** Menú de categorías de Configuración: a la izquierda en el computador, en fila deslizable en el celular. */
-export function SettingsNav({ active }: { active: SettingsSection }) {
+export function SettingsNav({ active, canManage }: { active: SettingsSection; canManage: boolean }) {
   const router = useRouter()
 
   React.useEffect(() => {
@@ -35,7 +35,7 @@ export function SettingsNav({ active }: { active: SettingsSection }) {
   return (
     <nav aria-label="Categorías de configuración" className="min-w-0 lg:sticky lg:top-6 lg:self-start">
       <ul className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-col lg:gap-1 lg:overflow-visible lg:px-0 lg:pb-0">
-        {SETTINGS_SECTIONS.map((s) => {
+        {SETTINGS_SECTIONS.filter((s) => canManage || !s.managers).map((s) => {
           const on = s.id === active
           const Icon = s.icon
           return (

@@ -428,25 +428,63 @@ export function LoanDialog({ currency, loan }: { currency: string; loan?: LoanRo
   )
 }
 
-/** "Pagué la cuota": baja lo que debes en el monto de la cuota. */
-export function PayInstallmentButton({ id, label }: { id: string; label: string }) {
+/** "Pagué la cuota": baja lo que debes y saca el dinero de la caja o del banco. */
+export function PayInstallmentButton({ id, label, installment, currency }: { id: string; label: string; installment: number; currency: string }) {
+  const [open, setOpen] = React.useState(false)
+  const [amount, setAmount] = React.useState(installment)
+  const [source, setSource] = React.useState<"BANK" | "CASH" | "NONE">("BANK")
   const [pending, startTransition] = React.useTransition()
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault()
+    startTransition(async () => {
+      const r = await payLoanInstallment(id, { amount, source })
+      if (!r.ok) return void toast.error(r.message)
+      toast.success(r.message ?? "Listo")
+      setOpen(false)
+    })
+  }
+
   return (
-    <Button
-      size="sm"
-      variant="outline"
-      disabled={pending}
-      onClick={() =>
-        startTransition(async () => {
-          const r = await payLoanInstallment(id)
-          if (r.ok) toast.success(r.message ?? "Listo")
-          else toast.error(r.message)
-        })
-      }
-      aria-label={`Pagué la cuota de ${label}`}
-    >
-      {pending ? <Loader2 className="animate-spin" /> : <Check />}
-      Pagué la cuota
-    </Button>
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          setAmount(installment)
+          setOpen(true)
+        }}
+        aria-label={`Pagué la cuota de ${label}`}
+      >
+        <Check />
+        Pagué la cuota
+      </Button>
+      <AppModal open={open} onOpenChange={setOpen} title="Pagué la cuota" description={label}>
+        <form onSubmit={submit} className="grid gap-4">
+          <Field label="¿Cuánto pagaste?" hint="Lo que baja de tu deuda. Los intereses van aparte, como gasto.">
+            <MoneyInput value={amount} onValueChange={setAmount} currency={currency} aria-label="Monto de la cuota" />
+          </Field>
+          <Field label="¿De dónde salió el dinero?">
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="De dónde salió el dinero">
+              {(
+                [
+                  ["BANK", "Del banco"],
+                  ["CASH", "De la caja"],
+                  ["NONE", "Ya lo anoté como gasto"],
+                ] as const
+              ).map(([v, l]) => (
+                <button key={v} type="button" role="radio" aria-checked={source === v} className={chip(source === v)} onClick={() => setSource(v)}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <Button type="submit" size="lg" className="h-11" disabled={pending || amount <= 0}>
+            {pending ? <Loader2 className="animate-spin" /> : null}
+            Guardar pago
+          </Button>
+        </form>
+      </AppModal>
+    </>
   )
 }

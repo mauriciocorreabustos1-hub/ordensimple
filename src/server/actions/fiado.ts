@@ -7,6 +7,7 @@ import { dateKeyToInstant } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
 import { customerPaymentSchema, idSchema, type CustomerPaymentInput } from "@/lib/validations"
 import { getCustomerBalance } from "@/server/queries/fiado"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -60,8 +61,10 @@ export async function deleteCustomerPayment(id: string): Promise<ActionResult> {
 
   try {
     assertCan(ctx, "sales:delete")
+    const payment = await db.customerPayment.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { amount: true, customer: { select: { name: true } } } })
     const { count } = await db.customerPayment.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId } })
-    if (count === 0) return { ok: false, message: "Abono no encontrado." }
+    if (!payment || count === 0) return { ok: false, message: "Abono no encontrado." }
+    await logActivity(ctx, "ventas", `Eliminó un abono de ${formatMoney(payment.amount, ctx.currency)} de ${payment.customer.name}`)
   } catch (error) {
     return toActionError(error)
   }

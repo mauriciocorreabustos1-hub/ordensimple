@@ -3,6 +3,9 @@
 import { revalidatePath } from "next/cache"
 import { Prisma } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
+import { changesText } from "@/lib/activity-areas"
+import { PAYMENT_LABEL } from "@/lib/constants"
+import type { PaymentMethod } from "@/generated/prisma/enums"
 import { canApproveDiscounts } from "@/lib/roles"
 import { dateKeyToInstant, formatDate, formatTime, toDateKey } from "@/lib/dates"
 import { formatMoney } from "@/lib/currency"
@@ -38,6 +41,7 @@ import {
   linkPromotions,
   promotionsFor,
 } from "@/server/sale-core"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness, type BusinessContext } from "@/server/session"
 import { earnLoyalty, relinkLoyalty, revertLoyalty } from "@/server/loyalty"
 import { earnedNote, type LoyaltyEarned } from "@/lib/loyalty"
@@ -120,6 +124,17 @@ export async function createQuickSale(input: QuickSaleInput): Promise<ActionResu
   }
 }
 
+/** "Editó la venta de $ 5.000 del 3 de mayo: total de $ 5.000 a $ 4.000". */
+function saleChanges(ctx: BusinessContext, sale: { total: number; paymentMethod: PaymentMethod; date: Date }, next: { total: number; paymentMethod: PaymentMethod; date: Date }) {
+  const day = (d: Date) => formatDate(d, ctx.timezone)
+  const changes = changesText([
+    ["total", formatMoney(sale.total, ctx.currency), formatMoney(next.total, ctx.currency)],
+    ["pago", PAYMENT_LABEL[sale.paymentMethod].toLowerCase(), PAYMENT_LABEL[next.paymentMethod].toLowerCase()],
+    ["fecha", day(sale.date), day(next.date)],
+  ])
+  return `Editó la venta de ${formatMoney(sale.total, ctx.currency)} del ${day(sale.date)}${changes ? `: ${changes}` : ""}`
+}
+
 export async function updateQuickSale(id: string, input: QuickSaleInput): Promise<ActionResult> {
   const ctx = await requireBusiness()
   const parsedId = idSchema.safeParse(id)
@@ -138,6 +153,7 @@ export async function updateQuickSale(id: string, input: QuickSaleInput): Promis
     const badSplit = splitError(amount, paymentMethod, split)
     if (badSplit) return { ok: false, message: badSplit }
 
+    const changed = saleChanges(ctx, sale, { total: amount, paymentMethod, date: resolveDate(date, ctx, sale.date) })
     await db.$transaction(async (tx) => {
       const customerId = await resolveCustomer(tx, ctx.businessId, customerName)
       // La tarjeta de fidelidad se recalcula con el monto y el cliente nuevos.
@@ -156,6 +172,7 @@ export async function updateQuickSale(id: string, input: QuickSaleInput): Promis
       })
       await saveSplit(tx, { id: sale.id, businessId: ctx.businessId, customerId, date: resolveDate(date, ctx, sale.date), createdById: ctx.user.id }, paymentMethod, split)
     })
+    await logActivity(ctx, "ventas", changed)
   } catch (error) {
     return toActionError(error)
   }
@@ -351,6 +368,7 @@ export async function updateSale(id: string, input: SaleInput): Promise<ActionRe
       // La tarjeta de fidelidad se recalcula con el total y el cliente nuevos.
       await relinkLoyalty(tx, ctx, sale.id, customerId, total)
     })
+    await logActivity(ctx, "ventas", saleChanges(ctx, sale, { total, paymentMethod, date: newDate }))
   } catch (error) {
     return toActionError(error)
   }
@@ -399,6 +417,7 @@ export async function deleteSale(id: string): Promise<ActionResult> {
       }
       await tx.sale.delete({ where: { id: sale.id } })
     })
+    await logActivity(ctx, "ventas", `Eliminó una ${sale.returnOfId ? "devolución" : "venta"} de ${formatMoney(Math.abs(sale.total), ctx.currency)} (${PAYMENT_LABEL[sale.paymentMethod].toLowerCase()}) del ${formatDate(sale.date, ctx.timezone)}`)
   } catch (error) {
     return toActionError(error)
   }

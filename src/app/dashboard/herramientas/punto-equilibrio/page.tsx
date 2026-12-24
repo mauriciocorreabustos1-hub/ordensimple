@@ -2,12 +2,13 @@ import type { Metadata } from "next"
 import { BreakEvenCalculator } from "@/components/tools/break-even-calculator"
 import { ToolShell } from "@/components/tools/tool-shell"
 import { getBaseline } from "@/server/queries/baseline"
-import { requireBusiness } from "@/server/session"
+import { requireBusiness, requirePermission } from "@/server/session"
 
 export const metadata: Metadata = { title: "Punto de equilibrio" }
 
 export default async function BreakEvenPage() {
   const ctx = await requireBusiness()
+  requirePermission(ctx, "finances:view")
   const baseline = await getBaseline(ctx.businessId, ctx.timezone)
   return (
     <ToolShell

@@ -11,7 +11,7 @@ import { totalsBetween } from "@/server/queries/aggregates"
 import { getDebtors, getOverdueDebtors } from "@/server/queries/fiado"
 import { productStats } from "@/server/queries/reports"
 import { getRadar } from "@/server/queries/radar"
-import { sendPush, type PushMessage } from "@/server/push"
+import { notifyPeople, type PushMessage } from "@/server/push"
 import { isServiceBusiness } from "@/lib/business-kind"
 
 /** "1 producto vence", "3 materiales vencen", "2 cosas vencen". */
@@ -66,7 +66,7 @@ export async function sendBusinessAlerts(now = new Date()) {
 
   const emails: Email[] = []
   // Los mismos avisos llegan también al celular de quien los activó (se mandan todos al final).
-  const pushes: { userIds: string[]; message: PushMessage }[] = []
+  const pushes: { businessId: string; userIds: string[]; message: PushMessage }[] = []
   /** Lista corta para el texto del aviso: "A, B y 3 más". */
   const shortList = (names: string[]) => (names.length > 2 ? `${names.slice(0, 2).join(", ")} y ${names.length - 2} más` : names.join(" y "))
   const counts = { weekly: 0, monthly: 0, lowStock: 0, noSales: 0, payables: 0, expiring: 0, fiado: 0 }
@@ -76,7 +76,7 @@ export async function sendBusinessAlerts(now = new Date()) {
     const recipients = b.members.map((m) => m.user)
     if (recipients.length === 0) continue
     const tz = b.timezone
-    const push = (message: PushMessage) => pushes.push({ userIds: recipients.map((r) => r.id), message })
+    const push = (message: PushMessage) => pushes.push({ businessId: b.id, userIds: recipients.map((r) => r.id), message })
     const today = startOfDay(now, tz)
 
     // ─── Resumen semanal: todos los lunes, sí o sí, de la semana anterior (lunes a domingo) ──
@@ -179,6 +179,7 @@ export async function sendBusinessAlerts(now = new Date()) {
         const first = (list: typeof todays) => `la primera a las ${formatTime(list[0].startAt, tz)} (${list[0].customerName}, ${list[0].serviceName})`
         const managers = recipients.map((r) => r.id)
         pushes.push({
+          businessId: b.id,
           userIds: managers,
           message: { title: `📅 Hoy hay ${todays.length} cita${todays.length === 1 ? "" : "s"}`, body: first(todays), url: "/dashboard/agenda", tag: `agenda-${b.id}` },
         })
@@ -186,6 +187,7 @@ export async function sendBusinessAlerts(now = new Date()) {
         for (const a of todays) if (a.staffId && !managers.includes(a.staffId)) byStaff.set(a.staffId, [...(byStaff.get(a.staffId) ?? []), a])
         for (const [staffId, list] of byStaff) {
           pushes.push({
+            businessId: b.id,
             userIds: [staffId],
             message: { title: `📅 Hoy tienes ${list.length} cita${list.length === 1 ? "" : "s"}`, body: first(list), url: "/dashboard/agenda", tag: `agenda-${b.id}` },
           })
@@ -356,6 +358,6 @@ export async function sendBusinessAlerts(now = new Date()) {
   }
 
   const result = emails.length ? await sendEmailBatch(emails) : { sent: 0, failed: 0 }
-  for (const p of pushes) await sendPush(p.userIds, p.message)
+  for (const p of pushes) await notifyPeople(p.businessId, p.userIds, p.message)
   return { businesses: businesses.length, ...counts, ...result }
 }

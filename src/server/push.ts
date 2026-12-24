@@ -47,6 +47,21 @@ export type PushMessage = {
 }
 
 /**
+ * Aviso del negocio: queda guardado en Avisos (aunque la persona no tenga activados los del celular) y además llega al
+ * celular de quien los activó. Igual que sendPush, nunca falla hacia afuera.
+ */
+export async function notifyPeople(businessId: string, userIds: string[], message: PushMessage) {
+  const people = [...new Set(userIds)]
+  if (!people.length) return
+  try {
+    await db.notification.createMany({ data: people.map((userId) => ({ businessId, userId, type: "ALERT" as const, title: message.title.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, ""), body: message.body, url: message.url })) })
+  } catch (error) {
+    console.error("[avisos] no se guardó", error)
+  }
+  await sendPush(people, message)
+}
+
+/**
  * Manda un aviso a todos los celulares y computadores donde estas personas activaron los avisos.
  * Nunca falla hacia afuera: si algo sale mal, la acción que lo pidió sigue igual.
  */

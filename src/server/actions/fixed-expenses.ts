@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache"
 import { db } from "@/lib/db"
+import { formatMoney } from "@/lib/currency"
 import { firstLastMonth, nextDue } from "@/lib/fixed-expenses"
 import { isHonorarium } from "@/lib/income-statement"
 import { budgetsSchema, fixedExpenseSchema, idSchema, type BudgetsInput, type FixedExpenseInput } from "@/lib/validations"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness } from "@/server/session"
 import { claimFixedMonth, recordDueFixed } from "@/server/fixed-expenses"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
@@ -68,8 +70,10 @@ export async function deleteFixedExpense(id: string): Promise<ActionResult> {
   if (!idSchema.safeParse(id).success) return { ok: false, message: "Gasto fijo no encontrado." }
   try {
     assertCan(ctx, "expenses:edit")
+    const fixed = await db.fixedExpense.findFirst({ where: { id, businessId: ctx.businessId }, select: { description: true, amount: true } })
     const { count } = await db.fixedExpense.deleteMany({ where: { id, businessId: ctx.businessId } })
-    if (!count) return { ok: false, message: "Gasto fijo no encontrado." }
+    if (!fixed || !count) return { ok: false, message: "Gasto fijo no encontrado." }
+    await logActivity(ctx, "gastos", `Eliminó el gasto fijo “${fixed.description}” de ${formatMoney(fixed.amount, ctx.currency)}`)
   } catch (error) {
     return toActionError(error)
   }

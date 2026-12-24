@@ -2,18 +2,21 @@
 
 import { revalidatePath } from "next/cache"
 import { db } from "@/lib/db"
-import { formatNumber } from "@/lib/currency"
+import { formatMoney, formatNumber } from "@/lib/currency"
 import { dateKeyToUtc } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
 import {
   balanceSettingsSchema,
   idSchema,
   loanSchema,
+  loanPaymentSchema,
   withdrawalSchema,
   type BalanceSettingsInput,
   type LoanInput,
+  type LoanPaymentInput,
   type WithdrawalInput,
 } from "@/lib/validations"
+import { logActivity } from "@/server/activity"
 import { assertCan, requireBusiness } from "@/server/session"
 import { toActionError, validationError, type ActionResult } from "@/server/actions/result"
 
@@ -100,7 +103,7 @@ export async function createWithdrawal(input: WithdrawalInput): Promise<ActionRe
   }
 }
 
-/** Borra un retiro. Si eran productos, devuelve las unidades al stock. */
+/** Borra un retiro. Si eran productos, devuelve las unidades al stock; si era una cuota, lo que se debe vuelve a subir. */
 export async function deleteWithdrawal(id: string): Promise<ActionResult> {
   const parsedId = idSchema.safeParse(id)
   if (!parsedId.success) return { ok: false, message: "Retiro no encontrado." }
@@ -112,6 +115,7 @@ export async function deleteWithdrawal(id: string): Promise<ActionResult> {
       w.kind === "GOODS" && w.productId ? await db.product.findFirst({ where: { id: w.productId, businessId: ctx.businessId } }) : null
     await db.$transaction([
       db.ownerWithdrawal.delete({ where: { id: w.id } }),
+      ...(w.kind === "LOAN" && w.loanId ? [db.loan.updateMany({ where: { id: w.loanId, businessId: ctx.businessId }, data: { balance: { increment: w.amount } } })] : []),
       ...(product?.trackStock && w.quantity
         ? [
             db.product.update({ where: { id: product.id }, data: { stock: { increment: w.quantity } } }),
@@ -129,10 +133,12 @@ export async function deleteWithdrawal(id: string): Promise<ActionResult> {
           ]
         : []),
     ])
+    const what = w.kind === "DEPOSIT" ? "el aporte" : w.kind === "LOAN" ? "el pago de la cuota" : "el retiro"
+    await logActivity(ctx, "finanzas", `Borró ${what} de ${formatMoney(w.amount, ctx.currency)}${w.note ? ` (${w.note})` : ""}`)
+    return done(w.kind === "DEPOSIT" ? "Aporte borrado" : w.kind === "LOAN" ? "Cuota borrada: vuelve a lo que debes" : "Retiro borrado")
   } catch (error) {
     return toActionError(error)
   }
-  return done("Retiro borrado")
 }
 
 /** Sueldo del dueño (meta mensual) y plata en caja y banco hoy (punto de partida del balance). */
@@ -151,6 +157,7 @@ export async function saveBalanceSettings(input: BalanceSettingsInput): Promise<
       create: { businessId: ctx.businessId, ...data },
       update: data,
     })
+    if (parsed.data.openingCash !== undefined) await logActivity(ctx, "finanzas", `Cambió el dinero en caja y banco a ${formatMoney(parsed.data.openingCash ?? 0, ctx.currency)}`)
   } catch (error) {
     return toActionError(error)
   }
@@ -166,8 +173,9 @@ export async function saveLoan(input: LoanInput, id?: string): Promise<ActionRes
     const { receivedTo, ...fields } = parsed.data
     const data = { ...fields, installment: fields.installment || null, dueDay: fields.dueDay ?? null }
     // Un préstamo nuevo que se acaba de recibir: la plata entra a la caja o al banco.
-    if (!id && receivedTo && fields.balance > 0) {
-      await db.ownerWithdrawal.create({
+    const received = !id && receivedTo && fields.balance > 0
+    const deposit = received
+      ? db.ownerWithdrawal.create({
         data: {
           businessId: ctx.businessId,
           amount: fields.balance,
@@ -178,12 +186,14 @@ export async function saveLoan(input: LoanInput, id?: string): Promise<ActionRes
           createdById: ctx.user.id,
         },
       })
-    }
+      : null
     if (id) {
       const { count } = await db.loan.updateMany({ where: { id, businessId: ctx.businessId }, data })
       if (!count) return { ok: false, message: "Préstamo no encontrado." }
     } else {
-      await db.loan.create({ data: { businessId: ctx.businessId, ...data } })
+      const loan = db.loan.create({ data: { businessId: ctx.businessId, ...data } })
+      if (deposit) await db.$transaction([loan, deposit])
+      else await loan
     }
   } catch (error) {
     return toActionError(error)
@@ -191,26 +201,46 @@ export async function saveLoan(input: LoanInput, id?: string): Promise<ActionRes
   return done(id ? "Préstamo actualizado" : "Préstamo anotado")
 }
 
-/** Pagaste una cuota: baja lo que debes (lo que se pagó de interés no se separa; es un cálculo simple). */
-export async function payLoanInstallment(id: string): Promise<ActionResult> {
+/**
+ * Pagaste una cuota: baja lo que debes y, si se dice de dónde salió, la plata sale de la caja o del banco (no es gasto:
+ * el gasto son solo los intereses). Con "NONE" solo baja la deuda, para quien ya anotó el pago de otra forma.
+ */
+export async function payLoanInstallment(id: string, input: LoanPaymentInput): Promise<ActionResult> {
   if (!idSchema.safeParse(id).success) return { ok: false, message: "Préstamo no encontrado." }
+  const parsed = loanPaymentSchema.safeParse(input)
+  if (!parsed.success) return validationError(parsed.error)
+  const { amount, source } = parsed.data
   try {
     const ctx = await ctxForBalance()
+    if (!canUseFeature(ctx.business.plan, "balance")) return { ok: false, message: PRO_MESSAGE }
     const loan = await db.loan.findFirst({ where: { id, businessId: ctx.businessId } })
-    if (!loan?.installment) return { ok: false, message: "Ese préstamo no tiene cuota anotada." }
-    await db.loan.update({ where: { id: loan.id }, data: { balance: Math.max(0, loan.balance - loan.installment) } })
+    if (!loan) return { ok: false, message: "Préstamo no encontrado." }
+    if (amount > loan.balance) return { ok: false, message: `Solo debes ${formatMoney(loan.balance, ctx.currency)} de este préstamo.`, fieldErrors: { amount: ["Es más de lo que debes"] } }
+    const paid = await db.$transaction(async (tx) => {
+      // Solo si nadie más lo cambió mientras tanto (doble toque, otra persona).
+      const { count } = await tx.loan.updateMany({ where: { id: loan.id, balance: loan.balance }, data: { balance: { decrement: amount } } })
+      if (count && source !== "NONE") {
+        await tx.ownerWithdrawal.create({
+          data: { businessId: ctx.businessId, amount, date: new Date(), source, kind: "LOAN", loanId: loan.id, note: `Cuota ${loan.lender}`, createdById: ctx.user.id },
+        })
+      }
+      return count === 1
+    })
+    if (!paid) return { ok: false, message: "Ese préstamo acaba de cambiar. Recarga la página." }
+    return done(source === "NONE" ? "Cuota descontada de lo que debes" : `Cuota pagada. Salió ${source === "BANK" ? "del banco" : "de la caja"}.`)
   } catch (error) {
     return toActionError(error)
   }
-  return done("Cuota descontada de lo que debes")
 }
 
 export async function deleteLoan(id: string): Promise<ActionResult> {
   if (!idSchema.safeParse(id).success) return { ok: false, message: "Préstamo no encontrado." }
   try {
     const ctx = await ctxForBalance()
+    const loan = await db.loan.findFirst({ where: { id, businessId: ctx.businessId }, select: { lender: true, balance: true } })
     const { count } = await db.loan.deleteMany({ where: { id, businessId: ctx.businessId } })
-    if (!count) return { ok: false, message: "Préstamo no encontrado." }
+    if (!loan || !count) return { ok: false, message: "Préstamo no encontrado." }
+    await logActivity(ctx, "finanzas", `Borró el préstamo de ${loan.lender} (debía ${formatMoney(loan.balance, ctx.currency)})`)
   } catch (error) {
     return toActionError(error)
   }

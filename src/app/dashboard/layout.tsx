@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { AppSidebar } from "@/components/app/app-sidebar"
+import { AlertsLink, AppSidebar } from "@/components/app/app-sidebar"
 import { GlobalSearch, SearchButton } from "@/components/app/global-search"
 import { ScaleProvider, ScanGuard } from "@/components/app/scan-listener"
 import { readScaleConfig } from "@/lib/scale"
@@ -25,6 +25,8 @@ import { requireBusiness } from "@/server/session"
 import { can } from "@/lib/roles"
 import { planBannerFor } from "@/server/plan-reminders"
 import { unreadNotices } from "@/server/support"
+import { MenuPrefsProvider } from "@/components/app/menu-prefs"
+import { unseenAlerts } from "@/server/queries/my-alerts"
 import { Notices } from "@/components/app/notices"
 import { PlanEndingBanner } from "@/components/app/plan-ending-banner"
 
@@ -32,11 +34,9 @@ export const metadata: Metadata = { robots: { index: false, follow: false } }
 
 export default async function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
   const ctx = await requireBusiness()
-  const isAdmin = await checkAdmin(ctx.user.email)
-  // El plan está por vencer o venció hace poco: lo ve quien puede contratar.
-  const planBanner = can(ctx.role, "settings:manage") ? await planBannerFor(ctx.businessId, ctx.timezone) : null
+  const kind = businessProfile(ctx.business.type)
 
-  const [products, categories, customers, memberships, suppliers, teamSize, promotions, notices] = await Promise.all([
+  const [products, categories, customers, memberships, suppliers, teamSize, promotions, notices, unseen, isAdmin, planBanner, services] = await Promise.all([
     db.product.findMany({
       where: { businessId: ctx.businessId, active: true },
       select: { id: true, name: true, price: true, wholesalePrice: true, wholesaleMin: true, stock: true, trackStock: true, saleUnit: true, categoryId: true, sku: true, barcodes: { select: { code: true } } },
@@ -71,11 +71,14 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
     // Promociones vigentes: se muestran al vender (el servidor las vuelve a calcular al guardar).
     activePromotions(ctx.businessId, ctx.business.plan),
     unreadNotices(ctx.user.id, ctx.businessId),
+    unseenAlerts(ctx.user.id, ctx.businessId),
+    checkAdmin(ctx.user.email),
+    // El plan está por vencer o venció hace poco: lo ve quien puede contratar.
+    can(ctx.role, "settings:manage") ? planBannerFor(ctx.businessId, ctx.timezone) : Promise.resolve(null),
+    // Servicios y Agenda: por el rubro, o porque el negocio ya tiene servicios creados.
+    kind.services ? Promise.resolve(true) : db.product.findFirst({ where: { businessId: ctx.businessId, isService: true }, select: { id: true } }).then(Boolean),
   ])
-  // Servicios y Agenda: por el rubro, o porque el negocio ya tiene servicios creados.
-  const kind = businessProfile(ctx.business.type)
-  const hasServices = kind.services || (await db.product.count({ where: { businessId: ctx.businessId, isService: true } })) > 0
-  const profile = { ...kind, services: hasServices }
+  const profile = { ...kind, services }
   const businesses = memberships.map((m) => ({ ...m.business, active: m.business.id === ctx.businessId }))
 
   return (
@@ -103,6 +106,8 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
         wholesaleCustomers={customers.filter((c) => c.wholesale).map((c) => c.name)}
         suppliers={suppliers.map((s) => s.name)}
       >
+        {/* Cambiar de negocio trae otro menú: por eso la clave. */}
+        <MenuPrefsProvider key={ctx.member.id} initial={{ favorites: ctx.member.favorites, closedGroups: ctx.member.closedGroups }}>
         {/* data-app-chrome: menú y barras, que se esconden en los primeros pasos (ver globals.css, [data-foco]). */}
         <div data-app-chrome>
         <AppSidebar
@@ -117,6 +122,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
           isAdmin={isAdmin}
           profile={profile}
           showPro={ctx.business.plan === "FREE"}
+          unseenAlerts={unseen}
         />
         </div>
         <div data-app-content className="min-h-dvh bg-background lg:pl-64">
@@ -124,6 +130,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
             <Logo href="/" />
             <div className="flex items-center gap-1">
               <SearchButton compact />
+              <AlertsLink unseen={unseen} />
               <UserMenu name={ctx.user.name} email={ctx.user.email} image={ctx.user.image} businesses={businesses} isAdmin={isAdmin} />
             </div>
           </header>
@@ -141,6 +148,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
           <MobileNav userName={ctx.user.name} userEmail={ctx.user.email} role={ctx.role} profile={profile} showPro={ctx.business.plan === "FREE"} />
         </div>
         <GlobalSearch role={ctx.role} profile={profile} />
+        </MenuPrefsProvider>
         <ScanGuard enabled={ctx.settings.scannerEnabled} />
         {/* Tutorial de bienvenida: se abre solo la primera vez que la persona entra a la app. */}
         <WelcomeTour show={!(ctx.user as { welcomeTourAt?: Date | null }).welcomeTourAt} />

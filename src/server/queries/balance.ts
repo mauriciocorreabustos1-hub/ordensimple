@@ -1,8 +1,8 @@
 import "server-only"
 import { db } from "@/lib/db"
-import { formatDate, startOfMonth, toMonthKey, zonedParts } from "@/lib/dates"
+import { addDays, formatDate, startOfDay, startOfMonth, toMonthKey, zonedParts } from "@/lib/dates"
 import { ppmAmount, vatInfo } from "@/lib/vat"
-import { getCashOnHand } from "@/server/queries/cashflow"
+import { getCashOnHand, taxesDue as upcomingTaxes } from "@/server/queries/cashflow"
 import { getDebtors } from "@/server/queries/fiado"
 import { getInventory } from "@/server/queries/inventory"
 import { getYearSummary } from "@/server/queries/results"
@@ -22,7 +22,7 @@ export async function getBalance(ctx: BusinessContext, now = new Date()) {
   const chargesVat = Boolean(vat && s.chargesVat)
   const since = s.openingCashAt ?? null
 
-  const [inventory, debtors, payables, loans, year, cash, monthWithdrawals, recentWithdrawals, history] =
+  const [inventory, debtors, payables, loans, year, cash, monthWithdrawals, recentWithdrawals, history, taxesAhead] =
     await Promise.all([
       getInventory(businessId, timezone, now),
       getDebtors(businessId),
@@ -33,9 +33,10 @@ export async function getBalance(ctx: BusinessContext, now = new Date()) {
       db.ownerWithdrawal.findMany({ where: { businessId, date: { gte: monthStart } }, orderBy: { date: "desc" } }),
       db.$queryRaw<{ month: string; total: bigint }[]>`
         SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM') AS month, SUM("amount") AS total
-        FROM "owner_withdrawal" WHERE "businessId" = ${businessId} AND "date" >= ${startOfMonth(now, timezone, -5)} AND "kind" <> 'DEPOSIT'
+        FROM "owner_withdrawal" WHERE "businessId" = ${businessId} AND "date" >= ${startOfMonth(now, timezone, -5)} AND "kind" IN ('MONEY', 'GOODS')
         GROUP BY month ORDER BY month`,
       db.balanceSnapshot.findMany({ where: { businessId }, orderBy: { month: "desc" }, take: 12 }),
+      upcomingTaxes(ctx, addDays(startOfDay(now, timezone), 60, timezone), now),
     ])
 
   const row = year.rows[today.month - 1]
@@ -43,6 +44,9 @@ export async function getBalance(ctx: BusinessContext, now = new Date()) {
   // La retención de honorarios se paga en el F29 aunque el negocio no cobre IVA.
   const taxesDue = (chargesVat ? row.vatToPay + ppm : 0) + row.s.withholding
   const vatInFavor = chargesVat ? row.carryOut : 0
+
+  const last = today.month === 1 ? { year: today.year - 1, month: 12 } : { year: today.year, month: today.month - 1 }
+  const lastMonthTax = taxesAhead.find((t) => t.id === `tax-${last.year}-${last.month}`)
 
   const assets = [
     { key: "cash", label: "Dinero en caja y banco", value: cash ?? 0, missing: cash === null, href: null as string | null },
@@ -53,6 +57,8 @@ export async function getBalance(ctx: BusinessContext, now = new Date()) {
   const liabilities = [
     { key: "payables", label: "Facturas por pagar a proveedores", value: (payables._sum.amount ?? 0) - (payables._sum.paidAmount ?? 0), href: "/dashboard/proveedores#pagos" },
     ...(chargesVat ? [{ key: "taxes", label: ctx.business.country === "CL" ? "IVA + PPM de este mes" : `${vat!.label} de este mes`, value: taxesDue, href: "/dashboard/resultados" }] : []),
+    // El impuesto del mes pasado se debe hasta que vence, aunque ya haya empezado otro mes.
+    ...(lastMonthTax ? [{ key: "last-taxes", label: lastMonthTax.description, value: lastMonthTax.amount, href: "/dashboard/resultados" }] : []),
     { key: "loans", label: "Préstamos y deudas", value: loans.reduce((sum, l) => sum + l.balance, 0), href: "#prestamos" },
   ]
   const totalAssets = assets.reduce((sum, a) => sum + a.value, 0)
@@ -75,7 +81,7 @@ export async function getBalance(ctx: BusinessContext, now = new Date()) {
       return { month: h.month, label: formatDate(new Date(Date.UTC(y, m - 1, 15)), "UTC", { month: "short" }).replace(".", ""), net: h.assets - h.liabilities }
     })
 
-  const withdrawnThisMonth = monthWithdrawals.filter((w) => w.kind !== "DEPOSIT").reduce((sum, w) => sum + w.amount, 0)
+  const withdrawnThisMonth = monthWithdrawals.filter((w) => w.kind === "MONEY" || w.kind === "GOODS").reduce((sum, w) => sum + w.amount, 0)
   const depositedThisMonth = monthWithdrawals.filter((w) => w.kind === "DEPOSIT").reduce((sum, w) => sum + w.amount, 0)
   // Utilidad del mes: la de Resultados (sin IVA, con costo de venta).
   const profit = row.s.profit
@@ -88,9 +94,11 @@ export async function getBalance(ctx: BusinessContext, now = new Date()) {
     net: totalAssets - totalLiabilities,
     cashSince: since,
     loans,
+    /** Cuotas pagadas este mes. */
+    loanPayments: monthWithdrawals.filter((w) => w.kind === "LOAN"),
     snapshots,
     withdrawals: {
-      list: monthWithdrawals,
+      list: monthWithdrawals.filter((w) => w.kind !== "LOAN"),
       total: withdrawnThisMonth,
       deposited: depositedThisMonth,
       profit,

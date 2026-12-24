@@ -8,7 +8,7 @@ import { formatDate, zonedTimeToUtc } from "@/lib/dates"
 import { readStoreConfig } from "@/lib/store-config"
 import { allowAttempt } from "@/server/rate-limit"
 import { bookableDays, bookableStaff, freeSlots, getBookableBusiness } from "@/server/booking"
-import { businessManagers, sendPush } from "@/server/push"
+import { businessManagers, notifyPeople } from "@/server/push"
 import type { ActionResult } from "@/server/actions/result"
 
 // Lo que el cliente puede hacer con su reserva desde su enlace (/reserva/<código>): cambiarla o cancelarla, si el negocio
@@ -36,7 +36,7 @@ async function load(token: string) {
 }
 
 async function notify(a: { id: string; businessId: string; staffId: string | null }, title: string, body: string, day: string) {
-  await sendPush([...new Set([...(await businessManagers(a.businessId)), ...(a.staffId ? [a.staffId] : [])])], { title, body, url: `/dashboard/agenda?dia=${day}`, tag: `reserva-${a.id}` })
+  await notifyPeople(a.businessId, [...new Set([...(await businessManagers(a.businessId)), ...(a.staffId ? [a.staffId] : [])])], { title, body, url: `/dashboard/agenda?dia=${day}`, tag: `reserva-${a.id}` })
 }
 
 export async function cancelMyBooking(token: string): Promise<ActionResult> {

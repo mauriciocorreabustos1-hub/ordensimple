@@ -109,7 +109,7 @@ export default async function CashFlowPage({ searchParams }: PageProps<"/dashboa
           value={money(flow.outflow)}
           icon={ArrowUpRight}
           tone="expenses"
-          hint="Gastos pagados y retiros del dueño."
+          hint="Gastos pagados, cuotas de préstamos y retiros del dueño."
         />
         <StatCard
           compactOnMobile
@@ -194,7 +194,7 @@ export default async function CashFlowPage({ searchParams }: PageProps<"/dashboa
             </CardTitle>
           </CardHeader>
           <CardContent>
-            {flow.byCategory.length || flow.withdrawals ? (
+            {flow.outflow ? (
               <ul className="divide-y text-sm">
                 {flow.byCategory.slice(0, 8).map((c) => (
                   <li key={c.name} className="flex justify-between gap-3 py-2.5">
@@ -202,6 +202,20 @@ export default async function CashFlowPage({ searchParams }: PageProps<"/dashboa
                     <span className="tabular font-medium">{money(c.total)}</span>
                   </li>
                 ))}
+                {flow.byCategory.length > 8 ? (
+                  <li className="flex justify-between gap-3 py-2.5">
+                    <span>Otras categorías</span>
+                    <span className="tabular font-medium">{money(flow.byCategory.slice(8).reduce((s, c) => s + c.total, 0))}</span>
+                  </li>
+                ) : null}
+                {flow.loans ? (
+                  <li className="flex justify-between gap-3 py-2.5">
+                    <span>
+                      Cuotas de préstamos <span className="text-xs text-muted-foreground">(no es gasto)</span>
+                    </span>
+                    <span className="tabular font-medium">{money(flow.loans)}</span>
+                  </li>
+                ) : null}
                 {flow.withdrawals ? (
                   <li className="flex justify-between gap-3 py-2.5">
                     <span>

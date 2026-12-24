@@ -5,6 +5,9 @@ import { applyMoves } from "@/lib/split-payment"
 import { splitMoves } from "@/server/split-payment"
 import { addDays, dateKeyToUtc } from "@/lib/dates"
 
+/** Plata que sale sin ser gasto: retiros del dueño y cuotas de préstamos. */
+export const CASH_OUT = ["MONEY", "LOAN"]
+
 /** Gastos cuyo dinero salió en ese rango: una factura queda en su mes, pero sale de la caja el día que se paga. */
 export const paidIn = (range: { gte: Date; lt: Date }) => ({ OR: [{ paidAt: range }, { paidAt: null, date: range }] })
 
@@ -21,7 +24,7 @@ export async function getCashDay(businessId: string, timezone: string, day: stri
     db.cashClosing.findUnique({ where: { businessId_day: { businessId, day } } }),
     db.cashClosing.findMany({ where: { businessId }, orderBy: { day: "desc" }, take: 14 }),
     // Plata que el dueño sacó de la caja ese día (no es gasto, pero sale del efectivo).
-    db.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: "MONEY", source: "CASH" }, _sum: { amount: true } }),
+    db.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: { in: CASH_OUT }, source: "CASH" }, _sum: { amount: true } }),
     // Plata que el dueño puso en la caja ese día (sencillo, ahorros).
     db.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: "DEPOSIT", source: "CASH" }, _sum: { amount: true } }),
     splitMoves(businessId, from, to),
@@ -68,7 +71,7 @@ export async function getCashWindow(businessId: string, from: Date, to: Date, cl
     client.sale.aggregate({ where: { businessId, date: range, paymentMethod: "CASH" }, _sum: { total: true, tip: true } }),
     client.customerPayment.aggregate({ where: { businessId, date: range, paymentMethod: "CASH" }, _sum: { amount: true } }),
     client.expense.aggregate({ where: { businessId, ...paidIn(range) }, _sum: { amount: true } }),
-    client.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: "MONEY", source: "CASH" }, _sum: { amount: true } }),
+    client.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: { in: CASH_OUT }, source: "CASH" }, _sum: { amount: true } }),
     client.ownerWithdrawal.aggregate({ where: { businessId, date: range, kind: "DEPOSIT", source: "CASH" }, _sum: { amount: true } }),
     splitMoves(businessId, from, to, client),
   ])

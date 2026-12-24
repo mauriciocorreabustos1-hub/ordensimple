@@ -101,7 +101,7 @@ export default async function ResultsPage({ searchParams }: PageProps<"/dashboar
     getYearSummary(ctx.businessId, year, lastMonth, ctx.timezone, rate),
     canUseFeature(ctx.business.plan, "balance")
       ? db.ownerWithdrawal.aggregate({
-          where: { businessId: ctx.businessId, date: { gte: from, lt: to }, kind: { not: "DEPOSIT" } },
+          where: { businessId: ctx.businessId, date: { gte: from, lt: to }, kind: { in: ["MONEY", "GOODS"] } },
           _sum: { amount: true },
         })
       : Promise.resolve(null),

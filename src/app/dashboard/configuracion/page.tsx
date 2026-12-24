@@ -8,6 +8,7 @@ import { Crown } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { PageHeader } from "@/components/app/page-header"
+import { ActivityHistory } from "@/components/settings/activity-history"
 import { SettingsNav } from "@/components/settings/settings-nav"
 import { SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections"
 import { BusinessForm } from "@/components/settings/business-form"
@@ -56,7 +57,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/dashboa
     redirect(`/dashboard/plan?${new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => typeof e[1] === "string"))}`)
   }
   const canManage = can(ctx.role, "settings:manage")
-  const section: SettingsSection = params["dos-pasos"] ? "cuenta" : (SETTINGS_SECTIONS.find((x) => x.id === params.seccion)?.id ?? "negocio")
+  const section: SettingsSection = params["dos-pasos"] ? "cuenta" : (SETTINGS_SECTIONS.find((x) => x.id === params.seccion && (canManage || !x.managers))?.id ?? "negocio")
   const current = SETTINGS_SECTIONS.find((x) => x.id === section)!
   const profile = businessProfile(ctx.business.type)
   const hasServices = profile.services || (await db.product.count({ where: { businessId: ctx.businessId, isService: true } })) > 0
@@ -141,7 +142,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/dashboa
       ) : null}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <SettingsNav active={section} />
+        <SettingsNav active={section} canManage={canManage} />
         <div className="min-w-0 space-y-6">
           <div className="flex items-center gap-3">
             <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -533,6 +534,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/dashboa
               </>
             ) : null
           ) : null}
+          {section === "historial" ? <ActivityHistory businessId={ctx.businessId} timezone={ctx.timezone} area={String(params.tema ?? "")} page={String(params.pagina ?? "")} /> : null}
           {section === "cuenta" ? (
             <>
             {canManage ? (

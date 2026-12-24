@@ -131,7 +131,7 @@ export function GuidePage({
       "@type": "Organization",
       name: "OrdenSimple",
       logo: { "@type": "ImageObject", url: `${getAppUrl()}/pwa-icon/512` },
-      parentOrganization: { "@type": "Organization", name: "Orfex Group", url: "https://www.orfex.cl" },
+      parentOrganization: { "@type": "Organization", "@id": "https://www.orfex.cl/#org", name: "Orfex Group", url: "https://www.orfex.cl" },
     },
   }
   return (

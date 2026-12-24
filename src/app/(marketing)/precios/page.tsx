@@ -37,7 +37,7 @@ export default function PricingPage() {
           name: "OrdenSimple",
           url: getAppUrl(),
           applicationCategory: "BusinessApplication",
-          operatingSystem: "Web, Android, iOS, Windows",
+          operatingSystem: "Web, Windows 10, Windows 11",
           inLanguage: "es-CL",
           offers: (["FREE", "PRO", "BUSINESS"] as const)
             .map((k) => ({ plan: PLANS[k], price: k === "FREE" ? 0 : Number(PLANS[k].priceLabel.replace(/\D/g, "")) }))

@@ -56,6 +56,8 @@ describe("lectores", () => {
     const start = performance.now()
     assert.throws(() => parseXml(`<a ${"x=\"1\" ".repeat(60_000)}`))
     assert.throws(() => parseXml(`<a ${"'".repeat(100_001)}`))
+    for (const s of ["<" + "a".repeat(400_000), "<a".repeat(200_000), "<a>" + "<!--".repeat(100_000), "<a " + "\"'".repeat(200_000), "<a>" + "<![CDATA[".repeat(50_000)]) assert.throws(() => parseXml(s))
+    assert.equal(parseXml(`<a x="1>2" y='/'><b/><c z="/" /></a>`).children[0].children.length, 2)
     assert.ok(performance.now() - start < 3000, `${performance.now() - start} ms`)
   })
   test("envío con varios documentos, guías aparte y otros cargos separados del neto", () => {

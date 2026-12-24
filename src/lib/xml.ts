@@ -18,11 +18,12 @@ export function parseXml(source: string): XmlNode {
   if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw new XmlError("El archivo trae definiciones que no se aceptan.")
   const root: XmlNode = { name: "", children: [], text: "" }
   const stack = [root]
-  const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<(\/?)([\w.:-]+)(?:"[^"]*"|'[^']*'|[^>"'])*?(\/?)>|([^<]+)/g
+  // Con “y” cada pieza empieza justo donde terminó la anterior, y la etiqueta se lee de una sola forma y con tope:
+  // un archivo torcido falla enseguida en vez de hacer que se pruebe una y otra vez.
+  const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<(\/?)([\w.:-]{1,100})(?![\w.:-])((?:"[^"]*"|'[^']*'|[^<>"']){0,2000})>|([^<]+)/y
   let nodes = 0
   let end = 0
   for (let m = re.exec(source); m; m = re.exec(source)) {
-    if (m.index !== end) throw new XmlError("El XML está dañado.")
     end = re.lastIndex
     const top = stack[stack.length - 1]
     if (m[1] !== undefined) top.text += m[1]
@@ -36,7 +37,7 @@ export function parseXml(source: string): XmlNode {
         if (++nodes > 200_000 || stack.length > 40) throw new XmlError("El XML es demasiado grande.")
         const node = { name, children: [], text: "" }
         top.children.push(node)
-        if (!m[4]) stack.push(node)
+        if (!m[4].endsWith("/")) stack.push(node)
       }
     }
   }

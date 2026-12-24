@@ -119,6 +119,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
       "Tarjeta de fidelidad con sellos o puntos en el celular del cliente",
       "Cobros online en tu tienda y tus cotizaciones (1 % por pago, aparte de la comisión de Mercado Pago)",
       "Resultados e IVA: tu utilidad estimada y una estimación de tu F29 (IVA + PPM)",
+      "OrdenFiscal: importa tus facturas y el Registro de Compras y Ventas del SII, y descarga el informe para tu contador (Chile)",
       "Productos ilimitados",
       "Tú + 20 trabajadores y hasta 3 sucursales",
       "Resumen de todas tus sucursales y equipo por sucursal",

@@ -14,6 +14,7 @@
     "test:caja": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/caja.test.ts",
     "test:avisos": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/avisos.test.ts",
     "test:cuentas": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/cuentas.test.ts",
+    "test:fiscal": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/fiscal.test.ts",
     "test:menu": "node --import tsx --test tests/menu.test.ts",
     "test:orden": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/orden.test.ts",
     "test:lotes": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/lotes.test.ts",

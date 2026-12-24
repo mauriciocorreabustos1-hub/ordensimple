@@ -1,3 +1,4 @@
+import { parseRut } from "@/lib/rut"
 import { storeConfigSchema } from "@/lib/store-config"
 import { SALE_UNITS } from "@/lib/units"
 import { MAX_CARD_FEE } from "@/lib/card-fees"
@@ -451,8 +452,17 @@ export const customerSchema = z.object({
 })
 export type CustomerInput = z.input<typeof customerSchema>
 
+/** RUT con su dígito verificador revisado; se guarda como "76123456-7". */
+export const rutField = z
+  .string()
+  .trim()
+  .max(20)
+  .refine((v) => !v || parseRut(v) !== null, "Ese RUT no es válido")
+  .transform((v) => parseRut(v) ?? undefined)
+
 export const supplierSchema = z.object({
   name: z.string().trim().min(2, "Escribe el nombre").max(80),
+  taxId: rutField.optional(),
   phone,
   email,
   products: optionalText(200),

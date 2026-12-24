@@ -1,8 +1,11 @@
 import { dateKeyToUtc, formatDate, zonedParts } from "@/lib/dates"
 
+/** Tasa del IVA en Chile. */
+export const VAT_CL = 0.19
+
 /** Impuesto al valor agregado de cada país (tasa general). Sin dato = el país no usa este cálculo. */
 const VAT_BY_COUNTRY: Record<string, { rate: number; label: string; form?: string }> = {
-  CL: { rate: 0.19, label: "IVA", form: "Formulario 29" },
+  CL: { rate: VAT_CL, label: "IVA", form: "Formulario 29" },
   PE: { rate: 0.18, label: "IGV" },
   AR: { rate: 0.21, label: "IVA" },
   CO: { rate: 0.19, label: "IVA" },

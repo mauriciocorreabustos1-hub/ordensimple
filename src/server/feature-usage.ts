@@ -13,6 +13,7 @@ export const TRACKED_FEATURES = {
   escaneo: "Escanear al vender",
   radar: "Ver OrdenRadar",
   consultar: "Consultar producto",
+  fiscal: "OrdenFiscal",
 } as const
 export type TrackedFeature = keyof typeof TRACKED_FEATURES
 

@@ -13,13 +13,14 @@ import { saveSupplier } from "@/server/actions/contacts"
 
 export type SupplierValues = {
   name: string
+  taxId: string
   phone: string
   email: string
   products: string
   deliveryCost: number
   notes: string
 }
-const EMPTY: SupplierValues = { name: "", phone: "", email: "", products: "", deliveryCost: 0, notes: "" }
+const EMPTY: SupplierValues = { name: "", taxId: "", phone: "", email: "", products: "", deliveryCost: 0, notes: "" }
 
 export function SupplierDialog({ id, initial, currency }: { id?: string; initial?: SupplierValues; currency: string }) {
   const [open, setOpen] = React.useState(false)
@@ -62,6 +63,11 @@ export function SupplierDialog({ id, initial, currency }: { id?: string; initial
           <Field label="Nombre" htmlFor="s-name" error={errors.name}>
             <Input id="s-name" value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={80} className="h-10" autoFocus placeholder="Ej: Distribuidora Central" />
           </Field>
+          {currency === "CLP" ? (
+            <Field label="RUT" htmlFor="s-rut" optional error={errors.taxId} hint="Con el RUT, OrdenFiscal reconoce sus facturas.">
+              <Input id="s-rut" value={v.taxId} onChange={(e) => set("taxId", e.target.value)} maxLength={20} className="h-10" placeholder="76.123.456-7" />
+            </Field>
+          ) : null}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Teléfono" htmlFor="s-phone" optional error={errors.phone}>
               <Input id="s-phone" type="tel" value={v.phone} onChange={(e) => set("phone", e.target.value)} maxLength={30} className="h-10" />

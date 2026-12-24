@@ -27,6 +27,7 @@ const ALSO: Record<string, string> = {
   "/dashboard/tienda": "pagina web ecommerce despacho zonas portada colores qr catalogo",
   "/dashboard/proveedores": "pagos facturas pedidos compras",
   "/dashboard/resultados": "utilidad f29 impuestos ganancia",
+  "/dashboard/fiscal": "sii facturas xml registro compras ventas rcv iva contador dte",
   "/dashboard/flujo-caja": "banco deposito conciliar",
   "/dashboard/ventas": "devolucion cambio boleta",
   "/dashboard/herramientas": "calculadora precio meta simulador",

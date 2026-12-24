@@ -14,6 +14,7 @@ import { RegisterPurchaseButton } from "@/components/contacts/register-purchase-
 import { formatMoney } from "@/lib/currency"
 import { formatDate } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
+import { formatRut } from "@/lib/rut"
 import { can } from "@/lib/roles"
 import { daysUntil } from "@/lib/vat"
 import { whatsappLink } from "@/lib/whatsapp"
@@ -84,6 +85,7 @@ export default async function SupplierDetailPage({ params }: PageProps<"/dashboa
               currency={ctx.currency}
               initial={{
                 name: s.name,
+                taxId: formatRut(s.taxId),
                 phone: s.phone ?? "",
                 email: s.email ?? "",
                 products: s.products ?? "",

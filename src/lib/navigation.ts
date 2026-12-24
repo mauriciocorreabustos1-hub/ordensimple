@@ -18,6 +18,7 @@ import {
   Landmark,
   Package,
   Receipt,
+  ReceiptText,
   Scale,
   Scissors,
   Settings,
@@ -55,6 +56,8 @@ export type NavItem = {
   recipes?: boolean
   /** Se oculta en negocios que solo venden servicios (no manejan stock). */
   stock?: boolean
+  /** Solo para negocios de Chile. */
+  chile?: boolean
   /** Si se indica, solo se muestra a quien tenga este permiso. */
   permission?: Permission
 }
@@ -73,6 +76,7 @@ export const NAV_ITEMS: NavItem[] = [
   { group: "Comercial", href: "/dashboard/cobros", label: "Cobros online", icon: CreditCard },
   { group: "Finanzas", href: "/dashboard/gastos", label: "Gastos", icon: Receipt },
   { group: "Finanzas", href: "/dashboard/caja", label: "Cierre de caja", icon: Vault, pro: true },
+  { group: "Finanzas", href: "/dashboard/fiscal", label: "OrdenFiscal", icon: ReceiptText, pro: true, chile: true, permission: "suppliers:manage" },
   { group: "Finanzas", href: "/dashboard/flujo-caja", label: "Flujo de caja", icon: ArrowLeftRight, pro: true, permission: "finances:view" },
   { group: "Finanzas", href: "/dashboard/balance", label: "Balance y retiros", icon: Scale, pro: true, permission: "finances:view" },
   { group: "Catálogo", href: "/dashboard/servicios", label: "Servicios", icon: Scissors, permission: "products:manage", services: true },
@@ -95,7 +99,7 @@ export const NAV_ITEMS: NavItem[] = [
   { group: "Administración", href: "/dashboard/ayuda", label: "Soporte", icon: LifeBuoy },
 ]
 
-export type NavProfile = { food?: boolean; services?: boolean; servicesOnly?: boolean; recipes?: boolean }
+export type NavProfile = { food?: boolean; services?: boolean; servicesOnly?: boolean; recipes?: boolean; chile?: boolean }
 
 /** Los ítems ordenados por grupo, para el menú lateral. */
 export function groupNav(items: NavItem[]) {
@@ -103,10 +107,10 @@ export function groupNav(items: NavItem[]) {
 }
 
 /** Menú según el rol (a los empleados no se les muestra lo que no pueden usar) y el rubro del negocio. */
-export function navItemsFor(role: Role, { food = false, services = false, servicesOnly = false, recipes = false }: NavProfile = {}) {
+export function navItemsFor(role: Role, { food = false, services = false, servicesOnly = false, recipes = false, chile = false }: NavProfile = {}) {
   return NAV_ITEMS.filter(
     (item) =>
-      (!item.permission || can(role, item.permission)) && (!item.food || food) && (!item.services || services) && (!item.recipes || recipes) && (!item.stock || !servicesOnly),
+      (!item.permission || can(role, item.permission)) && (!item.food || food) && (!item.services || services) && (!item.recipes || recipes) && (!item.chile || chile) && (!item.stock || !servicesOnly),
   )
 }
 

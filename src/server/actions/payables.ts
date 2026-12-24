@@ -87,6 +87,7 @@ export async function markPayablePaid(id: string, input: { amount?: number; date
     const paidOn = parsed.data.date ? dateKeyToInstant(parsed.data.date, ctx.timezone) : new Date()
     const categoryId = await purchaseCategory(ctx.businessId)
     expenseDate = payable.hasInvoice ? (payable.invoiceDate ?? payable.createdAt) : paidOn
+    const share = (paid: number) => Math.round((payable.specificTax * paid) / payable.amount)
     await db.$transaction(async (tx) => {
       const expense = await tx.expense.create({
         data: {
@@ -96,6 +97,8 @@ export async function markPayablePaid(id: string, input: { amount?: number; date
           date: expenseDate,
           paidAt: paidOn,
           hasInvoice: payable.hasInvoice,
+          // Lo que no descuenta IVA se reparte entre los abonos; el último se lleva el resto exacto.
+          specificTax: share(payable.paidAmount + amount) - share(payable.paidAmount),
           categoryId,
           supplierId: payable.supplierId,
           createdById: ctx.user.id,

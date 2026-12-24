@@ -87,6 +87,7 @@ export async function saveSupplier(id: string | null, input: SupplierInput): Pro
   if (!parsed.success) return validationError(parsed.error)
   const data = {
     name: parsed.data.name,
+    taxId: parsed.data.taxId ?? null,
     phone: parsed.data.phone ?? null,
     email: parsed.data.email ?? null,
     products: parsed.data.products ?? null,

@@ -34,7 +34,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } }
 
 export default async function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
   const ctx = await requireBusiness()
-  const kind = businessProfile(ctx.business.type)
+  const kind = { ...businessProfile(ctx.business.type), chile: ctx.business.country === "CL" }
 
   const [products, categories, customers, memberships, suppliers, teamSize, promotions, notices, unseen, isAdmin, planBanner, services] = await Promise.all([
     db.product.findMany({

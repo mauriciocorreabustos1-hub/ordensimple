@@ -268,6 +268,9 @@ model Business {
   productLots       ProductLot[]
   storeEvents       StoreEvent[]
   activity          ActivityLog[]
+  taxDocuments      TaxDocument[]
+  taxFiles          TaxFile[]
+  fiscalMonths      FiscalMonth[]
 
   @@index([sellerId])
   @@map("business")
@@ -390,6 +393,8 @@ model BusinessSettings {
   quoteTerms            String?
   /// Cuántos días vale una cotización nueva.
   quoteValidDays        Int           @default(15)
+  /// Leer PDF y fotos de facturas con IA (el negocio acepta que el archivo se envíe a ese servicio).
+  fiscalAi              Boolean       @default(false)
   /// Tarjeta de fidelidad (plan Pro): sellos (una compra, un sello) o puntos (según lo que se compra).
   loyaltyEnabled        Boolean       @default(false)
   loyaltyMode           LoyaltyMode   @default(STAMPS)
@@ -483,6 +488,7 @@ model Product {
   priceChanges PriceChange[]
   orderItems   PurchaseOrderItem[]
   lots         ProductLot[]
+  taxItems     TaxDocumentItem[]
 
   @@unique([businessId, sku])
   @@index([businessId, active])
@@ -535,6 +541,7 @@ model Sale {
   /// Descuento de promociones automáticas (2×1, %…) y cupones; el total ya lo tiene restado. Detalle en `promotions`.
   promoDiscount     Int                      @default(0)
   promotions        SalePromotion[]
+  taxDocuments      TaxDocument[]
 
   @@unique([businessId, clientId])
   @@index([businessId, createdAt])
@@ -602,32 +609,33 @@ model ExpenseCategory {
 }
 
 model Expense {
-  id          String           @id @default(cuid())
-  businessId  String
-  business    Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  description String
-  amount      Int
+  id           String           @id @default(cuid())
+  businessId   String
+  business     Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  description  String
+  amount       Int
   /// Tiene factura a nombre del negocio: su IVA se descuenta del IVA a pagar.
-  hasInvoice  Boolean          @default(false)
+  hasInvoice   Boolean          @default(false)
   /// Lo anotó la tarea diaria desde un gasto fijo, no una persona (no cuenta como uso de la app).
-  automatic   Boolean          @default(false)
+  automatic    Boolean          @default(false)
   /// Impuestos específicos que trae la factura aparte del IVA (ILA de bebidas, impuesto a los combustibles…).
   /// No son IVA: no se descuentan del IVA a pagar y quedan como parte del costo.
-  specificTax Int              @default(0)
+  specificTax  Int              @default(0)
   /// Retención de la boleta de honorarios que paga el negocio en el F29 (calculada con la tasa del año del gasto).
-  withholding Int              @default(0)
-  date        DateTime         @default(now())
+  withholding  Int              @default(0)
+  date         DateTime         @default(now())
   /// Cuándo salió el dinero, si no fue en `date` (una factura queda en su mes, pero se paga después).
   /// Lo usan el flujo de caja y el cierre de caja. Null: el mismo día.
-  paidAt      DateTime?
-  categoryId  String?
-  category    ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  supplierId  String?
-  supplier    Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  createdById String?
-  createdBy   User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  paidAt       DateTime?
+  categoryId   String?
+  category     ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  supplierId   String?
+  supplier     Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  createdById  String?
+  createdBy    User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  taxDocuments TaxDocument[]
 
   @@index([businessId, date])
   @@index([businessId, createdAt])
@@ -667,6 +675,9 @@ model Supplier {
   businessId    String
   business      Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
   name          String
+  /// RUT, como "76123456-7": reconoce sus documentos.
+  taxId         String?
+  taxDocuments  TaxDocument[]
   phone         String?
   email         String?
   products      String?
@@ -680,6 +691,7 @@ model Supplier {
   updatedAt     DateTime        @updatedAt
 
   @@index([businessId])
+  @@index([businessId, taxId])
   @@map("supplier")
 }
 
@@ -1614,29 +1626,32 @@ model FixedExpense {
 }
 
 model Payable {
-  id          String    @id @default(cuid())
-  businessId  String
-  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  supplierId  String?
-  supplier    Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  description String
-  amount      Int
+  id           String        @id @default(cuid())
+  businessId   String
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  supplierId   String?
+  supplier     Supplier?     @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  description  String
+  amount       Int
   /// Lo que ya se abonó. Se debe `amount − paidAmount`; cada abono queda como un gasto.
-  paidAmount  Int       @default(0)
+  paidAmount   Int           @default(0)
   /// Hasta cuándo hay que pagar.
-  dueDate     DateTime
+  dueDate      DateTime
   /// Es una factura a nombre del negocio: su IVA se descuenta en el mes de la factura (no en el del pago).
-  hasInvoice  Boolean   @default(true)
+  hasInvoice   Boolean       @default(true)
+  /// Parte que no descuenta IVA (exento e impuestos específicos). Pasa al gasto al pagarla.
+  specificTax  Int           @default(0)
+  taxDocuments TaxDocument[]
   /// Fecha de la factura. Al pagarla, el gasto queda en esta fecha.
-  invoiceDate DateTime?
+  invoiceDate  DateTime?
   /// Cuándo se pagó (se registra también como gasto).
-  paidAt      DateTime?
-  expenseId   String?
+  paidAt       DateTime?
+  expenseId    String?
   /// Último recordatorio enviado por correo (para no repetirlo el mismo día).
-  remindedAt  DateTime?
-  createdById String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  remindedAt   DateTime?
+  createdById  String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
   @@index([businessId, paidAt, dueDate])
   @@index([supplierId])
@@ -2570,4 +2585,128 @@ model StoreEvent {
   @@index([businessId, createdAt])
   @@index([businessId, visitor, kind, createdAt])
   @@map("store_event")
+}
+
+// ─── OrdenFiscal ────────────────────────────────────────────────────────────
+
+/// Un documento tributario del negocio, venga del XML, del Registro de Compras y Ventas o de una foto. Es siempre el
+/// mismo registro (`key`: dirección, RUT, tipo y folio): si llega por otro lado, se completa en vez de repetirse.
+model TaxDocument {
+  id           String            @id @default(cuid())
+  businessId   String
+  business     Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  key          String
+  /// "PURCHASE" (lo recibió el negocio) o "SALE" (lo emitió).
+  direction    String
+  /// De dónde salieron las cifras: "xml", "rcv", "timbre" o "ia".
+  source       String
+  /// "REVIEW", "APPROVED" o "DISCARDED".
+  status       String            @default("REVIEW")
+  /// Mes tributario "AAAA-MM": el del registro del SII o, si no se sabe, el de la fecha del documento.
+  period       String
+  /// Código del SII (33 factura, 34 exenta, 61 nota de crédito…). Null: no se pudo leer.
+  type         Int?
+  folio        String?
+  /// La otra parte: el proveedor en una compra, el cliente en una venta. RUT como "76123456-7".
+  partyRut     String?
+  partyName    String?
+  date         DateTime?
+  dueDate      DateTime?
+  net          Int               @default(0)
+  exempt       Int               @default(0)
+  /// IVA que se puede descontar (compras) o que se cobró (ventas).
+  vat          Int               @default(0)
+  /// IVA que el SII marca como no recuperable.
+  vatLost      Int               @default(0)
+  /// Impuestos adicionales y específicos (ILA, combustibles…), menos retenciones.
+  otherTax     Int               @default(0)
+  total        Int               @default(0)
+  inRcv        Boolean           @default(false)
+  rcvTotal     Int?
+  /// Se leyó el timbre electrónico de la imagen: tipo, folio, fecha y total salen de ahí.
+  stamped      Boolean           @default(false)
+  refType      Int?
+  refFolio     String?
+  notes        String[]          @default([])
+  fileId       String?
+  file         TaxFile?          @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  supplierId   String?
+  supplier     Supplier?         @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  expenseId    String?
+  expense      Expense?          @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  payableId    String?
+  payable      Payable?          @relation(fields: [payableId], references: [id], onDelete: SetNull)
+  saleId       String?
+  sale         Sale?             @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  createdById  String?
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  items        TaxDocumentItem[]
+
+  @@unique([businessId, key])
+  @@index([businessId, period, direction])
+  @@index([fileId])
+  @@index([supplierId])
+  @@index([expenseId])
+  @@index([payableId])
+  @@index([saleId])
+  @@map("tax_document")
+}
+
+model TaxDocumentItem {
+  id          String      @id @default(cuid())
+  documentId  String
+  document    TaxDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  line        Int
+  code        String?
+  description String
+  quantity    Float
+  unit        String?
+  amount      Int
+  exempt      Boolean     @default(false)
+  /// Código del impuesto adicional que lleva esta línea.
+  taxCode     Int?
+  productId   String?
+  product     Product?    @relation(fields: [productId], references: [id], onDelete: SetNull)
+  /// Cuántas unidades del producto trae cada unidad facturada (una caja de 12: 12). Se recuerda para la próxima.
+  factor      Float       @default(1)
+  /// Cuándo se sumó al stock o cambió el costo (para no hacerlo dos veces).
+  appliedAt   DateTime?
+
+  @@index([documentId])
+  @@index([productId])
+  @@map("tax_document_item")
+}
+
+/// El archivo original, cifrado (AES-256-GCM). Un envío del SII trae varios documentos en un mismo archivo.
+model TaxFile {
+  id         String        @id @default(cuid())
+  businessId String
+  business   Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String
+  type       String
+  size       Int
+  sha256     String
+  data       Bytes
+  createdAt  DateTime      @default(now())
+  documents  TaxDocument[]
+
+  @@unique([businessId, sha256])
+  @@map("tax_file")
+}
+
+/// Boletas y comprobantes de tarjeta del mes, que el SII informa solo como total.
+model FiscalMonth {
+  businessId     String
+  business       Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  /// "AAAA-MM"
+  month          String
+  receipts       Int      @default(0)
+  receiptsExempt Int      @default(0)
+  updatedAt      DateTime @updatedAt
+
+  @@id([businessId, month])
+  @@map("fiscal_month")
 }

@@ -22,6 +22,7 @@ import { SupplierDialog } from "@/components/contacts/supplier-dialog"
 import { formatMoney, formatNumber } from "@/lib/currency"
 import { formatDate } from "@/lib/dates"
 import { canUseFeature } from "@/lib/plans"
+import { formatRut } from "@/lib/rut"
 import { can } from "@/lib/roles"
 import { deleteSupplier } from "@/server/actions/contacts"
 import { getSuppliers } from "@/server/queries/contacts"
@@ -218,6 +219,7 @@ export default async function SuppliersPage() {
                           currency={ctx.currency}
                           initial={{
                             name: s.name,
+                            taxId: formatRut(s.taxId),
                             phone: s.phone ?? "",
                             email: s.email ?? "",
                             products: s.products ?? "",

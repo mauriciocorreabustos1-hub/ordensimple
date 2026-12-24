@@ -17,6 +17,20 @@ export function sealSecret(plain: string, purpose: string) {
   return `v1.${iv.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}.${data.toString("base64url")}`
 }
 
+/** Lo mismo para archivos: iv (12 bytes), sello (16) y contenido. */
+export function sealBytes(plain: Uint8Array, purpose: string) {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv("aes-256-gcm", deriveKey(purpose), iv)
+  const data = Buffer.concat([cipher.update(plain), cipher.final()])
+  return new Uint8Array(Buffer.concat([iv, cipher.getAuthTag(), data]))
+}
+
+export function openBytes(stored: Uint8Array, purpose: string) {
+  const decipher = createDecipheriv("aes-256-gcm", deriveKey(purpose), stored.subarray(0, 12))
+  decipher.setAuthTag(stored.subarray(12, 28))
+  return new Uint8Array(Buffer.concat([decipher.update(stored.subarray(28)), decipher.final()]))
+}
+
 export function openSecret(stored: string, purpose: string) {
   const [v, iv, tag, data] = stored.split(".")
   if (v !== "v1" || !iv || !tag || !data) throw new Error("Dato cifrado inválido")

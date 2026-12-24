@@ -43,7 +43,7 @@ import { getBranchComparison } from "@/server/queries/branches"
 import { PrivateText } from "@/components/app/private-text"
 import { BranchesWidget, CashForecastWidget, GoalWidget, LiquidityStrip, UpcomingPayments } from "@/components/dashboard/plan-widgets"
 import { CustomizeDashboard, PrivacyToggle } from "@/components/dashboard/dashboard-controls"
-import type { DashboardWidget } from "@/lib/dashboard-widgets"
+import { WIDGET_IDS, type DashboardWidget } from "@/lib/dashboard-widgets"
 import { MyGoalCard } from "@/components/dashboard/my-goal-card"
 import { businessProfile, isServiceBusiness } from "@/lib/business-kind"
 import { commissionOf, salesByMember } from "@/server/queries/team"
@@ -396,7 +396,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       </div>
         <div className="flex gap-2">
           <PrivacyToggle />
-          <CustomizeDashboard hidden={available.filter((id) => hidden.has(id))} available={available} />
+          <CustomizeDashboard hidden={WIDGET_IDS.filter((id) => hidden.has(id))} available={available} />
         </div>
       </div>
 
@@ -413,7 +413,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       {show("atender") ? (
       <div className="divide-y overflow-hidden rounded-xl border bg-card">
         {/* "Vas bien" sobre un aviso urgente se contradice: ahí mandan los avisos. */}
-        {health.status !== "good" || !(overduePayables || radarAlerts.some((a) => a.level === "urgente")) ? (
+        {health.status !== "good" || !(overduePayables || (cash !== null && cashForecast?.expected.short) || radarAlerts.some((a) => a.level === "urgente")) ? (
           <HealthCard health={health} className="rounded-none border-x-0 border-t-0 bg-transparent last:border-b-0" />
         ) : null}
         {daysWithoutSales !== null && daysWithoutSales >= 3 ? (
@@ -460,7 +460,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
           <h2 id="caja" className="font-display text-lg font-semibold tracking-tight">
             Tu caja y lo que viene
           </h2>
-          <LiquidityStrip cash={cash} outlook={outlook} overdue={{ total: overdue.reduce((sum, d) => sum + d.balance, 0), count: overdue.length }} fiadoDays={ctx.settings.fiadoDays} money={money} />
+          <LiquidityStrip cash={cash} outlook={outlook} overdue={{ total: overdue.reduce((sum, d) => sum + d.overdue, 0), count: overdue.length }} fiadoDays={ctx.settings.fiadoDays} money={money} />
           <div className="grid items-start gap-4 lg:grid-cols-2">
             <UpcomingPayments payments={outlook.payables} now={now} timezone={ctx.timezone} money={money} />
             <CashForecastWidget forecast={cashForecast} timezone={ctx.timezone} money={money} />
@@ -560,6 +560,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                   sold={data.month.sales}
                   forecast={monthForecast}
                   profit={statement && statement.costMethod !== "none" ? statement.profit : null}
+                  projectedProfit={showResults && radar?.forecast?.profit != null ? roundForecast(radar.forecast.profit) : null}
                   daysLeft={daysLeftInMonth}
                   month={currentMonth}
                   money={money}

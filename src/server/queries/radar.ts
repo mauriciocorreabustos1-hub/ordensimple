@@ -3,14 +3,17 @@ import type { Plan } from "@/generated/prisma/enums"
 import { expiringQuantity, OPEN_LOTS } from "@/lib/lots"
 import { db } from "@/lib/db"
 import { addDays, startOfDay, startOfMonth, toDateKey, zonedParts } from "@/lib/dates"
-import { FORECAST_WEEKS, forecastMonth, type DaySales } from "@/lib/forecast"
+import { FORECAST_WEEKS, forecastMonth, roundForecast, type DaySales } from "@/lib/forecast"
 import { canUseFeature } from "@/lib/plans"
 import { budgetAlert, cashRiskAlert, debtAlert, expiryAlert, fixedPendingAlert, idleStockAlerts, lossAlert, marginAlerts, payableAlerts, salesDropAlert, sortAlerts, stockAlerts, type RadarAlert } from "@/lib/radar"
+import { projectProfit } from "@/lib/income-statement"
+import { vatInfo } from "@/lib/vat"
+import { getIncomeStatement } from "@/server/queries/results"
 import { getCashOnHand } from "@/server/queries/cashflow"
 import { getMoneySummary } from "@/server/queries/money"
 import { demandSince } from "@/server/queries/stock-demand"
 import { seriesBetween, totalsBetween } from "@/server/queries/aggregates"
-import { getOverdueDebtors } from "@/server/queries/fiado"
+import { getOverdueDebtors, type OverdueDebtor } from "@/server/queries/fiado"
 import { fixedDueBefore } from "@/server/fixed-expenses"
 import { expensesByCategory } from "@/server/queries/records"
 import { payablesDueBefore } from "@/server/queries/payables"
@@ -45,7 +48,15 @@ export async function getForecast(businessId: string, timezone: string, now = ne
   // Los gastos no siguen los días de la semana (arriendo, sueldos): se espera, al menos, lo del mes pasado si fue un mes completo.
   const expenses = previous.expenses > 0 && first.date <= prevStart ? Math.max(month.expenses, previous.expenses) : null
   // Si el negocio empezó a anotar a mitad del mes pasado, ese mes no sirve para comparar.
-  return { sales, expenses, month, previous, daysAfterToday, previousComplete: first.date < addDays(prevStart, 1, timezone) }
+  const previousComplete = first.date < addDays(prevStart, 1, timezone)
+  let profit: number | null = null
+  if (sales && previousComplete) {
+    const business = await db.business.findUnique({ where: { id: businessId }, select: { country: true, settings: { select: { chargesVat: true } } } })
+    const vatRate = business?.settings?.chargesVat ? (vatInfo(business.country)?.rate ?? null) : null
+    const [current, before] = await Promise.all([getIncomeStatement(businessId, monthStart, tomorrow, vatRate), getIncomeStatement(businessId, prevStart, monthStart, vatRate)])
+    profit = projectProfit(current.statement, before.statement, sales.total)
+  }
+  return { sales, expenses, /** Utilidad estimada al cierre; null si faltan costos o un mes completo. */ profit, month, previous, daysAfterToday, previousComplete }
 }
 
 export type MonthForecast = NonNullable<Awaited<ReturnType<typeof getForecast>>>
@@ -57,7 +68,7 @@ export type MonthForecast = NonNullable<Awaited<ReturnType<typeof getForecast>>>
 export async function getRadar(
   { businessId, timezone, currency, plan, fiadoDays }: { businessId: string; timezone: string; currency: string; plan: Plan; fiadoDays: number },
   now = new Date(),
-): Promise<{ alerts: RadarAlert[]; forecast: MonthForecast | null }> {
+): Promise<{ alerts: RadarAlert[]; forecast: MonthForecast | null; debtors: OverdueDebtor[] }> {
   const pro = canUseFeature(plan, "tips")
   const today = startOfDay(now, timezone)
   const weekAgo = addDays(today, -7, timezone)
@@ -89,7 +100,7 @@ export async function getRadar(
 
   const alerts = sortAlerts([
     week && weeks && firstSale && firstSale.date <= fiveWeeksAgo ? salesDropAlert(week.sales, weeks.sales, weeks.salesCount, currency) : null,
-    forecast?.sales && forecast.expenses !== null ? lossAlert(forecast.sales.total, forecast.expenses, currency) : null,
+    forecast?.sales && forecast.expenses !== null ? lossAlert(roundForecast(forecast.sales.total), forecast.expenses, currency, forecast.profit === null ? null : roundForecast(forecast.profit)) : null,
     ...stockAlerts(
       goods.filter((p) => p.trackStock && !p.isService),
       currency,
@@ -119,5 +130,5 @@ export async function getRadar(
       currency,
     ),
   ])
-  return { alerts, forecast }
+  return { alerts, forecast, debtors }
 }

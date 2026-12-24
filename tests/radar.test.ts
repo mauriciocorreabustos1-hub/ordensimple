@@ -9,12 +9,14 @@ import { db } from "@/lib/db"
 import { addDays, startOfDay } from "@/lib/dates"
 import { forecastMonth, type DaySales } from "@/lib/forecast"
 import { PLANS_ENFORCED } from "@/lib/plans"
-import { cashRiskAlert, debtAlert, lossAlert, marginAlerts, salesDropAlert, sortAlerts, stockAlerts } from "@/lib/radar"
+import { projectProfit } from "@/lib/income-statement"
+import { cashRiskAlert, cashShortAlert, debtAlert, lossAlert, marginAlerts, salesDropAlert, sortAlerts, stockAlerts } from "@/lib/radar"
 import { saasMetrics, type SubRow } from "@/lib/saas-metrics"
 import { segmentPeople } from "@/server/announcements"
 import { recordPayment } from "@/server/billing"
 import { getRadar } from "@/server/queries/radar"
 import { getCashForecast, getCashOnHand, getCashOutlook, type CashContext } from "@/server/queries/cashflow"
+import { getOverdueDebtors } from "@/server/queries/fiado"
 import { getBranchComparison } from "@/server/queries/branches"
 import { myTickets, unreadNotices } from "@/server/support"
 
@@ -65,9 +67,26 @@ describe("alertas", () => {
     assert.equal(marginAlerts([{ name: "Sin costo", price: 1100, cost: 0, sold30: 10 }], "CLP").length, 0)
     assert.equal(marginAlerts([{ name: "Té", price: 900, cost: 1000, sold30: 10 }], "CLP")[0].level, "urgente")
   })
+  test("utilidad estimada: con costos manda sobre ventas menos gastos; sin costos no se inventa", () => {
+    const month = { sales: 119_000, netSales: 100_000, costMethod: "products" as const, costOfSales: 60_000, waste: 0, operatingExpenses: 10_000 }
+    const before = { ...month, operatingExpenses: 30_000 }
+    assert.equal(projectProfit(month, before, 238_000), 50_000)
+    assert.equal(projectProfit(month, null, 238_000), null)
+    assert.equal(projectProfit({ ...month, costMethod: "none" }, { ...before, costMethod: "none" }, 238_000), null)
+    // Compró mucha mercadería (gastos sobre ventas), pero gana: no hay alerta. Y al revés, sí.
+    assert.equal(lossAlert(100, 150, "CLP", 10), null)
+    assert.equal(lossAlert(100, 90, "CLP", -5)?.amount, 5)
+  })
+  test("caja corta: dice cuándo y si el fiado alcanza", () => {
+    assert.equal(cashShortAlert(null, 0, "CLP"), null)
+    const a = cashShortAlert({ week: 2, day: "7 ene", missing: 5000 }, 6000, "CLP")!
+    assert.equal(a.level, "atento")
+    assert.match(a.detail, /cobras el fiado atrasado/)
+    assert.equal(cashShortAlert({ week: 0, day: "7 ene", missing: 5000 }, 0, "CLP")?.level, "urgente")
+  })
   test("pérdida, fiado y orden: lo urgente primero y después por plata", () => {
     assert.equal(lossAlert(100, 90, "CLP"), null)
-    const list = sortAlerts([debtAlert([{ name: "Ana", balance: 9000, days: 31 }], 30, "CLP"), lossAlert(100, 150, "CLP"), null])
+    const list = sortAlerts([debtAlert([{ name: "Ana", overdue: 9000, days: 31 }], 30, "CLP"), lossAlert(100, 150, "CLP"), null])
     assert.deepEqual(list.map((a) => a.id), ["mes-en-perdida", "fiado-vencido"])
   })
 })
@@ -145,7 +164,8 @@ describe("cada negocio ve solo lo suyo", () => {
       assert.deepEqual(f.weeks.map((w) => [w.inflow, w.outflow]), [[7000, 1700], [7000, 5700], [7000, 700], [7000, 700]])
       assert.deepEqual(f.weeks.map((w) => w.balance), [5300, 6600, 12_900, 19_200])
       // Con la semana más floja (sin ventas) no entra nada.
-      assert.equal(f.slow, 19_200 - 28_000)
+      assert.equal(f.slow.end, 19_200 - 28_000)
+      assert.equal(f.paidUp, null)
 
       // Una factura pagada de 6.000 no se suma a las que vienen (también 6.000); un arriendo ya anotado, tampoco.
       await db.payable.create({ data: { businessId: c, description: "Molino", amount: 6000, paidAmount: 6000, paidAt: day(-6), dueDate: day(-6) } })
@@ -162,6 +182,38 @@ describe("cada negocio ve solo lo suyo", () => {
       assert.deepEqual((await getCashOutlook(caja(c))).payables.filter((p) => p.kind === "loan").map((p) => p.amount), [500])
     } finally {
       await db.business.delete({ where: { id: c } })
+    }
+  })
+  test("fiado: solo cuenta lo que pasó el plazo, y el pronóstico no cobra más de lo que deben", async () => {
+    const today = startOfDay(new Date(), TZ)
+    const day = (n: number) => addDays(today, n, TZ)
+    const c = (await db.business.create({ data: { name: "Radar E", onboardingCompleted: true, customers: { create: [{ name: "Ana" }, { name: "Luis" }] } }, include: { customers: true } }))
+    const [ana, luis] = ["Ana", "Luis"].map((n) => c.customers.find((x) => x.name === n)!.id)
+    try {
+      const fiado = (customerId: string, total: number, n: number) => ({ businessId: c.id, customerId, total, paymentMethod: "FIADO" as const, date: day(n) })
+      await db.sale.createMany({ data: [
+        ...[-40, -25, -18, -11, -4].map((n) => ({ businessId: c.id, total: 7000, date: day(n) })),
+        fiado(ana, 5000, -60), fiado(ana, 3000, -45), fiado(ana, 2000, -31), fiado(luis, 1000, -31),
+      ] })
+      // Ana abonó 6.000: queda pagada la primera y 1.000 de la segunda.
+      await db.customerPayment.create({ data: { businessId: c.id, customerId: ana, amount: 6000, date: day(-3) } })
+      const [late, ...rest] = await getOverdueDebtors(c.id, 40)
+      assert.deepEqual([late.name, late.balance, late.overdue, rest.length], ["Ana", 4000, 2000, 0])
+      // Entran 7.000 por ventas y 1.500 de fiado por semana, hasta completar los 5.000 que deben.
+      const f = (await forecast(caja(c.id), 0))!
+      assert.deepEqual(f.weeks.map((w) => w.fiado), [1500, 1500, 1500, 500])
+      assert.deepEqual([f.expected.end, f.expected.short, f.paidUp], [33_000, null, null])
+      // En las 2 semanas más flojas nadie abonó.
+      assert.equal(f.slow.end, 28_000)
+
+      // Lo cobrado hoy ya está en la plata declarada; un pago grande avisa cuándo falta y cuánto.
+      await db.sale.create({ data: { businessId: c.id, total: 50_000, date: new Date() } })
+      await db.payable.create({ data: { businessId: c.id, description: "Horno", amount: 30_000, dueDate: day(9) } })
+      const g = (await forecast(caja(c.id), 0))!
+      assert.equal(g.weeks[0].inflow, 7500)
+      assert.deepEqual([g.expected.short?.week, g.expected.short?.missing], [1, 14_000])
+    } finally {
+      await db.business.delete({ where: { id: c.id } })
     }
   })
   test("impuestos: el F29 aparece una vez con su vencimiento, y no si ya venció", async () => {

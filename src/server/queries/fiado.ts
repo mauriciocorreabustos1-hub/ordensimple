@@ -73,7 +73,18 @@ export async function getCustomerFiadoHistory(businessId: string, customerId: st
   return entries
 }
 
-export type OverdueDebtor = { id: string; name: string; phone: string | null; balance: number; since: Date; days: number }
+export type OverdueDebtor = {
+  id: string
+  name: string
+  phone: string | null
+  /** Todo lo que debe. */
+  balance: number
+  /** La parte que ya pasó el plazo: lo fiado hace poco no cuenta como atraso. */
+  overdue: number
+  since: Date
+  days: number
+  lastPayment: Date | null
+}
 
 /**
  * Clientes que se pasaron del plazo de pago: se descuentan los abonos de lo fiado más antiguo primero,
@@ -96,18 +107,22 @@ export async function getOverdueDebtors(businessId: string, days: number, now = 
   const credit = new Map(paid.map((p) => [p.customerId, p._sum.amount ?? 0]))
   for (const s of sales) if (s.total < 0) credit.set(s.customerId!, (credit.get(s.customerId!) ?? 0) - s.total)
   const since = new Map<string, Date>()
-  for (const s of sales) {
-    if (s.total <= 0 || since.has(s.customerId!)) continue
-    const left = credit.get(s.customerId!) ?? 0
-    if (left >= s.total) credit.set(s.customerId!, left - s.total)
-    else since.set(s.customerId!, s.date)
-  }
+  const late = new Map<string, number>()
   const limit = now.getTime() - days * 86_400_000
+  for (const s of sales) {
+    if (s.total <= 0) continue
+    const left = credit.get(s.customerId!) ?? 0
+    credit.set(s.customerId!, Math.max(0, left - s.total))
+    const unpaid = s.total - left
+    if (unpaid <= 0) continue
+    if (!since.has(s.customerId!)) since.set(s.customerId!, s.date)
+    if (s.date.getTime() <= limit) late.set(s.customerId!, (late.get(s.customerId!) ?? 0) + unpaid)
+  }
   return customers
     .flatMap((c) => {
       const from = since.get(c.id)
       if (!from || from.getTime() > limit) return []
-      return [{ ...c, balance: balances.get(c.id)!.balance, since: from, days: Math.floor((now.getTime() - from.getTime()) / 86_400_000) }]
+      return [{ ...c, balance: balances.get(c.id)!.balance, overdue: late.get(c.id) ?? 0, lastPayment: balances.get(c.id)!.lastPayment, since: from, days: Math.floor((now.getTime() - from.getTime()) / 86_400_000) }]
     })
     .sort((a, b) => b.days - a.days)
 }

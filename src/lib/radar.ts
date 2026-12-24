@@ -229,14 +229,14 @@ export function budgetAlert(items: { name: string; spent: number; budget: number
   }
 }
 
-export function debtAlert(debtors: { name: string; balance: number; days: number }[], limitDays: number, currency: string): RadarAlert | null {
+export function debtAlert(debtors: { name: string; overdue: number; days: number }[], limitDays: number, currency: string): RadarAlert | null {
   if (!debtors.length) return null
-  const total = sum(debtors.map((d) => d.balance))
+  const total = sum(debtors.map((d) => d.overdue))
   return {
     id: "fiado-vencido",
     kind: "fiado",
     level: debtors.some((d) => d.days >= limitDays * 2) ? "urgente" : "atento",
-    title: debtors.length === 1 ? `${debtors[0].name} te debe ${formatMoney(total, currency)}` : `${debtors.length} clientes te deben ${formatMoney(total, currency)} fuera de plazo`,
+    title: debtors.length === 1 ? `${debtors[0].name} te debe ${formatMoney(total, currency)} fuera de plazo` : `${debtors.length} clientes te deben ${formatMoney(total, currency)} fuera de plazo`,
     detail: debtors.length === 1 ? `Debe hace ${days(debtors[0].days)} y tu plazo es de ${days(limitDays)}.` : `${names(debtors.map((d) => d.name))}. Se pasaron de tu plazo de ${days(limitDays)}.`,
     amount: total,
     href: "/dashboard/clientes?segmento=deben",
@@ -279,8 +279,24 @@ export function marginAlerts(products: PricedProduct[], currency: string): Radar
   return alerts
 }
 
-/** El mes va camino a cerrar en pérdida. */
-export function lossAlert(projectedSales: number, projectedExpenses: number, currency: string): RadarAlert | null {
+/**
+ * El mes va camino a cerrar en pérdida. Con la utilidad estimada (sin IVA y con el costo de lo vendido) manda esa cifra;
+ * sin costos anotados solo se puede comparar lo que se vende con lo que se gasta.
+ */
+export function lossAlert(projectedSales: number, projectedExpenses: number, currency: string, profit: number | null = null): RadarAlert | null {
+  if (profit !== null) {
+    if (profit >= 0) return null
+    return {
+      id: "mes-en-perdida",
+      kind: "resultado",
+      level: "urgente",
+      title: `Este mes podrías perder ${formatMoney(-profit, currency)}`,
+      detail: `Al ritmo actual venderías ${formatMoney(projectedSales, currency)}, y con tu margen no alcanza para cubrir los gastos del mes. Mira qué gasto puedes bajar o qué precio subir.`,
+      amount: -profit,
+      href: "/dashboard/resultados",
+      action: "Ver resultados",
+    }
+  }
   const loss = projectedExpenses - projectedSales
   if (projectedExpenses <= 0 || loss <= 0) return null
   return {
@@ -308,6 +324,21 @@ export function expiryAlert(items: { name: string; days: number; value: number }
     amount: value,
     href: "/dashboard/inventario",
     action: "Ver inventario",
+  }
+}
+
+/** La plata no alcanza en alguna de las próximas 4 semanas (solo si se sabe cuánta hay hoy). */
+export function cashShortAlert(short: { week: number; day: string; missing: number } | null, overdue: number, currency: string): RadarAlert | null {
+  if (!short) return null
+  return {
+    id: "caja-semanas",
+    kind: "pagos",
+    level: short.week < 2 ? "urgente" : "atento",
+    title: `En la semana del ${short.day} te empezaría a faltar plata`,
+    detail: `Con lo que tienes y lo que sueles cobrar, llegarían a faltarte ${formatMoney(short.missing, currency)}. ${overdue >= short.missing ? "Lo cubres si cobras el fiado atrasado." : overdue > 0 ? `Cobra los ${formatMoney(overdue, currency)} de fiado atrasado y pide más plazo para el resto.` : "Pide más plazo o deja para después las compras que puedan esperar."}`,
+    amount: short.missing,
+    href: "/dashboard/flujo-caja",
+    action: "Ver flujo de caja",
   }
 }
 

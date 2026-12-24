@@ -13,8 +13,18 @@ import { setHiddenWidgets } from "@/server/actions/dashboard"
 const PRIVACY_KEY = "os-privado"
 const PRIVACY_EVENT = "ordensimple:privado"
 const subscribe = (fn: () => void) => {
+  // Si se cambia en otra pestaña, esta también obedece.
+  const other = (e: StorageEvent) => {
+    if (e.key !== PRIVACY_KEY) return
+    document.documentElement.toggleAttribute("data-privado", e.newValue === "1")
+    fn()
+  }
   window.addEventListener(PRIVACY_EVENT, fn)
-  return () => window.removeEventListener(PRIVACY_EVENT, fn)
+  window.addEventListener("storage", other)
+  return () => {
+    window.removeEventListener(PRIVACY_EVENT, fn)
+    window.removeEventListener("storage", other)
+  }
 }
 const isPrivate = () => document.documentElement.hasAttribute("data-privado")
 
@@ -41,6 +51,7 @@ export function PrivacyToggle() {
 }
 
 /** Elegir qué secciones se ven en el inicio. Lo que se esconde es solo para esta persona. */
+// `hidden` trae también las que hoy no se ofrecen (por el plan o el Modo Fácil): al guardar se conservan.
 export function CustomizeDashboard({ hidden, available }: { hidden: DashboardWidget[]; available: DashboardWidget[] }) {
   const router = useRouter()
   const [open, setOpen] = React.useState(false)
@@ -98,7 +109,7 @@ export function CustomizeDashboard({ hidden, available }: { hidden: DashboardWid
           ))}
         </ul>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="outline" onClick={() => setOff(new Set())} disabled={!off.size}>
+          <Button variant="outline" onClick={() => setOff((prev) => new Set([...prev].filter((id) => !available.includes(id))))} disabled={!widgets.some((w) => off.has(w.id))}>
             Mostrar todo
           </Button>
           <Button onClick={save} disabled={busy}>

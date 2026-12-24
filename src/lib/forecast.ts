@@ -47,7 +47,8 @@ export function forecastMonth(history: DaySales[], soFar: number, today: DaySale
 }
 
 /** Redondea a 2 o 3 cifras, para no dar una precisión que un pronóstico no tiene. */
-export function roundForecast(n: number) {
+export function roundForecast(n: number): number {
+  if (n < 0) return -roundForecast(-n)
   if (n < 1000) return Math.round(n)
   const step = 10 ** (Math.floor(Math.log10(n)) - 1)
   return Math.round(n / step) * step

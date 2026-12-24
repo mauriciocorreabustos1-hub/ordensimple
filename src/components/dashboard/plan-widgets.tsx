@@ -15,6 +15,7 @@ export function GoalWidget({
   sold,
   forecast,
   profit,
+  projectedProfit,
   daysLeft,
   month,
   money,
@@ -25,6 +26,8 @@ export function GoalWidget({
   forecast: number | null
   /** Utilidad del mes hasta hoy (Resultados), si el plan la incluye. */
   profit: number | null
+  /** Utilidad estimada al cierre, con el margen real; null si no se puede estimar. */
+  projectedProfit: number | null
   /** Días que quedan, contando hoy. */
   daysLeft: number
   month: string
@@ -46,6 +49,7 @@ export function GoalWidget({
   const missing = Math.max(0, goal.salesNeeded - sold)
   const perDay = daysLeft > 0 ? Math.ceil(missing / daysLeft) : missing
   const onTrack = forecast !== null ? forecast >= goal.salesNeeded : null
+  const gap = projectedProfit === null ? 0 : goal.targetProfit - projectedProfit
   return (
     <section aria-labelledby="meta-mes" className="flex flex-col gap-3 rounded-2xl border bg-card p-4 md:p-5">
       <div className="flex items-baseline justify-between gap-3">
@@ -75,12 +79,13 @@ export function GoalWidget({
         {missing > 0 ? (
           <Row label={daysLeft > 1 ? `Te faltan, por día (${daysLeft} días)` : "Te falta hoy"} value={money(perDay)} />
         ) : (
-          <p className="py-2 font-medium text-success">Ya vendiste lo que necesitabas este mes.</p>
+          <p className={cn("py-2 font-medium", gap > 0 ? "text-warning" : "text-success")}>{gap > 0 ? "Ya vendiste lo planeado, pero con tu margen y tus gastos no llegarías a la meta." : "Ya vendiste lo que necesitabas este mes."}</p>
         )}
         {forecast !== null && missing > 0 ? (
           <Row label="Al ritmo actual cerrarías en" value={money(forecast)} tone={onTrack ? "text-success" : "text-warning"} />
         ) : null}
         {profit !== null ? <Row label="Utilidad hasta hoy" value={money(profit)} tone={profit < 0 ? "text-danger" : undefined} /> : null}
+        {projectedProfit !== null ? <Row label="Utilidad estimada al cierre" value={money(projectedProfit)} tone={projectedProfit < 0 ? "text-danger" : gap > 0 ? "text-warning" : "text-success"} /> : null}
       </dl>
     </section>
   )
@@ -199,8 +204,9 @@ export function UpcomingPayments({ payments, now, timezone, money, limit = 5 }: 
 }
 
 /** Pronóstico de caja: lo que entraría y saldría en cada una de las próximas 4 semanas, y lo que quedaría. */
-export function CashForecastWidget({ forecast, timezone, money }: { forecast: CashForecast | null; timezone: string; money: (n: number) => string }) {
-  const firstShort = forecast?.weeks.find((w) => w.balance < 0)
+export function CashForecastWidget({ forecast, timezone, money, warn = true }: { forecast: CashForecast | null; timezone: string; money: (n: number) => string; /** Falso si la pantalla ya muestra el aviso de que no alcanza. */ warn?: boolean }) {
+  const short = forecast?.expected.short
+  const slowShort = forecast?.cash === null ? null : forecast?.slow.short
   const day = (d: Date) => formatDate(d, timezone, { day: "numeric", month: "short" })
   return (
     <section aria-labelledby="caja-semanas" className="flex flex-col gap-3 rounded-2xl border bg-card p-4 md:p-5">
@@ -209,15 +215,17 @@ export function CashForecastWidget({ forecast, timezone, money }: { forecast: Ca
       </h3>
       {forecast ? (
         <>
-          <p className={cn("text-sm", firstShort ? "font-medium text-danger" : "text-muted-foreground")}>
-            {firstShort
-              ? forecast.cash === null
-                ? `En la semana del ${day(firstShort.start)} habría salido más de lo que entra. Cobra el fiado o pide más plazo.`
-                : `En la semana del ${day(firstShort.start)} no te alcanzaría la plata. Cobra el fiado o pide más plazo.`
-              : forecast.cash === null
-                ? "Lo que sueles cobrar alcanza para lo que tienes que pagar."
-                : "Con lo que tienes y lo que sueles cobrar, te alcanza para tus pagos."}
-          </p>
+          {short && !warn ? null : (
+            <p className={cn("text-sm", short ? "font-medium text-danger" : slowShort ? "font-medium text-warning" : "text-muted-foreground")}>
+              {short
+                ? `En la semana del ${day(short.start)} ${forecast.cash === null ? "habría salido más de lo que entra" : "no te alcanzaría la plata"}. ${forecast.paidUp && !forecast.paidUp.short ? "Alcanzaría si te pagan lo que te deben." : "Pide más plazo o deja para después lo que pueda esperar."}`
+                : slowShort
+                  ? `Te alcanza al ritmo de siempre, pero si vendes poco te faltaría plata en la semana del ${day(slowShort.start)}.`
+                  : forecast.cash === null
+                    ? "Lo que sueles cobrar alcanza para lo que tienes que pagar."
+                    : "Con lo que tienes y lo que sueles cobrar, te alcanza para tus pagos."}
+            </p>
+          )}
           <table className="w-full text-sm">
             <thead className="text-xs text-muted-foreground">
               <tr>
@@ -238,10 +246,21 @@ export function CashForecastWidget({ forecast, timezone, money }: { forecast: Ca
               ))}
             </tbody>
           </table>
+          <div>
+            <h4 className="text-xs text-muted-foreground">{forecast.cash === null ? "Acumulado al final si…" : "Al final te quedarían si…"}</h4>
+            <dl className="divide-y text-sm">
+              <Row label="Vendes como en tus 2 semanas más flojas" value={money(forecast.slow.end)} tone={forecast.slow.end < 0 ? "text-danger" : undefined} />
+              {forecast.paidUp ? <Row label="Te pagan todo el fiado que te deben hoy" value={money(forecast.paidUp.end)} tone={forecast.paidUp.end < 0 ? "text-danger" : undefined} /> : null}
+            </dl>
+          </div>
           <p className="text-xs text-pretty text-muted-foreground">
-            Si cobras como en tu semana más floja, al final {forecast.cash === null ? "el acumulado sería" : "quedarían"} <span className="tabular">{money(forecast.slow)}</span>. Es una estimación con tus últimas 4 semanas: no
-            cuenta feriados, temporadas ni retiros{forecast.fiadoTotal > 0 ? ", ni el fiado que te deben" : ""}
-            {forecast.cash === null ? ", ni la plata que ya tienes" : ""}.
+            Estimado con tus últimas 4 semanas
+            {forecast.fiadoIn > 0 ? (
+              <>
+                ; incluye <span className="tabular">{money(forecast.fiadoIn)}</span> de fiado, lo que sueles recuperar
+              </>
+            ) : null}
+            . No cuenta feriados, temporadas ni retiros{forecast.cash === null ? ", ni la plata que ya tienes" : ""}.
           </p>
         </>
       ) : (

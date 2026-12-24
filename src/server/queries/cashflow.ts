@@ -202,11 +202,11 @@ const WEEKS = 4
 const baseName = (s: string) => s.replace(/ \((abono|saldo)\)$/, "").trim().toLowerCase()
 
 /**
- * Pronóstico de caja de las próximas 4 semanas. Entra lo que se suele cobrar (promedio de las últimas 4 semanas). Sale lo ya
- * comprometido, en su semana, más los demás gastos al ritmo habitual. Para no contar dos veces, del ritmo se sacan los
- * gastos fijos, los impuestos y las facturas ya pagadas; pero si a proveedores se les suele pagar más de lo que hay
- * anotado por pagar, la diferencia se reparte (las facturas de las próximas semanas todavía no llegan).
- * El fiado por cobrar va aparte: no se sabe cuándo lo pagan.
+ * Pronóstico de caja de las próximas 4 semanas. Parte de la plata que hay hoy. Entra lo que se suele cobrar por ventas y el
+ * fiado que se suele recuperar por semana, sin pasar de lo que de verdad deben. Sale lo ya comprometido, en su semana, más
+ * los demás gastos al ritmo habitual. Para no contar dos veces, del ritmo se sacan los gastos fijos, los impuestos y las
+ * facturas ya pagadas; pero si a proveedores se les suele pagar más de lo que hay anotado por pagar, la diferencia se
+ * reparte (las facturas de las próximas semanas todavía no llegan).
  */
 export async function getCashForecast(ctx: CashContext, outlook: CashOutlook, cash: number | null, now = new Date()) {
   const { businessId, timezone } = ctx
@@ -216,18 +216,33 @@ export async function getCashForecast(ctx: CashContext, outlook: CashOutlook, ca
   const firstSale = await db.sale.findFirst({ where: { businessId }, orderBy: { date: "asc" }, select: { date: true } })
   // Sin 4 semanas de historia, el ritmo sería un invento.
   if (!firstSale || firstSale.date >= addDays(from, 1, timezone)) return null
-  const collected = await Promise.all(
-    Array.from({ length: WEEKS }, async (_, i) => {
-      const date = { gte: addDays(from, i * 7, timezone), lt: addDays(from, (i + 1) * 7, timezone) }
-      const [sales, payments] = await Promise.all([
-        db.sale.aggregate({ where: { businessId, date, paymentMethod: { not: "FIADO" } }, _sum: { total: true } }),
-        db.customerPayment.aggregate({ where: { businessId, date }, _sum: { amount: true } }),
-      ])
-      return (sales._sum.total ?? 0) + (payments._sum.amount ?? 0)
-    }),
-  )
-  const inflow = Math.max(0, Math.round(collected.reduce((s, n) => s + n, 0) / WEEKS))
-  const slowWeek = Math.max(0, Math.min(...collected))
+  const collectedIn = async (gte: Date, lt: Date) => {
+    const where = { businessId, date: { gte, lt } }
+    const [sales, payments] = await Promise.all([
+      db.sale.aggregate({ where: { ...where, paymentMethod: { not: "FIADO" } }, _sum: { total: true } }),
+      db.customerPayment.aggregate({ where, _sum: { amount: true } }),
+    ])
+    return { sales: sales._sum.total ?? 0, payments: payments._sum.amount ?? 0 }
+  }
+  const tomorrow = addDays(today, 1, timezone)
+  const [past, todayIn, todayOut, credit] = await Promise.all([
+    Promise.all(Array.from({ length: WEEKS }, (_, i) => collectedIn(addDays(from, i * 7, timezone), addDays(from, (i + 1) * 7, timezone)))),
+    collectedIn(today, tomorrow),
+    db.expense.aggregate({ where: { businessId, ...paidIn({ gte: today, lt: tomorrow }) }, _sum: { amount: true } }),
+    db.sale.aggregate({ where: { businessId, customerId: { not: null }, paymentMethod: "FIADO", date: { gte: from, lt: today } }, _sum: { total: true } }),
+  ])
+  const average = (list: number[]) => Math.max(0, Math.round(list.reduce((t, n) => t + n, 0) / list.length))
+  const weakest = (list: number[]) => average([...list].sort((x, y) => x - y).slice(0, 2))
+  const newCredit = Math.max(0, (credit._sum.total ?? 0) / WEEKS)
+  /** Fiado que entraría cada semana: lo de siempre, sin pasar de lo que deben más lo que se va fiando. */
+  const recovered = (perWeek: number) => {
+    let owed = outlook.fiadoTotal
+    return Array.from({ length: WEEKS }, () => {
+      const paid = Math.round(Math.min(perWeek, owed))
+      owed += newCredit - paid
+      return paid
+    })
+  }
   const [paid, fixedRows, bills] = await Promise.all([
     db.expense.findMany({
       where: { businessId, ...paidIn({ gte: from, lt: today }) },
@@ -249,22 +264,44 @@ export async function getCashForecast(ctx: CashContext, outlook: CashOutlook, ca
   const due = outlook.payables.filter((p) => p.dueDate < end)
   const billsDue = due.filter((p) => p.kind === "supplier").reduce((s, p) => s + p.amount, 0)
   const usual = Math.round((other + Math.max(0, suppliers - billsDue)) / WEEKS)
-  let balance = cash ?? 0
-  const weeks = Array.from({ length: WEEKS }, (_, i) => {
-    const start = addDays(today, i * 7, timezone)
+  const starts = Array.from({ length: WEEKS }, (_, i) => addDays(today, i * 7, timezone))
+  const committed = starts.map((start, i) => {
     const stop = addDays(today, (i + 1) * 7, timezone)
     // Lo atrasado cuenta en la primera semana.
-    const committed = due.filter((p) => p.dueDate < stop && (i === 0 || p.dueDate >= start)).reduce((s, p) => s + p.amount, 0)
-    const outflow = usual + committed
-    balance += inflow - outflow
-    return { start, inflow, committed, outflow, balance }
+    return due.filter((p) => p.dueDate < stop && (i === 0 || p.dueDate >= start)).reduce((t, p) => t + p.amount, 0)
   })
+  // La plata de hoy ya incluye lo cobrado y pagado hoy: en la primera semana no se cuenta otra vez.
+  const already = (perWeek: number, done: number) => (cash === null ? 0 : Math.min(Math.max(0, done), Math.round(perWeek / 7)))
+  const run = (sales: number, fiado: number[]) => {
+    let balance = cash ?? 0
+    return starts.map((start, i) => {
+      const inflow = sales + fiado[i] - (i === 0 ? already(sales, todayIn.sales) : 0)
+      const outflow = usual + committed[i] - (i === 0 ? already(usual, todayOut._sum.amount ?? 0) : 0)
+      balance += inflow - outflow
+      return { start, inflow, fiado: fiado[i], committed: committed[i], outflow, balance }
+    })
+  }
+  const summary = (list: ReturnType<typeof run>) => {
+    const lowest = list.reduce((min, w) => (w.balance < min.balance ? w : min))
+    const short = list.findIndex((w) => w.balance < 0)
+    return { end: list[WEEKS - 1].balance, lowest: lowest.balance, short: short < 0 ? null : { week: short, start: list[short].start, missing: -lowest.balance } }
+  }
+  const salesWeek = average(past.map((w) => w.sales))
+  const expectedFiado = recovered(average(past.map((w) => w.payments)))
+  const weeks = run(salesWeek, expectedFiado)
+  const fiadoIn = expectedFiado.reduce((t, n) => t + n, 0)
+  const extra = Math.max(0, outlook.fiadoTotal - fiadoIn)
   return {
     cash,
     weeks,
-    /** Cómo quedaría si las 4 semanas se cobrara como en la más floja de las últimas 4. */
-    slow: balance - (inflow - slowWeek) * WEEKS,
+    /** Fiado que el pronóstico espera recuperar en las 4 semanas. */
+    fiadoIn,
     fiadoTotal: outlook.fiadoTotal,
+    expected: summary(weeks),
+    /** Si todas las semanas fueran como las dos más flojas de las últimas 4. */
+    slow: summary(run(weakest(past.map((w) => w.sales)), recovered(weakest(past.map((w) => w.payments))))),
+    /** Si además pagaran, de a poco, todo lo que hoy deben. Null si no cambia nada. */
+    paidUp: extra > 0 ? summary(run(salesWeek, expectedFiado.map((n) => n + Math.round(extra / WEEKS)))) : null,
   }
 }
 

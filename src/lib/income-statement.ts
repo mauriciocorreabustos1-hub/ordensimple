@@ -123,6 +123,22 @@ export function buildStatement(raw: RawPeriod, vatRate: number | null) {
   }
 }
 
+type ProfitBase = Pick<Statement, "sales" | "netSales" | "costMethod" | "costOfSales" | "operatingExpenses" | "waste">
+
+/**
+ * Utilidad con la que podría cerrar el mes: lo que se espera vender por el margen real (sin IVA, costo ni merma), menos
+ * los demás gastos, que serían al menos los del mes pasado. Null si no hay costos o falta un mes completo: no se inventa.
+ */
+export function projectProfit(current: ProfitBase, previous: ProfitBase | null, projectedSales: number) {
+  if (!previous) return null
+  // Las compras de mercadería de medio mes no dicen cuánto cuesta lo vendido; las de un mes completo, sí.
+  const byProduct = [current, previous].filter((s) => s.costMethod === "products" && s.sales > 0)
+  const base = byProduct.length ? byProduct : previous.costMethod === "purchases" && previous.sales > 0 ? [previous] : []
+  if (!base.length) return null
+  const kept = base.reduce((s, p) => s + p.netSales - p.costOfSales - p.waste, 0) / base.reduce((s, p) => s + p.sales, 0)
+  return Math.round(projectedSales * kept - Math.max(current.operatingExpenses, previous.operatingExpenses))
+}
+
 /**
  * IVA de una serie de meses en orden: lo que queda a favor un mes se descuenta del mes siguiente.
  * Devuelve, por mes, el IVA a pagar, lo que venía a favor y lo que queda a favor.

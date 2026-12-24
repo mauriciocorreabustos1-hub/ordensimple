@@ -289,14 +289,14 @@ export async function sendBusinessAlerts(now = new Date()) {
       const changed = key !== s.fiadoReminderKey && overdue.some((x) => !(s.fiadoReminderKey ?? "").split(",").includes(x.id))
       if (key && (since >= FIADO_REPEAT_DAYS * DAY || (changed && since >= FIADO_MIN_DAYS * DAY))) {
         await db.businessSettings.update({ where: { id: s.id }, data: { fiadoReminderKey: key, lastFiadoReminderAt: now } })
-        const shown = overdue.slice(0, FIADO_MAX_ITEMS).map((x) => ({ name: x.name, balance: x.balance, days: x.days }))
+        const shown = overdue.slice(0, FIADO_MAX_ITEMS).map((x) => ({ name: x.name, balance: x.overdue, days: x.days }))
         for (const r of recipients) {
           emails.push({
             to: r.email,
             ...fiadoOverdueEmail({ name: r.name, businessName: b.name, currency: b.currency, days: s.fiadoDays, items: shown, more: overdue.length - shown.length }),
           })
         }
-        const owed = overdue.reduce((sum, x) => sum + x.balance, 0)
+        const owed = overdue.reduce((sum, x) => sum + x.overdue, 0)
         push({
           title: `📒 Fiado por cobrar: ${formatMoney(owed, b.currency)}`,
           body: `${shortList(overdue.map((x) => x.name))} ${overdue.length === 1 ? "se pasó" : "se pasaron"} del plazo de ${s.fiadoDays} días. Toca para cobrar por WhatsApp.`,

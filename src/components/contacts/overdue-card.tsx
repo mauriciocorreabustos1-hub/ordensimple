@@ -24,7 +24,7 @@ export function OverdueCard({
   onlinePay?: boolean
 }) {
   const money = (n: number) => formatMoney(n, currency)
-  const total = debtors.reduce((s, d) => s + d.balance, 0)
+  const total = debtors.reduce((s, d) => s + d.overdue, 0)
   return (
     <Card className="border-amber-300/70 dark:border-amber-500/30">
       <CardHeader>

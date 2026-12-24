@@ -63,6 +63,24 @@ describe("lectores", () => {
     assert.equal(parseInvoiceText("Cotización N° 5\nTotal $ 10.000", OWN), null)
   })
 
+  test("PDF: productos línea por línea, y ninguno si algo no cuadra", () => {
+    const make = (head: string, rows: string[], net: number, exempt = 0) =>
+      parseInvoiceText(`RUT 96.790.240-3\nFACTURA ELECTRONICA\nN° 5\nRUT 76.086.428-5\n${head}\n${rows.join("\n")}\nNeto\t${net}\nExento\t${exempt}\nIVA 19%\t${Math.round(net * 0.19)}\nTotal\t${net + exempt + Math.round(net * 0.19)}`, OWN)!.items.map((i) => [i.code, i.description, i.quantity, i.unit, i.amount, i.exempt])
+    const H = "Código\tDescripción\tCantidad\tUn\tPrecio\tDesc\tTotal"
+    assert.deepEqual(parseInvoiceText(pdfText, OWN)!.items.map((i) => [i.description, i.quantity, i.amount]), [["Harina 25 kg", 4, 80_000]])
+    assert.deepEqual(make(H, ["7801234567890\tAceite 1 L\t12\tUN\t1.500\t18.000", "A-20\tQueso\t2,5\tKG\t8.000\t10%\t18.000", "1001\tSal\t10\tUN\t500\t1.000\t4.000", "Lote 55, vence 2027"], 40_000), [
+      ["7801234567890", "Aceite 1 L", 12, "UN", 18_000, false],
+      ["A-20", "Queso", 2.5, "KG", 18_000, false],
+      ["1001", "Sal", 10, "UN", 4000, false],
+    ])
+    assert.deepEqual(make("Detalle\tP. Unitario\tCant\tTotal", ["Pan\t100\t30\t3.000"], 3000)[0][2], 30)
+    assert.deepEqual(make("Descripción\tPrecio\tTotal", ["Harina 25 kg 4\t20.000\t80.000", "Flete\t5.000"], 85_000).map((i) => [i[1], i[2]]), [["Harina 25 kg", 4], ["Flete", 1]])
+    assert.deepEqual(make(H, ["Libro\t1\t2.000\tEX\t2.000", "Lápiz\t2\t500\t1.000"], 1000, 2000).map((i) => i[5]), [true, false])
+    assert.deepEqual(make(H, ["Libro\t1\t2.000\t2.000", "Lápiz\t2\t500\t1.000"], 1000, 2000), [], "no se sabe cuál es exento")
+    assert.deepEqual(make(H, ["Aceite\t12\t1.500\t18.000"], 20_000), [], "falta una línea")
+    assert.deepEqual(make(H, ["Aceite\t12\t1.700\t18.000"], 18_000), [], "la línea no cuadra")
+  })
+
   test("PDF: otros diseños, ventas propias, notas, exentas y totales en tabla", () => {
     const table = parseInvoiceText(`R.U.T.: 96790240-3\nFACTURA ELECTRONICA\nN° 77\nComercial Sur Ltda.\nCLIENTE: Mi Negocio\tRUT: 76086428-5\nFECHA EMISION\tFECHA VENCIMIENTO\n05-11-2026\t05-12-2026\nNETO\tEXENTO\tIVA\tTOTAL\n10.000\t500\t1.900\t12.400`, OWN)!
     assert.deepEqual([table.folio, table.issuerName, table.date, table.dueDate, table.net, table.exempt, table.vat, table.total], ["77", "Comercial Sur Ltda.", "2026-11-05", "2026-12-05", 10_000, 500, 1900, 12_400])
@@ -80,7 +98,7 @@ describe("lectores", () => {
 
   test("PDF: un texto enorme o torcido no cuelga la lectura", () => {
     const from = performance.now()
-    for (const s of ["N ".repeat(30_000), "1.111".repeat(12_000), "TOTAL ".repeat(10_000), "FACTURA ELECTRONICA N° ".repeat(2600), ("FACTURA ELECTRONICA\t" + "9".repeat(380) + "\n").repeat(150)]) parseInvoiceText(s, OWN)
+    for (const s of ["N ".repeat(30_000), "1.111".repeat(12_000), "TOTAL ".repeat(10_000), "FACTURA ELECTRONICA N° ".repeat(2600), ("FACTURA ELECTRONICA\t" + "9".repeat(380) + "\n").repeat(150), "Detalle\tCant\tTotal\n" + ("Pan\t" + "3\t".repeat(190) + "\n").repeat(500), "Detalle\tCant\tTotal\n" + ("Pan\t" + "1\t".repeat(12) + "1\n").repeat(500)]) parseInvoiceText(s, OWN)
     assert.ok(performance.now() - from < 1500)
   })
 
@@ -355,6 +373,7 @@ describe("acciones", { concurrency: false }, () => {
     assert.deepEqual([a.created, a.warning], [1, undefined])
     const d = (await queries.getFiscalDocument(A, a.id!, TZ))!
     assert.deepEqual([d.doc.source, d.doc.folio, d.doc.partyRut, d.doc.total, d.verified, d.credit?.state], ["pdf", "9001", SUP, 95_200, false, "revisar"])
+    assert.deepEqual(d.items.map((i) => [i.description, i.quantity, i.amount]), [["Harina 25 kg", 4, 80_000]])
     assert.equal((await fiscal.importFile(ctx, "factura.pdf", pdf, null, own)).duplicates, 1)
     const x = await up(dte({ folio: 9001, date: "2026-12-02", net: 80_000, vat: 15_200, items: item("Harina", 4, 80_000) }))
     assert.deepEqual([x.updated, x.id], [1, a.id])

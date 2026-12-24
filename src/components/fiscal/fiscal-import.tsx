@@ -107,7 +107,7 @@ export function FiscalImport({ aiOn }: { aiOn: boolean }) {
           <p className="font-medium">Sube tus facturas</p>
           <p className="max-w-xl text-sm text-muted-foreground">
             El XML de la factura, el detalle del Registro de Compras y Ventas (CSV) que descargas en sii.cl, un PDF o una foto.
-            {aiOn ? "" : " De las fotos se lee el timbre electrónico y de los PDF, además, sus cifras. Los productos solo vienen en el XML."}
+            {aiOn ? "" : " De las fotos se lee el timbre electrónico y de los PDF, además, sus cifras y productos cuando cuadran."}
           </p>
         </div>
         <Button size="lg" className="h-11 shrink-0 px-5" disabled={busy} onClick={() => input.current?.click()}>

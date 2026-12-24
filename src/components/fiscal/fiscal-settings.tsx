@@ -40,8 +40,8 @@ export function FiscalSettingsForm({ rut, ai, aiReady, onDone }: Props) {
           <span className="block text-sm font-medium">Leer PDF y fotos con IA</span>
           <span className="block text-xs leading-relaxed text-muted-foreground">
             {aiReady
-              ? "Al activarlo, los PDF y fotos que subas se envían a Anthropic, en Estados Unidos, para transcribir sus datos. Los XML y el registro del SII nunca se envían. Tú revisas todo antes de aprobar."
-              : "Todavía no está disponible en OrdenSimple. Mientras tanto, de las fotos se lee el timbre electrónico y puedes completar el resto a mano."}
+              ? "Al activarlo, las fotos y los PDF que no se puedan leer completos se envían a Anthropic, en Estados Unidos, para transcribir sus datos. Los XML y el registro del SII nunca se envían. Tú revisas todo antes de aprobar."
+              : "Todavía no está disponible en OrdenSimple. Mientras tanto, de las fotos se lee el timbre electrónico, y de los PDF también sus cifras y productos. El resto se completa a mano."}
           </span>
         </label>
         <Switch id="f-ai" checked={aiReady && aiOn} disabled={!aiReady} onCheckedChange={setAiOn} className="mt-0.5" />

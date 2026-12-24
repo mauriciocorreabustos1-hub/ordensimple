@@ -1,4 +1,4 @@
-import { DOC_TYPES, splitTotal, type ParsedDoc } from "@/lib/fiscal"
+import { DOC_TYPES, splitTotal, type ParsedDoc, type ParsedItem } from "@/lib/fiscal"
 import { isoDay } from "@/lib/dte"
 import { parseRut } from "@/lib/rut"
 
@@ -122,6 +122,77 @@ function amounts(lines: string[], stampTotal?: number) {
   return { figures: { ...figures, total: totals.find((t) => t > 0) ?? 0 }, exact: false }
 }
 
+const UNIT = /^(UN|UNI|UNID|UNIDAD|UND|U|KG|KGS|KILO|GR|G|LT|LTS|L|ML|MT|MTS|M|M2|M3|CJ|CAJA|CAJAS|SACO|PACK|PAQ|BOL|BOLSA|DOC|DISPLAY|HR|HRS|BID|TIRA|ROLLO|PAR)\.?$/
+/** Las lecturas posibles de un número: "1.500" puede ser mil quinientos o uno y medio. */
+function readings(cell: string) {
+  const s = cell.replace(/[$ ]/g, "")
+  const out: number[] = []
+  if (/^(\d{1,3}(\.\d{3})+|\d+)(,\d{1,6})?$/.test(s)) out.push(Number(s.replace(/\./g, "").replace(",", ".")))
+  if (/^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,6})?$/.test(s)) out.push(Number(s.replace(/,/g, "")))
+  return [...new Set(out)].filter((n) => n < 2_000_000_000)
+}
+
+/**
+ * Las líneas del detalle. Cada una debe cuadrar (cantidad por precio, menos su descuento, da su monto) y todas juntas deben
+ * sumar la factura. Si algo no cuadra no se entrega ninguna: es mejor anotarlas a mano que llevar un error al inventario.
+ */
+function itemsIn(raw: string[], lines: string[], f: { net: number; exempt: number; total: number }): ParsedItem[] {
+  const head = lines.findIndex((l) => /DESCRIPCION|DETALLE|PRODUCTO|GLOSA|ARTICULO/.test(l) && /CANT|PRECIO|P\. ?UNIT|TOTAL|VALOR|MONTO/.test(l) && l.includes("\t"))
+  if (head < 0) return []
+  const priceFirst = lines[head].search(/PRECIO|UNIT/) >= 0 && lines[head].search(/PRECIO|UNIT/) < lines[head].search(/CANT/)
+  const items: ParsedItem[] = []
+  for (let n = head + 1; n < lines.length && items.length < 300; n++) {
+    const row = cells(lines[n])
+    if (row[0] && "label" in row[0] && row.length > 1) break
+    const parts = raw[n].split("\t").map((p) => p.trim()).filter(Boolean)
+    if (parts.length > 14) return []
+    const nums = parts.map(readings)
+    const last = nums.findLastIndex((r) => r.length > 0)
+    const name = parts.reduce((best, p, i) => (!nums[i].length && /\p{L}{2}/u.test(p) && !UNIT.test(flat(p)) && p.length > (parts[best]?.length ?? 0) ? i : best), -1)
+    if (name < 0 || last <= name) continue
+    const amount = nums[last].find(Number.isInteger)
+    if (!amount) continue
+    let description = parts[name]
+    const between = nums.map((r, i) => ({ r, i })).filter((x) => x.i < last && x.r.length)
+    let best: { quantity: number; miss: number } | null = null
+    const discounts = [0, ...between.flatMap((x) => x.r)]
+    const percents = parts.flatMap((p) => (/^\d{1,2}([.,]\d{1,2})? ?%$/.test(p) ? [Number(p.replace(/[% ]/g, "").replace(",", "."))] : []))
+    for (const a of between)
+      for (const b of between) {
+        if (b.i <= a.i) continue
+        const [q, p] = priceFirst ? [b, a] : [a, b]
+        for (const quantity of q.r)
+          for (const price of p.r)
+            for (const gross of [quantity * price, ...percents.map((x) => quantity * price * (1 - x / 100))])
+              for (const less of discounts) {
+                const miss = Math.abs(gross - less - amount) + (less ? 0.01 : 0)
+                if (quantity > 0 && miss <= Math.max(1, Math.min(quantity * 0.5, amount * 0.005)) && (!best || miss <= best.miss)) best = { quantity, miss }
+              }
+      }
+    if (!best) {
+      // La cantidad puede venir pegada a la descripción, o la línea traer solo su monto.
+      const tail = / (\d{1,6}(?:[.,]\d{1,3})?)$/.exec(description)
+      const price = between.filter((x) => x.i > name).at(-1)
+      const glued = tail && price && readings(tail[1]).find((q) => price.r.some((p) => Math.abs(q * p - amount) <= 1))
+      if (glued) {
+        best = { quantity: glued, miss: 0 }
+        description = description.slice(0, tail.index)
+      } else if (!between.some((x) => x.i > name)) best = { quantity: 1, miss: 0 }
+      else return []
+    }
+    const code = parts.find((p, i) => i < name && /^(?=.*\d)[\w./-]{3,40}$/.test(p)) ?? null
+    const unit = parts.find((p) => UNIT.test(flat(p))) ?? null
+    const exempt = f.net === 0 || parts.some((p, i) => i !== name && /^\(?(E|EX|EXE|EXENTO)\)?$/.test(flat(p)))
+    items.push({ code, description: description.slice(0, 200), quantity: best.quantity, unit: unit?.slice(0, 10) ?? null, amount, exempt, taxCode: null })
+  }
+  const sum = (list: ParsedItem[]) => list.reduce((s, i) => s + i.amount, 0)
+  const slack = Math.min(items.length, 5)
+  const calza = (x: number, y: number) => Math.abs(x - y) <= slack
+  if (!items.length || ![f.net + f.exempt, f.total].some((t) => calza(sum(items), t))) return []
+  // Con una parte exenta hay que saber cuál es: de eso depende el costo de cada producto.
+  return f.net && f.exempt && !calza(sum(items.filter((i) => i.exempt)), f.exempt) ? [] : items
+}
+
 /** `own` es el RUT del negocio: sirve para no confundirlo con el de quien emite. Null si no parece un documento tributario. */
 export function parseInvoiceText(text: string, own: string, stamp?: ParsedDoc | null): ParsedDoc | null {
   const raw = text
@@ -175,8 +246,9 @@ export function parseInvoiceText(text: string, own: string, stamp?: ParsedDoc | 
     null
   const due = dateAfter(clean, /VENC(?:IMIENTO|E|TO)?(?![A-Z])/, "last")
 
-  let { figures } = amounts(lines, stamp?.total)
-  const { exact } = amounts(lines, stamp?.total)
+  const read = amounts(lines, stamp?.total)
+  const { exact } = read
+  let { figures } = read
   const exemptOnly = Boolean(type && DOC_TYPES[type]?.exemptOnly)
   if (!exact && figures.total) {
     if (exemptOnly) figures = { net: 0, exempt: figures.total, vat: 0, vatLost: 0, otherTax: 0, total: figures.total }
@@ -210,7 +282,7 @@ export function parseInvoiceText(text: string, own: string, stamp?: ParsedDoc | 
     ...figures,
     refType: ref?.type ?? null,
     refFolio: ref?.folio ?? null,
-    items: [],
+    items: exact ? itemsIn(raw, lines, figures) : [],
     notes,
   }
 }

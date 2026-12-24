@@ -260,7 +260,9 @@ export async function importFile(ctx: BusinessContext, name: string, raw: Buffer
   const text = type === "application/pdf" && pdfText ? parseInvoiceText(pdfText.slice(0, PDF_TEXT_MAX), rut, stamp) : null
   let ai: ParsedDoc | null = null
   let warning: string | undefined
-  if (aiConfigured() && aiAccepted) {
+  // Un PDF que ya se leyó completo y cuadra no necesita IA: no se envía ni se paga.
+  const complete = Boolean(text?.type && text.folio && text.issuerRut && text.date && text.items.length)
+  if (aiConfigured() && aiAccepted && !complete) {
     if (!(await allowAttempt(`fiscal-ia:${ctx.businessId}`, AI_PER_DAY, 86_400_000))) warning = `Llegaste a las ${AI_PER_DAY} lecturas automáticas de hoy. Completa este a mano o súbelo mañana.`
     else {
       try {

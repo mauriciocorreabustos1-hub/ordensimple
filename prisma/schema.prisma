@@ -357,6 +357,13 @@ model BusinessSettings {
   expiryAlerts          Boolean       @default(true)
   expiryAlertKey        String?
   lastExpiryAlertAt     DateTime?
+  /// Pagos por vencer (proveedores, gastos fijos, cuotas e impuesto): si se avisan, con cuántos días y cuándo se revisó.
+  paymentReminders      Boolean       @default(true)
+  paymentReminderDays   Int           @default(1)
+  lastPaymentReminderAt DateTime?
+  /// Cada mañana, cómo le fue al negocio el día anterior.
+  dailySummary          Boolean       @default(false)
+  lastDailySummaryAt    DateTime?
   /// Fiado: plazo de pago (días) y aviso al dueño de los clientes que se pasaron. Qué se avisó y cuándo, para no repetir.
   fiadoDays             Int           @default(15)
   fiadoReminders        Boolean       @default(true)
@@ -623,6 +630,7 @@ model Expense {
   updatedAt   DateTime         @updatedAt
 
   @@index([businessId, date])
+  @@index([businessId, createdAt])
   @@index([businessId, paidAt])
   @@index([supplierId])
   @@index([categoryId])
@@ -758,6 +766,9 @@ model Notification {
   announcementId String?
   announcement   Announcement?    @relation(fields: [announcementId], references: [id], onDelete: Cascade)
   readAt         DateTime?
+  /// Avisos automáticos: tema del aviso (uno nuevo del mismo tema reemplaza al anterior) y cuándo la persona lo marcó como listo.
+  tag            String?
+  doneAt         DateTime?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 

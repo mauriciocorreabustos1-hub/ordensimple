@@ -70,7 +70,9 @@ export async function updatePreferences(input: PreferencesInput): Promise<Action
   if (!parsed.success) return validationError(parsed.error)
 
   const { scaleBarcode, ...rest } = parsed.data
-  const data = { ...rest, ...(scaleBarcode !== undefined ? { scaleBarcode: scaleBarcode ?? Prisma.DbNull } : {}) }
+  // Al cambiar los recordatorios de pagos, la próxima revisión parte de cero con el plazo nuevo.
+  const restart = rest.paymentReminderDays !== undefined || rest.paymentReminders ? { lastPaymentReminderAt: null } : {}
+  const data = { ...rest, ...restart, ...(scaleBarcode !== undefined ? { scaleBarcode: scaleBarcode ?? Prisma.DbNull } : {}) }
   // Las mesas son solo para negocios de comida; los nombres repetidos se guardan una vez.
   if ((data.tableCount !== undefined || data.tableExtras) && !isFoodBusiness(ctx.business.type)) {
     return { ok: false, message: "Las mesas son para restaurantes, cafés y negocios de comida." }

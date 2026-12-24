@@ -172,7 +172,7 @@ export async function taxesDue(ctx: CashContext, until: Date, now: Date): Promis
 }
 
 /** Cuotas de préstamos con monto y día de pago que vienen. Si la de este mes ya se pagó antes de su fecha, no se cuenta otra vez. */
-async function loansDue(ctx: CashContext, until: Date, now: Date): Promise<UpcomingPayment[]> {
+export async function loansDue(ctx: CashContext, until: Date, now: Date): Promise<UpcomingPayment[]> {
   const [loans, paid] = await Promise.all([
     db.loan.findMany({ where: { businessId: ctx.businessId, balance: { gt: 0 }, installment: { gt: 0 }, dueDay: { not: null } } }),
     db.ownerWithdrawal.findMany({ where: { businessId: ctx.businessId, kind: "LOAN", loanId: { not: null }, date: { gte: startOfMonth(now, ctx.timezone) } }, select: { loanId: true } }),

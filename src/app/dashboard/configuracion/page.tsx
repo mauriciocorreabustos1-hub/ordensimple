@@ -1,3 +1,4 @@
+import { REMINDER_DAYS } from "@/lib/payment-reminders"
 import { ScaleSettings } from "@/components/settings/scale-settings"
 import { readScaleConfig } from "@/lib/scale"
 import type { Metadata } from "next"
@@ -20,14 +21,13 @@ import { GOOGLE_ENABLED } from "@/lib/auth"
 import { headers } from "next/headers"
 import { isAdmin } from "@/server/admin"
 import { ExpenseCategories } from "@/components/settings/expense-categories"
-import { FiadoDays } from "@/components/settings/fiado-days"
 import { CardFeesSettings } from "@/components/settings/card-fees-settings"
 import { PushSettings } from "@/components/settings/push-settings"
 import { BookingSettings } from "@/components/settings/booking-settings"
 import { readBookingHours } from "@/lib/booking"
 import { businessProfile } from "@/lib/business-kind"
 import { ProUpsell } from "@/components/app/pro-gate"
-import { PreferenceSwitch } from "@/components/settings/preference-switch"
+import { PreferenceChoice, PreferenceSwitch } from "@/components/settings/preference-switch"
 import { VatDueDay } from "@/components/settings/vat-due-day"
 import { TablesSettings } from "@/components/settings/tables-settings"
 import { isFoodBusiness } from "@/lib/business-kind"
@@ -347,9 +347,9 @@ export default async function SettingsPage({ searchParams }: PageProps<"/dashboa
             <>
             <Card id="avisos" className="scroll-mt-20">
               <CardHeader>
-                <CardTitle>Avisos por correo</CardTitle>
+                <CardTitle>Avisos</CardTitle>
                 <CardDescription>
-                  Elige de qué quieres que te avisemos. Llegan a {ctx.user.email} y a los administradores del negocio.
+                  Elige de qué quieres que te avisemos. Quedan en la campana y llegan por correo a {ctx.user.email} y a los administradores del negocio.
                 </CardDescription>
               </CardHeader>
               <CardContent className="divide-y">
@@ -377,9 +377,42 @@ export default async function SettingsPage({ searchParams }: PageProps<"/dashboa
                       checked={ctx.settings.fiadoReminders}
                       disabled={!canManage}
                     />
-                    <FiadoDays value={ctx.settings.fiadoDays} disabled={!canManage} />
+                    <PreferenceChoice
+                      name="fiadoDays"
+                      label="¿En cuántos días te deben pagar el fiado?"
+                      hint="Pasado ese plazo, el cliente aparece en “Por cobrar” en Clientes."
+                      saved="Plazo del fiado"
+                      options={[7, 15, 30, 60].map((d) => ({ value: d, label: `${d} días` }))}
+                      value={ctx.settings.fiadoDays}
+                      disabled={!canManage}
+                    />
                   </>
                 ) : null}
+                <PreferenceSwitch
+                  name="paymentReminders"
+                  label="Pagos por vencer"
+                  description="Proveedores, gastos fijos, cuotas de préstamos e impuesto del mes. El mismo día te avisamos otra vez y, si un proveedor queda atrasado, cada 3 días."
+                  checked={ctx.settings.paymentReminders}
+                  disabled={!canManage}
+                />
+                {ctx.settings.paymentReminders ? (
+                  <PreferenceChoice
+                    name="paymentReminderDays"
+                    label="¿Con cuánta anticipación te avisamos?"
+                    hint="Los recordatorios salen por la mañana."
+                    saved="Aviso de pagos"
+                    options={REMINDER_DAYS.map((d) => ({ value: d, label: d === 0 ? "El mismo día" : `${d} día${d === 1 ? "" : "s"} antes` }))}
+                    value={ctx.settings.paymentReminderDays}
+                    disabled={!canManage}
+                  />
+                ) : null}
+                <PreferenceSwitch
+                  name="dailySummary"
+                  label="Resumen del día"
+                  description="Cada mañana, cuánto vendiste y gastaste el día anterior, comparado con el mismo día de la semana pasada."
+                  checked={ctx.settings.dailySummary}
+                  disabled={!canManage}
+                />
                 <PreferenceSwitch
                   name="noSalesReminder"
                   label="Días sin ventas"

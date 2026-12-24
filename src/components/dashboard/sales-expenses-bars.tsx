@@ -37,7 +37,7 @@ export function SalesExpensesBars({ data, currency, labels }: { data: ChartPoint
   const SERIES = chartSeries(labels)
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <BarChart data={data} barGap={2} barCategoryGap="22%" margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+      <BarChart accessibilityLayer={false} data={data} barGap={2} barCategoryGap="22%" margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="0" />
         <XAxis
           dataKey="label"

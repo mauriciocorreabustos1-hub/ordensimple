@@ -12,6 +12,7 @@
     "test:licencias": "node --env-file=.env --conditions=react-server --import tsx --test tests/licencias.test.ts",
     "test:compras": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/compras.test.ts",
     "test:caja": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/caja.test.ts",
+    "test:avisos": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/avisos.test.ts",
     "test:cuentas": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/cuentas.test.ts",
     "test:menu": "node --import tsx --test tests/menu.test.ts",
     "test:orden": "node --env-file=.env --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/orden.test.ts",

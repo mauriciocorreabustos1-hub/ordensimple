@@ -71,7 +71,7 @@ export async function recordDueFixed(now = new Date(), businessId?: string) {
 export async function runFixedExpenses(now = new Date()) {
   const recorded = await recordDueFixed(now)
   const rows = await db.fixedExpense.findMany({
-    where: { automatic: false, business: { onboardingCompleted: true } },
+    where: { automatic: false, business: { onboardingCompleted: true, settings: { paymentReminders: true } } },
     include: { business: { select: { timezone: true, currency: true } } },
   })
   let reminded = 0
@@ -81,6 +81,7 @@ export async function runFixedExpenses(now = new Date()) {
       title: `Hoy toca: ${r.description}`,
       body: `Es un gasto fijo de unos ${formatMoney(r.amount, r.business.currency)}. Confirma el monto en Gastos.`,
       url: "/dashboard/gastos",
+      tag: `fijo-${r.id}`,
     })
     reminded++
   }

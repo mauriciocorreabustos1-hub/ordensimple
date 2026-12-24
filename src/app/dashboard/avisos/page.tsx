@@ -1,13 +1,13 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/app/page-header"
+import { AlertsList } from "@/components/app/alerts-list"
+import { alertAction } from "@/lib/alert-actions"
 import { ago } from "@/lib/activity-format"
 import { formatDate } from "@/lib/dates"
 import { can } from "@/lib/roles"
 import { settingsHref } from "@/lib/settings-sections"
-import { cn } from "@/lib/utils"
 import { openAlerts } from "@/server/queries/my-alerts"
 import { requireBusiness } from "@/server/session"
 
@@ -31,34 +31,21 @@ export default async function AlertsPage() {
           ) : null
         }
       />
-      {alerts.length ? (
-        <ul className="divide-y rounded-xl border bg-card">
-          {alerts.map((a) => {
-            const isNew = !a.readAt
-            return (
-              <li key={a.id}>
-                <Link href={a.url ?? "/dashboard"} className="flex min-h-14 items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-accent/40">
-                  <span className="min-w-0 flex-1">
-                    <span className={cn("block", isNew ? "font-semibold" : "font-medium")}>
-                      {a.title}
-                      {isNew ? <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs font-semibold text-primary">Nuevo</span> : null}
-                    </span>
-                    {a.body ? <span className="block text-muted-foreground">{a.body}</span> : null}
-                    <time dateTime={a.createdAt.toISOString()} title={formatDate(a.createdAt, ctx.timezone)} className="mt-0.5 block text-xs text-muted-foreground">
-                      {ago(a.createdAt, now)}
-                    </time>
-                  </span>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                </Link>
-              </li>
-            )
-          })}
-        </ul>
-      ) : (
-        <p className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
-          Todavía no hay avisos. Aquí quedarán los productos por agotarse o por vencer, los pagos cercanos, el fiado atrasado, los pedidos web y las reservas.
-        </p>
-      )}
+      <AlertsList
+        // Con avisos nuevos la lista empieza de cero (los que se marcaron ya no vienen).
+        key={alerts[0]?.id ?? "vacio"}
+        rows={alerts.map((a) => ({
+          id: a.id,
+          title: a.title,
+          body: a.body,
+          url: a.url ?? "/dashboard",
+          action: alertAction(a.url),
+          isNew: !a.readAt,
+          when: ago(a.createdAt, now),
+          date: formatDate(a.createdAt, ctx.timezone),
+          iso: a.createdAt.toISOString(),
+        }))}
+      />
     </div>
   )
 }

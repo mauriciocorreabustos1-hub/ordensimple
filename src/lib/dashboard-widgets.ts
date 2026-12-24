@@ -8,6 +8,7 @@ export const DASHBOARD_WIDGETS = [
   { id: "impuestos", label: "Impuestos del mes", hint: "Lo que llevas de IVA o F29." },
   { id: "sucursales", label: "Sucursales", hint: "Cómo va cada una este mes." },
   { id: "consejos", label: "Consejos", hint: "Ideas para vender más o gastar menos." },
+  { id: "actividad", label: "Actividad reciente", hint: "Las últimas ventas, gastos, abonos y cambios, y quién los hizo." },
   { id: "graficos", label: "Gráficos", hint: "Últimos 7 días y últimos 6 meses." },
 ] as const
 

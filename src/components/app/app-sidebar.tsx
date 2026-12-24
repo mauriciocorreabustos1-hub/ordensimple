@@ -37,7 +37,7 @@ export function NavLinks({
   const pathname = usePathname()
   // La barra lateral y el menú del celular pueden estar a la vez en la página: cada uno con sus propios id.
   const idBase = React.useId()
-  const { favorites, closedGroups, toggleFavorite, toggleGroup } = useMenuPrefs()
+  const { favorites, closedGroups, toggleFavorite, makeFirst, toggleGroup } = useMenuPrefs()
   const [editing, setEditing] = React.useState(false)
   const all = navItemsFor(role, profile)
   const starred = editing ? [] : favoriteItems(all, favorites)
@@ -68,17 +68,26 @@ export function NavLinks({
 
   const favoriteRow = (item: NavItem) => {
     const on = favorites.includes(item.href)
+    // El orden de las que esta persona puede ver: una escondida por permisos no cuenta como primera.
+    const place = favoriteItems(all, favorites).indexOf(item)
     return (
+      <div key={item.href} className="flex items-center">
       <button
-        key={item.href}
         type="button"
         aria-pressed={on}
         onClick={() => toggleFavorite(item.href)}
-        className={cn("flex items-center gap-3 rounded-lg px-3 text-left text-sm hover:bg-sidebar-accent", tab ? "h-9" : "h-11", on && "font-semibold")}
+        className={cn("flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 text-left text-sm hover:bg-sidebar-accent", tab ? "h-9" : "h-11", on && "font-semibold")}
       >
         <Star aria-hidden className={cn("size-[18px] shrink-0", on ? "fill-primary text-primary" : "text-muted-foreground")} />
         <span className="flex-1 truncate">{item.label}</span>
+        {place === 0 ? <span className="text-xs font-normal text-muted-foreground">Primera</span> : null}
       </button>
+      {place > 0 ? (
+        <button type="button" onClick={() => makeFirst(item.href)} aria-label={`Poner ${item.label} primera`} className={cn("shrink-0 rounded-lg px-2 text-xs font-medium text-primary hover:bg-sidebar-accent", tab ? "h-9" : "h-11")}>
+          Subir
+        </button>
+      ) : null}
+      </div>
     )
   }
 

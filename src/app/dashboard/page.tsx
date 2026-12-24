@@ -40,6 +40,8 @@ import { getRadar } from "@/server/queries/radar"
 import { addDays, startOfDay, startOfMonth, toMonthKey } from "@/lib/dates"
 import { getCashForecast, getCashOnHand, getCashOutlook } from "@/server/queries/cashflow"
 import { getBranchComparison } from "@/server/queries/branches"
+import { RecentActivity } from "@/components/dashboard/recent-activity"
+import { getRecentActivity } from "@/server/queries/recent-activity"
 import { PrivateText } from "@/components/app/private-text"
 import { BranchesWidget, CashForecastWidget, GoalWidget, LiquidityStrip, UpcomingPayments } from "@/components/dashboard/plan-widgets"
 import { CustomizeDashboard, PrivacyToggle } from "@/components/dashboard/dashboard-controls"
@@ -85,7 +87,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const show = (id: DashboardWidget) => !hidden.has(id)
   const canCash = showMoneyBox && canUseFeature(ctx.business.plan, "cashflowPlus")
   const showCash = canCash && show("caja")
-  const [data, insights, debts, year, payables, webOrders, mine, agendaToday, radar, goal, cash, outlook, overdue, branches, firstSale] = await Promise.all([
+  const [data, insights, debts, year, payables, webOrders, mine, agendaToday, radar, goal, cash, outlook, overdue, branches, firstSale, activity] = await Promise.all([
     getDashboardData(ctx.businessId, ctx.timezone, now),
     showTips ? getInsights(ctx.businessId, ctx.timezone, ctx.currency, now) : Promise.resolve([]),
     showFiado ? getDebtors(ctx.businessId) : Promise.resolve(null),
@@ -121,6 +123,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     showCash ? getOverdueDebtors(ctx.businessId, ctx.settings.fiadoDays, now) : Promise.resolve([]),
     showFinances && !ctx.settings.easyMode ? getBranchComparison(ctx.user.id, now) : Promise.resolve(null),
     showFinances ? db.sale.findFirst({ where: { businessId: ctx.businessId }, orderBy: { date: "asc" }, select: { date: true } }) : Promise.resolve(null),
+    showMoneyBox && show("actividad") ? getRecentActivity(ctx.businessId, ctx.timezone, ctx.currency) : Promise.resolve([]),
   ])
   const cashForecast = outlook ? await getCashForecast(ctx, outlook, cash, now) : null
   // Los pagos a proveedores ya tienen su línea en el mismo recuadro; y lo que dice el radar no se repite en los consejos.
@@ -293,6 +296,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       ["impuestos", Boolean(chargesVat && thisMonth)],
       ["sucursales", Boolean(branches)],
       ["consejos", showTips],
+      ["actividad", !easy],
       ["graficos", !easy],
     ] as [DashboardWidget, boolean][]
   )
@@ -590,6 +594,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
               </div>
             </div>
           ) : null}
+
+          {activity.length ? <RecentActivity rows={activity} now={now} /> : null}
 
           {show("graficos") ? (
           <div className="grid gap-4 lg:grid-cols-2">

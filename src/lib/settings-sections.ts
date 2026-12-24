@@ -8,7 +8,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: stri
   { id: "tienda", label: "Tienda online", hint: "Pedidos por WhatsApp", icon: Globe },
   { id: "impuestos", label: "Impuestos y gastos", hint: "IVA, máquina de tarjetas y categorías", icon: Landmark },
   { id: "impresoras", label: "Impresoras", hint: "Boletas, cuentas y comandas", icon: Printer },
-  { id: "avisos", label: "Avisos", hint: "Qué te avisamos por correo", icon: Bell },
+  { id: "avisos", label: "Avisos", hint: "Pagos, stock, fiado y resúmenes", icon: Bell },
   { id: "equipo", label: "Equipo", hint: "Usuarios y permisos", icon: Users },
   { id: "integraciones", label: "Integraciones", hint: "OrdenCRM y otras apps", icon: Plug },
   { id: "historial", label: "Historial", hint: "Quién cambió o eliminó algo", icon: History, managers: true },

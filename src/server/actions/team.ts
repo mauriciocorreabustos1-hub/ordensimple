@@ -218,6 +218,8 @@ export async function changeMemberRole(memberId: string, role: z.input<typeof te
       where: { userId: member.userId, businessId: { in: ownedIds }, role: { not: "OWNER" } },
       data: { role: parsedRole.data },
     })
+    // Los avisos de cuando administraba traen cifras del negocio que un empleado no ve.
+    if (parsedRole.data === "EMPLOYEE") await db.notification.deleteMany({ where: { userId: member.userId, businessId: { in: ownedIds }, type: "ALERT" } })
     await logActivity(ctx, "equipo", `Cambió el rol de ${member.user.name} de ${ROLE_LABEL[member.role]} a ${ROLE_LABEL[parsedRole.data]}`)
     revalidatePath("/dashboard/configuracion")
     return { ok: true, message: `Ahora es ${ROLE_LABEL[parsedRole.data]}` }
@@ -238,6 +240,7 @@ export async function removeMember(memberId: string): Promise<ActionResult> {
     // Se quita de todas las sucursales del dueño (para quitar solo de algunas está "Cambiar sucursales").
     await db.$transaction([
       db.businessMember.deleteMany({ where: { userId: member.userId, businessId: { in: ownedIds }, role: { not: "OWNER" } } }),
+      db.notification.deleteMany({ where: { userId: member.userId, businessId: { in: ownedIds }, type: "ALERT" } }),
       // Si tenía abierta una de esas sucursales, la próxima vez entra a otro negocio suyo.
       db.user.updateMany({ where: { id: member.userId, activeBusinessId: { in: ownedIds } }, data: { activeBusinessId: null } }),
     ])
@@ -256,6 +259,7 @@ export async function leaveBusiness(): Promise<ActionResult> {
   try {
     await db.$transaction([
       db.businessMember.deleteMany({ where: { businessId: ctx.businessId, userId: ctx.user.id } }),
+      db.notification.deleteMany({ where: { businessId: ctx.businessId, userId: ctx.user.id, type: "ALERT" } }),
       db.user.update({ where: { id: ctx.user.id }, data: { activeBusinessId: null } }),
     ])
   } catch (error) {

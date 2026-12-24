@@ -5,8 +5,8 @@ import { toast } from "sonner"
 import { MAX_FAVORITES, NO_MENU_PREFS, toggle, type MenuPrefs } from "@/lib/menu-prefs"
 import { saveMenuPrefs } from "@/server/actions/menu"
 
-type Value = MenuPrefs & { toggleFavorite: (href: string) => void; toggleGroup: (group: string) => void }
-const Context = React.createContext<Value>({ ...NO_MENU_PREFS, toggleFavorite: () => {}, toggleGroup: () => {} })
+type Value = MenuPrefs & { toggleFavorite: (href: string) => void; makeFirst: (href: string) => void; toggleGroup: (group: string) => void }
+const Context = React.createContext<Value>({ ...NO_MENU_PREFS, toggleFavorite: () => {}, makeFirst: () => {}, toggleGroup: () => {} })
 export const useMenuPrefs = () => React.useContext(Context)
 
 /** Las favoritas y los grupos cerrados de quien usa la app: los comparten la barra lateral, el menú del celular y el buscador. */
@@ -40,6 +40,7 @@ export function MenuPrefsProvider({ initial, children }: { initial: MenuPrefs; c
         if (!favorites.includes(href) && favorites.length >= MAX_FAVORITES) return void toast.info(`Puedes tener hasta ${MAX_FAVORITES} favoritas. Quita una para agregar otra.`)
         save({ ...latest.current, favorites: toggle(favorites, href) })
       },
+      makeFirst: (href) => save({ ...latest.current, favorites: [href, ...latest.current.favorites.filter((h) => h !== href)] }),
       toggleGroup: (group) => save({ ...latest.current, closedGroups: toggle(latest.current.closedGroups, group) }),
     }),
     [prefs, save],

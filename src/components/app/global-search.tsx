@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { Bell, FileText, Loader2, Package, Receipt, Search, ShoppingBag, Truck, Users, type LucideIcon } from "lucide-react"
+import { Bell, CalendarClock, CalendarDays, FileText, Globe, Loader2, Package, Receipt, Search, ShoppingBag, Truck, Users, type LucideIcon } from "lucide-react"
 import { useQuickActions } from "@/components/app/quick-actions"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import type { Role } from "@/generated/prisma/enums"
@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils"
 import { searchBusiness, type SearchHit } from "@/server/actions/search"
 
 const OPEN = "abrir-buscador"
-const ICONS: Record<SearchHit["group"], LucideIcon> = { Productos: Package, Clientes: Users, Proveedores: Truck, Cotizaciones: FileText, Gastos: Receipt }
+const ICONS: Record<SearchHit["group"], LucideIcon> = { Productos: Package, Clientes: Users, Proveedores: Truck, Ventas: ShoppingBag, "Pedidos web": Globe, Citas: CalendarDays, Cotizaciones: FileText, "Por pagar": CalendarClock, Gastos: Receipt }
 
 /** Otras palabras con que la gente busca cada sección. */
 const ALSO: Record<string, string> = {
@@ -61,7 +61,7 @@ export function SearchButton({ compact = false, className }: { compact?: boolean
   )
 }
 
-/** Busca productos, clientes, proveedores, gastos y secciones desde cualquier pantalla. Va una sola vez, en el layout. */
+/** Busca productos, clientes, ventas, pedidos, citas, pagos, gastos y secciones desde cualquier pantalla. Va una sola vez, en el layout. */
 export function GlobalSearch({ role, profile }: { role: Role; profile: NavProfile }) {
   const [open, setOpen] = React.useState(false)
   React.useEffect(() => {
@@ -84,7 +84,7 @@ export function GlobalSearch({ role, profile }: { role: Role; profile: NavProfil
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent showCloseButton={false} className="top-[max(1rem,env(safe-area-inset-top))] max-h-[80dvh] translate-y-0 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:top-[12vh] sm:max-w-xl">
         <DialogTitle className="sr-only">Buscar en tu negocio</DialogTitle>
-        <DialogDescription className="sr-only">Escribe un producto, un cliente, un proveedor, un gasto o una sección.</DialogDescription>
+        <DialogDescription className="sr-only">Escribe un producto, un cliente, una venta, un pago, un monto o una sección.</DialogDescription>
         {open ? <SearchPanel role={role} profile={profile} onClose={() => setOpen(false)} /> : null}
       </DialogContent>
     </Dialog>
@@ -132,7 +132,7 @@ function SearchPanel({ role, profile, onClose }: { role: Role; profile: NavProfi
     { key: "venta", group: "Registrar", title: "Registrar venta", match: "registrar venta vender nueva", icon: ShoppingBag, run: () => (onClose(), openAction("sale")) },
     { key: "gasto", group: "Registrar", title: "Registrar gasto", match: "registrar gasto nuevo compra", icon: Receipt, run: () => (onClose(), openAction("expense")) },
     ...[...starred, ...nav.filter((i) => !starred.includes(i))].map((i) => ({ key: i.href, group: "Ir a", title: i.label, match: `${i.label} ${ALSO[i.href] ?? ""}`, icon: i.icon, run: go(i.href) })),
-    { key: "avisos", group: "Ir a", title: "Avisos", match: "avisos notificaciones alertas", icon: Bell, run: go("/dashboard/avisos") },
+    { key: "avisos", group: "Ir a", title: "Avisos", match: "avisos notificaciones alertas recordatorios", icon: Bell, run: go("/dashboard/avisos") },
     ...(can(role, "settings:manage") && words.length
       ? SETTINGS_SECTIONS.map((s) => ({ key: `conf-${s.id}`, group: "Ir a", title: `Configuración, ${s.label}`, match: `configuracion ${s.label} ${s.hint}`, icon: s.icon, run: go(settingsHref(s.id)) }))
       : []),
@@ -174,7 +174,7 @@ function SearchPanel({ role, profile, onClose }: { role: Role; profile: NavProfi
           aria-controls={listId}
           aria-activedescendant={items[index] ? `${listId}-${index}` : undefined}
           aria-label="Buscar en tu negocio"
-          placeholder="Busca un producto, cliente, gasto o sección"
+          placeholder="Producto, cliente, venta o monto"
           maxLength={60}
           autoComplete="off"
           enterKeyHint="go"

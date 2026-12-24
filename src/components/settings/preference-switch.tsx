@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { toast } from "sonner"
+import { ChoiceChips } from "@/components/admin/choice-chips"
 import { Switch } from "@/components/ui/switch"
 import type { PreferencesInput } from "@/lib/validations"
 import { updatePreferences } from "@/server/actions/settings"
@@ -42,6 +43,47 @@ export function PreferenceSwitch({
           })
         }
       />
+    </div>
+  )
+}
+
+/** Una preferencia con pocas opciones numéricas (días, por ejemplo). */
+export function PreferenceChoice({
+  name,
+  label,
+  hint,
+  options,
+  value,
+  saved,
+  disabled,
+}: {
+  name: "fiadoDays" | "paymentReminderDays"
+  label: string
+  hint: string
+  options: { value: number; label: string }[]
+  value: number
+  /** Lo que se confirma al guardar: "Plazo del fiado". */
+  saved: string
+  disabled?: boolean
+}) {
+  const [current, setCurrent] = React.useOptimistic(value)
+  const [, startTransition] = React.useTransition()
+
+  function change(next: number) {
+    if (disabled || next === current) return
+    startTransition(async () => {
+      setCurrent(next)
+      const r = await updatePreferences({ [name]: next })
+      if (r.ok) toast.success(`${saved}: ${options.find((o) => o.value === next)?.label.toLowerCase()}`)
+      else toast.error(r.message)
+    })
+  }
+
+  return (
+    <div className="space-y-2 py-3">
+      <p className="text-sm font-medium">{label}</p>
+      <ChoiceChips options={options} value={current} onChange={change} />
+      <p className="text-xs text-muted-foreground">{hint}</p>
     </div>
   )
 }

@@ -4,8 +4,11 @@ import { canUseFeature, effectivePlan } from "@/lib/plans"
 import { db } from "@/lib/db"
 import { addDays, formatDate, formatTime, monthName, startOfDay, startOfMonth, startOfWeek, toDateKey, zonedParts } from "@/lib/dates"
 import { sendEmailBatch } from "@/lib/email"
-import { expiringEmail, fiadoOverdueEmail, lowStockEmail, monthlyReportEmail, noSalesEmail, payablesEmail, weeklyEmptyEmail, weeklySummaryEmail } from "@/lib/email-templates"
+import { dailySummaryEmail, expiringEmail, fiadoOverdueEmail, lowStockEmail, monthlyReportEmail, noSalesEmail, payablesEmail, weeklyEmptyEmail, weeklySummaryEmail } from "@/lib/email-templates"
 import { formatMoney } from "@/lib/currency"
+import { loansDue, taxesDue } from "@/server/queries/cashflow"
+import { fixedDueBefore } from "@/server/fixed-expenses"
+import { dueText, remindToday } from "@/lib/payment-reminders"
 import { payablesDueBefore } from "@/server/queries/payables"
 import { totalsBetween } from "@/server/queries/aggregates"
 import { getDebtors, getOverdueDebtors } from "@/server/queries/fiado"
@@ -45,15 +48,16 @@ type Email = Parameters<typeof sendEmailBatch>[0][number]
  * resumen semanal (los lunes), stock bajo y días sin ventas.
  * Se ejecuta una vez al día (Vercel Cron). Llegan al dueño y a los administradores.
  */
-export async function sendBusinessAlerts(now = new Date()) {
+export async function sendBusinessAlerts(now = new Date(), businessId?: string) {
   const businesses = await db.business.findMany({
-    where: { onboardingCompleted: true, settings: { isNot: null } },
+    where: { id: businessId, onboardingCompleted: true, settings: { isNot: null } },
     select: {
       id: true,
       name: true,
       currency: true,
       timezone: true,
       type: true,
+      country: true,
       plan: true,
       planExpiresAt: true,
       settings: true,
@@ -69,7 +73,7 @@ export async function sendBusinessAlerts(now = new Date()) {
   const pushes: { businessId: string; userIds: string[]; message: PushMessage }[] = []
   /** Lista corta para el texto del aviso: "A, B y 3 más". */
   const shortList = (names: string[]) => (names.length > 2 ? `${names.slice(0, 2).join(", ")} y ${names.length - 2} más` : names.join(" y "))
-  const counts = { weekly: 0, monthly: 0, lowStock: 0, noSales: 0, payables: 0, expiring: 0, fiado: 0 }
+  const counts = { daily: 0, weekly: 0, monthly: 0, lowStock: 0, noSales: 0, payables: 0, expiring: 0, fiado: 0 }
 
   for (const b of businesses) {
     const s = b.settings!
@@ -128,6 +132,48 @@ export async function sendBusinessAlerts(now = new Date()) {
           })
         }
         counts.weekly++
+      }
+    }
+
+    // ─── Resumen del día anterior, si lo activaron. Un día sin movimiento no se avisa ──
+    if (s.dailySummary && (!s.lastDailySummaryAt || s.lastDailySummaryAt < today)) {
+      const from = addDays(today, -1, tz)
+      const weekAgo = addDays(today, -8, tz)
+      const [day, before, stats] = await Promise.all([totalsBetween(b.id, from, today), totalsBetween(b.id, weekAgo, addDays(weekAgo, 1, tz)), productStats(b.id, from, today)])
+      await db.businessSettings.update({ where: { id: s.id }, data: { lastDailySummaryAt: now } })
+      if (day.sales !== 0 || day.expenses !== 0) {
+        const key = toDateKey(from, tz)
+        const reportPath = `/dashboard/reportes?desde=${key}&hasta=${key}`
+        const weekday = formatDate(from, tz, { weekday: "long" })
+        // Los lunes ya llega el correo de la semana: ese día el resumen va solo a la app y al celular.
+        if (!isMonday) {
+          for (const r of recipients) {
+            emails.push({
+              to: r.email,
+              ...dailySummaryEmail({
+                name: r.name,
+                businessName: b.name,
+                dayLabel: formatDate(from, tz, { weekday: "long", day: "numeric", month: "long" }).replace(",", ""),
+                weekday,
+                currency: b.currency,
+                sales: day.sales,
+                salesCount: day.salesCount,
+                expenses: day.expenses,
+                profit: day.profit,
+                prevSales: before.sales,
+                topProducts: [...stats].sort((a, c) => c.qty - a.qty).slice(0, 3).map((x) => ({ name: x.name, qty: x.qty })),
+                reportPath,
+              }),
+            })
+          }
+        }
+        push({
+          title: `📊 Ayer vendiste ${formatMoney(day.sales, b.currency)}`,
+          body: `${day.salesCount} ${day.salesCount === 1 ? "venta" : "ventas"} y ${formatMoney(day.expenses, b.currency)} en gastos. ${before.sales > 0 ? `El ${weekday} anterior vendiste ${formatMoney(before.sales, b.currency)}.` : ""}`.trim(),
+          url: reportPath,
+          tag: `resumen-${b.id}`,
+        })
+        counts.daily++
       }
     }
 
@@ -326,34 +372,46 @@ export async function sendBusinessAlerts(now = new Date()) {
       }
     }
 
-    // ─── Pagos a proveedores: los que vencen hoy o mañana, y los atrasados (cada 3 días) ──
-    const dueSoon = await payablesDueBefore(b.id, addDays(today, 2, tz))
-    const toRemind = dueSoon.filter((x) => {
-      const overdue = x.dueDate < today
-      const last = x.remindedAt
-      return overdue ? !last || now.getTime() - last.getTime() >= 3 * DAY : !last || last < today
-    })
-    if (toRemind.length) {
-      const items = toRemind.map((x) => {
-        const days = Math.round((startOfDay(x.dueDate, tz).getTime() - today.getTime()) / DAY)
-        return {
-          description: x.description,
-          supplier: x.supplier?.name ?? null,
-          amount: formatMoney(x.amount, b.currency),
-          when: days < 0 ? `venció hace ${-days} día${days === -1 ? "" : "s"}` : days === 0 ? "vence hoy" : "vence mañana",
-          overdue: days < 0,
-        }
-      })
-      await db.payable.updateMany({ where: { id: { in: toRemind.map((x) => x.id) } }, data: { remindedAt: now } })
-      for (const r of recipients) emails.push({ to: r.email, ...payablesEmail({ name: r.name, businessName: b.name, items }) })
-      const late = items.filter((x) => x.overdue).length
-      push({
-        title: late ? `🧾 ${late === 1 ? "Tienes 1 pago atrasado" : `Tienes ${late} pagos atrasados`}` : "🧾 Pagos a proveedores por vencer",
-        body: shortList(items.map((x) => `${x.supplier ?? x.description} ${x.amount} (${x.when})`)),
-        url: "/dashboard/proveedores",
-        tag: `pagos-${b.id}`,
-      })
-      counts.payables++
+    // ─── Pagos por vencer: con la anticipación que eligió el negocio, otra vez el mismo día, y los atrasados cada 3 días ──
+    if (s.paymentReminders) {
+      const lead = s.paymentReminderDays
+      const until = addDays(today, lead + 1, tz)
+      const plan = effectivePlan(b)
+      const cashCtx = { businessId: b.id, timezone: tz, business: { country: b.country }, settings: s }
+      const [suppliers, fixed, loans, taxes] = await Promise.all([
+        payablesDueBefore(b.id, until),
+        fixedDueBefore(b.id, until, tz),
+        canUseFeature(plan, "balance") ? loansDue(cashCtx, until, now) : [],
+        canUseFeature(plan, "cashflowPlus") ? taxesDue(cashCtx, until, now) : [],
+      ])
+      const toRemind = suppliers.filter((x) => remindToday(x.dueDate, x.remindedAt, lead, now, tz))
+      // Lo que no es de proveedores no guarda su propio aviso: se compara con la última revisión.
+      const others = [
+        // El día que toca, los gastos fijos ya se anotan solos o piden confirmar el monto (runFixedExpenses).
+        ...fixed.filter((f) => startOfDay(f.dueDate, tz) > today).map((f) => ({ description: f.description, amount: f.amount, dueDate: f.dueDate, url: "/dashboard/gastos" })),
+        ...loans.map((l) => ({ ...l, url: "/dashboard/balance" })),
+        ...taxes.map((t) => ({ ...t, url: "/dashboard/resultados" })),
+      ].filter((x) => remindToday(x.dueDate, s.lastPaymentReminderAt, lead, now, tz))
+      await db.businessSettings.update({ where: { id: s.id }, data: { lastPaymentReminderAt: now } })
+      if (toRemind.length || others.length) {
+        const all = [...toRemind.map((x) => ({ description: x.description, supplier: x.supplier?.name ?? null, amount: x.amount, dueDate: x.dueDate, url: "/dashboard/proveedores#pagos" })), ...others.map((x) => ({ ...x, supplier: null }))].sort((x, y) => x.dueDate.getTime() - y.dueDate.getTime())
+        const items = all.map((x) => {
+          const days = Math.round((startOfDay(x.dueDate, tz).getTime() - today.getTime()) / DAY)
+          return { description: x.description, supplier: x.supplier, amount: formatMoney(x.amount, b.currency), when: dueText(days), overdue: days < 0 }
+        })
+        // Si todos se resuelven en la misma pantalla, el aviso lleva ahí; si no, a los próximos pagos de Inicio.
+        const url = all.every((x) => x.url === all[0].url) ? all[0].url : "/dashboard#caja"
+        if (toRemind.length) await db.payable.updateMany({ where: { id: { in: toRemind.map((x) => x.id) } }, data: { remindedAt: now } })
+        for (const r of recipients) emails.push({ to: r.email, ...payablesEmail({ name: r.name, businessName: b.name, items, path: url, suppliers: toRemind.length > 0 }) })
+        const late = items.filter((x) => x.overdue).length
+        push({
+          title: late ? `🧾 ${late === 1 ? "Tienes 1 pago atrasado" : `Tienes ${late} pagos atrasados`}` : `🧾 ${items.length === 1 ? "Pago" : `${items.length} pagos`} por vencer`,
+          body: shortList(items.map((x) => `${x.supplier ?? x.description} ${x.amount} (${x.when})`)),
+          url,
+          tag: `pagos-${b.id}`,
+        })
+        counts.payables++
+      }
     }
   }
 

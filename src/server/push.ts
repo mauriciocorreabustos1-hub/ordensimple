@@ -54,7 +54,9 @@ export async function notifyPeople(businessId: string, userIds: string[], messag
   const people = [...new Set(userIds)]
   if (!people.length) return
   try {
-    await db.notification.createMany({ data: people.map((userId) => ({ businessId, userId, type: "ALERT" as const, title: message.title.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, ""), body: message.body, url: message.url })) })
+    // Un aviso nuevo del mismo tema reemplaza al anterior: no se amontonan cinco de stock bajo.
+    if (message.tag) await db.notification.deleteMany({ where: { businessId, userId: { in: people }, type: "ALERT", tag: message.tag } })
+    await db.notification.createMany({ data: people.map((userId) => ({ businessId, userId, type: "ALERT" as const, title: message.title.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, ""), body: message.body, url: message.url, tag: message.tag })) })
   } catch (error) {
     console.error("[avisos] no se guardó", error)
   }

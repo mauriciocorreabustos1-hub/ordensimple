@@ -58,6 +58,8 @@ export type NavItem = {
   stock?: boolean
   /** Solo para negocios de Chile. */
   chile?: boolean
+  /** Función nueva que todavía se está probando con facturas reales: lleva la etiqueta "Prueba". */
+  trial?: boolean
   /** Si se indica, solo se muestra a quien tenga este permiso. */
   permission?: Permission
 }
@@ -76,7 +78,7 @@ export const NAV_ITEMS: NavItem[] = [
   { group: "Comercial", href: "/dashboard/cobros", label: "Cobros online", icon: CreditCard },
   { group: "Finanzas", href: "/dashboard/gastos", label: "Gastos", icon: Receipt },
   { group: "Finanzas", href: "/dashboard/caja", label: "Cierre de caja", icon: Vault, pro: true },
-  { group: "Finanzas", href: "/dashboard/fiscal", label: "OrdenFiscal", icon: ReceiptText, pro: true, chile: true, permission: "suppliers:manage" },
+  { group: "Finanzas", href: "/dashboard/fiscal", label: "OrdenFiscal", icon: ReceiptText, pro: true, chile: true, trial: true, permission: "suppliers:manage" },
   { group: "Finanzas", href: "/dashboard/flujo-caja", label: "Flujo de caja", icon: ArrowLeftRight, pro: true, permission: "finances:view" },
   { group: "Finanzas", href: "/dashboard/balance", label: "Balance y retiros", icon: Scale, pro: true, permission: "finances:view" },
   { group: "Catálogo", href: "/dashboard/servicios", label: "Servicios", icon: Scissors, permission: "products:manage", services: true },

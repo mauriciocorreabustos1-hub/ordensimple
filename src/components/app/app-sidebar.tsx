@@ -13,6 +13,7 @@ import { useMenuPrefs } from "@/components/app/menu-prefs"
 import { SearchButton } from "@/components/app/global-search"
 import { BusinessLogo } from "@/components/app/business-logo"
 import { SocialLinks, WhatsAppButton } from "@/components/landing/social-links"
+import { TrialTag } from "@/components/app/trial-tag"
 import { cn } from "@/lib/utils"
 
 /**
@@ -114,6 +115,7 @@ export function NavLinks({
       >
         <item.icon className={cn("size-[18px] shrink-0", active ? "text-primary" : "text-muted-foreground")} />
         <span className="flex-1 truncate">{item.label}</span>
+        {item.trial ? <TrialTag /> : null}
         {item.soon ? (
           <span className="text-[10px] font-medium text-muted-foreground">Pronto</span>
         ) : item.pro && showPro ? (

@@ -43,7 +43,7 @@ export default async function FiscalPage({ searchParams }: PageProps<"/dashboard
   if (ctx.business.country !== "CL") {
     return (
       <div className="space-y-6">
-        <PageHeader title="OrdenFiscal" description={ABOUT} />
+        <PageHeader trial title="OrdenFiscal" description={ABOUT} />
         <EmptyState icon={ReceiptText} title="Solo para negocios de Chile" description="OrdenFiscal lee los documentos tributarios del SII. Puedes cambiar el país en Configuración, sección Negocio." />
       </div>
     )
@@ -55,7 +55,7 @@ export default async function FiscalPage({ searchParams }: PageProps<"/dashboard
   if (!settings.rut) {
     return (
       <div className="space-y-6">
-        <PageHeader title="OrdenFiscal" description={ABOUT} />
+        <PageHeader trial title="OrdenFiscal" description={ABOUT} />
         <div className="max-w-xl rounded-2xl border bg-card p-5 sm:p-6">
           <FiscalSettingsForm rut="" ai={settings.aiAccepted} aiReady={settings.aiReady} />
         </div>
@@ -102,6 +102,7 @@ export default async function FiscalPage({ searchParams }: PageProps<"/dashboard
   return (
     <div className="space-y-6">
       <PageHeader
+        trial
         title="OrdenFiscal"
         description={ABOUT}
         actions={

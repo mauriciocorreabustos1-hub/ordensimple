@@ -101,6 +101,7 @@ export async function markPayablePaid(id: string, input: { amount?: number; date
           specificTax: share(payable.paidAmount + amount) - share(payable.paidAmount),
           categoryId,
           supplierId: payable.supplierId,
+          payableId: payable.id,
           createdById: ctx.user.id,
         },
       })
@@ -132,7 +133,8 @@ export async function deletePayable(id: string): Promise<ActionResult> {
   if (!parsedId.success) return { ok: false, message: "Pago no encontrado." }
   try {
     assertCan(ctx, "suppliers:manage")
-    const payable = await db.payable.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { description: true, amount: true } })
+    const payable = await db.payable.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { description: true, amount: true, _count: { select: { taxDocuments: true } } } })
+    if (payable?._count.taxDocuments) return { ok: false, message: "Es de una factura de OrdenFiscal. Ábrela ahí y vuelve a ponerla en revisión antes de borrarlo." }
     const { count } = await db.payable.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId, paidAt: null } })
     if (!payable || count === 0) return { ok: false, message: "Pago no encontrado." }
     await logActivity(ctx, "gastos", `Eliminó el pago pendiente “${payable.description}” de ${formatMoney(payable.amount, ctx.currency)}`)

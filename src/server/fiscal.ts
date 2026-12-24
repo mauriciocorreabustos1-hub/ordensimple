@@ -61,7 +61,7 @@ async function saveDocs(ctx: BusinessContext, incoming: Incoming[], source: Fisc
   const [existing, suppliers, named] = await Promise.all([
     db.taxDocument.findMany({
       where: { businessId, key: { in: keys } },
-      select: { id: true, key: true, status: true, source: true, inRcv: true, rcvTotal: true, period: true, total: true, fileId: true, _count: { select: { items: true } } },
+      select: { id: true, key: true, status: true, source: true, inRcv: true, rcvTotal: true, period: true, total: true, vat: true, vatLost: true, fileId: true, _count: { select: { items: true } } },
     }),
     db.supplier.findMany({ where: { businessId, taxId: { not: null } }, select: { id: true, taxId: true } }),
     nameless.length ? db.taxDocument.findMany({ where: { businessId, partyRut: { in: nameless }, partyName: { not: null } }, distinct: ["partyRut"], select: { partyRut: true, partyName: true } }) : [],
@@ -120,20 +120,24 @@ async function saveDocs(ctx: BusinessContext, incoming: Incoming[], source: Fisc
     out.id ??= e.id
     const better = SOURCE_RANK[source] > SOURCE_RANK[e.source as FiscalSource] && e.status === "REVIEW"
     const rcvNews = source === "rcv" && (!e.inRcv || e.rcvTotal !== r.d.total || (opts.period && e.period !== opts.period))
+    // Cuánto IVA se recupera solo lo dice el registro del SII: se respeta aunque el XML llegue antes o después.
+    const lost = source === "rcv" ? r.d.vatLost : e.inRcv ? e.vatLost : 0
+    const split = lost && e.status === "REVIEW" && r.d.vat + r.d.vatLost === e.vat + e.vatLost && r.d.total === e.total ? { vat: e.vat + e.vatLost - lost, vatLost: lost } : null
+    const splitNews = Boolean(split && split.vatLost !== e.vatLost)
     const addItems = r.d.items.length > 0 && (better || !e._count.items)
     const addFile = Boolean(opts.fileId) && !e.fileId
-    if (!better && !rcvNews && !addItems && !addFile) {
+    if (!better && !rcvNews && !splitNews && !addItems && !addFile) {
       out.duplicates++
       continue
     }
     await db.$transaction(async (tx) => {
       // Se vuelve a mirar el estado al guardar: si alguien lo aprobó recién, sus cifras no cambian.
-      const { count } = better ? await tx.taxDocument.updateMany({ where: { id: e.id, status: "REVIEW" }, data: r.figures }) : { count: 0 }
+      const { count } = better ? await tx.taxDocument.updateMany({ where: { id: e.id, status: "REVIEW" }, data: { ...r.figures, ...split } }) : splitNews ? await tx.taxDocument.updateMany({ where: { id: e.id, status: "REVIEW" }, data: split! }) : { count: 0 }
       await tx.taxDocument.update({
         where: { id: e.id },
-        data: { ...r.rcv, ...(source === "rcv" ? { period: r.period } : {}), ...(opts.fileId && (count || !e.fileId) ? { fileId: opts.fileId } : {}) },
+        data: { ...r.rcv, ...(source === "rcv" ? { period: r.period } : {}), ...(opts.fileId && ((better && count) || !e.fileId) ? { fileId: opts.fileId } : {}) },
       })
-      if (addItems && (count || !e._count.items)) {
+      if (addItems && ((better && count) || !e._count.items)) {
         await tx.taxDocumentItem.deleteMany({ where: { documentId: e.id, appliedAt: null } })
         await tx.taxDocumentItem.createMany({ data: itemData(r.d.items).map((i) => ({ ...i, documentId: e.id })) })
       }

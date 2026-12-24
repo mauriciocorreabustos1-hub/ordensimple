@@ -16,6 +16,8 @@ export type RawPeriod = {
   waste: number
   /** Retención de boletas de honorarios que el negocio paga en el F29. */
   withholding: number
+  /** IVA de facturas que se declara en otro mes que el de su fecha: lo que entra a este período menos lo que sale. */
+  creditMoved: number
 }
 
 export const EMPTY_PERIOD: RawPeriod = {
@@ -28,6 +30,7 @@ export const EMPTY_PERIOD: RawPeriod = {
   otherInvoiced: 0,
   waste: 0,
   withholding: 0,
+  creditMoved: 0,
 }
 
 export type CostMethod = "products" | "purchases" | "none"
@@ -101,7 +104,7 @@ export function buildStatement(raw: RawPeriod, vatRate: number | null) {
   const grossProfit = netSales - costOfSales
   const operatingExpenses = raw.otherExpenses - otherCredit
   const profit = grossProfit - operatingExpenses - waste
-  const vatCredit = purchasesCredit + otherCredit
+  const vatCredit = purchasesCredit + otherCredit + (rate ? raw.creditMoved : 0)
 
   return {
     sales: raw.sales,

@@ -10,11 +10,12 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { formatMoney, formatNumber } from "@/lib/currency"
+import { cn } from "@/lib/utils"
 import type { ApproveInput } from "@/lib/fiscal-input"
 import { approveFiscalDocument } from "@/server/actions/fiscal"
 
 type Mode = ApproveInput["mode"]
-export type ApproveItem = { id: string; description: string; quantity: number; unit: string | null; lineCost: number; applied: boolean; productId: string | null; factor: number; sure: boolean; why: string | null }
+export type ApproveItem = { id: string; description: string; quantity: number; unit: string | null; lineCost: number; applied: boolean; productId: string | null; factor: number; sure: boolean; why: string | null; /** Lo que costó la última vez, si todavía no tiene producto. */ last: { cost: number; date: string } | null }
 export type ApproveProduct = { id: string; name: string; cost: number; stock: number; trackStock: boolean }
 export type ApproveOption = { kind: "expense" | "payable" | "sale"; id: string; text: string; date: string; amount: number }
 type Row = { productId: string | null; text: string; factor: string; stock: boolean; cost: boolean }
@@ -27,6 +28,9 @@ export function ApproveForm({
   id,
   purchase,
   credit,
+  debit,
+  arrivals,
+  lastCosts,
   items,
   products,
   suppliers,
@@ -44,6 +48,11 @@ export function ApproveForm({
   id: string
   purchase: boolean
   credit: boolean
+  debit: boolean
+  /** Lo que ya entró al stock por esas fechas, por producto. */
+  arrivals: Record<string, { quantity: number; date: string }>
+  /** Lo que costó cada producto la última vez con este proveedor. */
+  lastCosts: Record<string, { cost: number; date: string }>
   items: ApproveItem[]
   products: ApproveProduct[]
   suppliers: { id: string; name: string }[]
@@ -69,6 +78,7 @@ export function ApproveForm({
   const [category, setCategory] = React.useState("")
   const [paidOn, setPaidOn] = React.useState(issueDate <= today ? issueDate : today)
   const [due, setDue] = React.useState(dueDate)
+  const [isNew, setIsNew] = React.useState(false)
   const [errors, setErrors] = React.useState<Record<string, string | undefined>>({})
   const [pending, start] = React.useTransition()
   const [rows, setRows] = React.useState<Record<string, Row>>(() =>
@@ -76,10 +86,11 @@ export function ApproveForm({
       items.map((i) => {
         const p = i.productId ? byId.get(i.productId) : undefined
         // Si la compra ya estaba anotada, lo más probable es que el stock también: no se marca solo.
-        return [i.id, { productId: p?.id ?? null, text: p?.name ?? "", factor: String(i.factor).replace(".", ","), stock: Boolean(p?.trackStock && i.sure && !first && !credit), cost: false }]
+        return [i.id, { productId: p?.id ?? null, text: p?.name ?? "", factor: String(i.factor).replace(".", ","), stock: Boolean(p?.trackStock && i.sure && !first && !credit && !arrivals[p.id]), cost: false }]
       }),
     ),
   )
+  const repeated = Boolean(first && (mode === "PAID" || mode === "PENDING"))
   const put = (key: string, change: Partial<Row>) => setRows((s) => ({ ...s, [key]: { ...s[key], ...change } }))
   const factorOf = (r: Row) => Number(r.factor.replace(",", "."))
 
@@ -94,6 +105,7 @@ export function ApproveForm({
       const r = await approveFiscalDocument(id, {
         mode,
         ...(mode === "LINK" ? { linkId: option?.id, linkKind: option?.kind } : mode === "DISCOUNT" ? { linkId: discount?.payableId } : {}),
+        isNew: repeated && isNew,
         supplierId: supplier || undefined,
         categoryId: mode === "PAID" ? category || undefined : undefined,
         paidOn: mode === "PAID" ? paidOn : undefined,
@@ -111,7 +123,7 @@ export function ApproveForm({
     ? [{ value: "NONE", label: "Mantener su vínculo", description: "Ya está unido a lo que tenías anotado." }]
     : [
         ...(options.length ? [{ value: "LINK" as const, label: "Ya lo tenía anotado", description: "Se vincula, sin crear otro." }] : []),
-        ...(discount ? [{ value: "DISCOUNT" as const, label: "Restarla de lo que debo", description: `De esa factura debes ${formatMoney(discount.debt)}.` }] : []),
+        ...(discount ? [{ value: "DISCOUNT" as const, label: debit ? "Sumarla a lo que debo" : "Restarla de lo que debo", description: `De esa factura debes ${formatMoney(discount.debt)}.` }] : []),
         ...(purchase ? [{ value: "PAID" as const, label: credit ? "Me devolvieron el dinero" : "Ya la pagué", description: credit ? "Se anota restando en Gastos." : "Se anota en Gastos." }] : []),
         ...(purchase && !credit ? [{ value: "PENDING" as const, label: "La pago después", description: "Queda en pagos pendientes." }] : []),
         { value: "NONE" as const, label: "Solo archivar", description: purchase ? "No crea ningún gasto." : "Tus ventas no cambian." },
@@ -137,6 +149,8 @@ export function ApproveForm({
               const p = r.productId ? byId.get(r.productId) : undefined
               const units = i.quantity * (factorOf(r) || 0)
               const unitCost = units > 0 ? Math.round(i.lineCost / units) : 0
+              const last = p ? lastCosts[p.id] : i.last
+              const arrived = p ? arrivals[p.id] : undefined
               return (
                 <li key={i.id} className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] lg:gap-6">
                   <div className="min-w-0">
@@ -144,6 +158,11 @@ export function ApproveForm({
                     <p className="tabular text-sm text-muted-foreground">
                       {formatNumber(i.quantity, 3)} {i.unit ?? "un."} por {formatMoney(i.lineCost)} con impuestos
                     </p>
+                    {last && unitCost > 0 ? (
+                      <p className={cn("tabular text-sm text-muted-foreground", unitCost > last.cost * 1.005 && "text-danger")}>
+                        {formatMoney(unitCost)} por unidad. El {last.date} costó {formatMoney(last.cost)}.
+                      </p>
+                    ) : null}
                   </div>
                   {i.applied ? (
                     <p className="flex items-center gap-1.5 text-sm text-success">
@@ -187,6 +206,7 @@ export function ApproveForm({
                               </span>
                             </label>
                           ) : null}
+                          {arrived ? <span className="w-full text-danger">Ya entraron {formatNumber(arrived.quantity, 3)} a tu stock, la última vez el {arrived.date}. Súmalo solo si es otra entrega.</span> : null}
                           {i.why && r.productId === i.productId ? <span className="text-muted-foreground">{i.why}</span> : null}
                         </div>
                       ) : null}
@@ -250,8 +270,16 @@ export function ApproveForm({
             ) : null}
           </div>
         ) : null}
+        {repeated ? (
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox checked={isNew} onCheckedChange={(c) => setIsNew(c === true)} className="mt-0.5" />
+            <span>
+              Es otra compra. Ya tienes anotado “{first.text}” del {first.date} por el mismo monto.
+            </span>
+          </label>
+        ) : null}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button type="submit" size="lg" className="h-11 px-6 text-base" disabled={pending || blocked}>
+          <Button type="submit" size="lg" className="h-11 px-6 text-base" disabled={pending || blocked || (repeated && !isNew)}>
             {pending ? <Loader2 className="animate-spin" /> : null}
             Aprobar
           </Button>

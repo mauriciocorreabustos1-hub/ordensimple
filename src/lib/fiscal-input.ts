@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { DOC_TYPES } from "@/lib/fiscal"
+import { DOC_TYPES, NO_VAT } from "@/lib/fiscal"
 import { dateKey, idSchema, optionalText, rutField } from "@/lib/validations"
 
 const amount = z.number().int().min(0, "No puede ser negativo").max(2_000_000_000)
@@ -36,6 +36,8 @@ export const approveSchema = z.object({
   categoryId: idSchema.optional(),
   paidOn: dateKey.optional(),
   dueDate: dateKey.optional(),
+  /** La persona confirmó que es otra compra, aunque ya haya algo anotado por el mismo monto y fecha. */
+  isNew: z.boolean().optional(),
   items: z
     .array(
       z.object({
@@ -50,5 +52,19 @@ export const approveSchema = z.object({
 })
 export type ApproveInput = z.input<typeof approveSchema>
 
+/** Los productos de una factura que llegó sin detalle. */
+export const fiscalItemsSchema = z
+  .array(
+    z.object({
+      description: z.string().trim().min(1, "Falta el nombre").max(200),
+      quantity: z.number().min(0.001, "Falta la cantidad").max(1_000_000),
+      amount: amount.min(1, "Falta el monto"),
+      exempt: z.boolean(),
+    }),
+  )
+  .max(100)
+export type FiscalItemInput = z.input<typeof fiscalItemsSchema>[number]
+
 export const monthKey = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/, "Mes inválido")
+export const fiscalVatSchema = z.object({ period: monthKey, noVat: z.string().refine((v) => v in NO_VAT, "Elige el motivo").nullable() })
 export const receiptsSchema = z.object({ month: monthKey, receipts: amount, receiptsExempt: amount })

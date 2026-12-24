@@ -636,7 +636,11 @@ model Expense {
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
   taxDocuments TaxDocument[]
+  /// Pago pendiente del que salió (completo o un abono).
+  payableId    String?
+  payable      Payable?         @relation(fields: [payableId], references: [id], onDelete: SetNull)
 
+  @@index([payableId])
   @@index([businessId, date])
   @@index([businessId, createdAt])
   @@index([businessId, paidAt])
@@ -1647,6 +1651,7 @@ model Payable {
   /// Cuándo se pagó (se registra también como gasto).
   paidAt       DateTime?
   expenseId    String?
+  payments     Expense[]
   /// Último recordatorio enviado por correo (para no repetirlo el mismo día).
   remindedAt   DateTime?
   createdById  String?
@@ -2618,6 +2623,8 @@ model TaxDocument {
   vat          Int               @default(0)
   /// IVA que el SII marca como no recuperable.
   vatLost      Int               @default(0)
+  /// Motivo por el que la persona decidió no descontar su IVA. Null: se descuenta.
+  noVat        String?
   /// Impuestos adicionales y específicos (ILA, combustibles…), menos retenciones.
   otherTax     Int               @default(0)
   total        Int               @default(0)
@@ -2636,6 +2643,8 @@ model TaxDocument {
   expense      Expense?          @relation(fields: [expenseId], references: [id], onDelete: SetNull)
   payableId    String?
   payable      Payable?          @relation(fields: [payableId], references: [id], onDelete: SetNull)
+  /// La nota se restó o se sumó a lo que se debe de su factura (al reabrirla se deshace).
+  adjusted     Boolean           @default(false)
   saleId       String?
   sale         Sale?             @relation(fields: [saleId], references: [id], onDelete: SetNull)
   createdById  String?

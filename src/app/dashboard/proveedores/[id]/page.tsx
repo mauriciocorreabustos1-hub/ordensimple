@@ -10,6 +10,7 @@ import { ProGate } from "@/components/app/pro-gate"
 import { StatCard, STAT_GROUP } from "@/components/app/stat-card"
 import { PayableActions } from "@/components/contacts/payables"
 import { SupplierDialog } from "@/components/contacts/supplier-dialog"
+import { PriceHistory } from "@/components/fiscal/price-history"
 import { RegisterPurchaseButton } from "@/components/contacts/register-purchase-button"
 import { formatMoney } from "@/lib/currency"
 import { formatDate } from "@/lib/dates"
@@ -20,6 +21,7 @@ import { daysUntil } from "@/lib/vat"
 import { whatsappLink } from "@/lib/whatsapp"
 import { deleteSupplier } from "@/server/actions/contacts"
 import { getSupplierDetail } from "@/server/queries/contacts"
+import { purchasePrices } from "@/server/queries/fiscal"
 import { requireBusiness, requirePermission } from "@/server/session"
 
 export const metadata: Metadata = { title: "Proveedor" }
@@ -35,6 +37,7 @@ export default async function SupplierDetailPage({ params }: PageProps<"/dashboa
   const detail = await getSupplierDetail(ctx.businessId, id)
   if (!detail) notFound()
   const { supplier: s } = detail
+  const prices = await purchasePrices(ctx.businessId, { id: s.id, rut: s.taxId })
   const money = (n: number) => formatMoney(n, ctx.currency)
   const canManage = can(ctx.role, "suppliers:manage")
   const now = new Date()
@@ -158,6 +161,8 @@ export default async function SupplierDetailPage({ params }: PageProps<"/dashboa
           </CardContent>
         </Card>
       ) : null}
+
+      {prices.length ? <PriceHistory prices={prices} currency={ctx.currency} timezone={ctx.timezone} /> : null}
 
       <Card>
         <CardHeader>

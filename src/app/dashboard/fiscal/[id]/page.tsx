@@ -5,17 +5,20 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, Download } from "lucide-react"
 import { ConfirmDelete } from "@/components/app/confirm-delete"
 import { ProGate } from "@/components/app/pro-gate"
 import { ApproveForm } from "@/components/fiscal/approve-form"
+import { ItemsForm } from "@/components/fiscal/items-form"
+import { VatForm } from "@/components/fiscal/vat-form"
+import { PayableActions } from "@/components/contacts/payables"
 import { DocumentForm } from "@/components/fiscal/document-form"
 import { StatusButton } from "@/components/fiscal/status-buttons"
 import { Button } from "@/components/ui/button"
 import { formatMoney } from "@/lib/currency"
 import { formatDate, toDateKey } from "@/lib/dates"
 import { db } from "@/lib/db"
-import { docLabel, isCreditNote, SOURCE_LABEL, SOURCE_RANK, type FiscalSource } from "@/lib/fiscal"
+import { DOC_TYPES, docLabel, isCreditNote, isDebitNote, plain, SOURCE_LABEL, SOURCE_RANK, taxPeriods, type FiscalSource } from "@/lib/fiscal"
 import { formatRut } from "@/lib/rut"
 import { cn } from "@/lib/utils"
 import { fiscalOpen } from "@/server/fiscal"
-import { getFiscalDocument } from "@/server/queries/fiscal"
+import { getFiscalDocument, monthBounds } from "@/server/queries/fiscal"
 import { deleteFiscalDocument } from "@/server/actions/fiscal"
 import { requireBusiness, requirePermission } from "@/server/session"
 
@@ -27,14 +30,16 @@ export default async function FiscalDocumentPage({ params }: PageProps<"/dashboa
   if (!fiscalOpen(ctx)) return <ProGate title="OrdenFiscal" description="Tus facturas de compra y venta en un solo lugar." />
   const { id } = await params
   const [found, categories] = await Promise.all([
-    getFiscalDocument(ctx.businessId, id),
+    getFiscalDocument(ctx.businessId, id, ctx.timezone),
     db.expenseCategory.findMany({ where: { businessId: ctx.businessId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ])
   if (!found) notFound()
-  const { doc, check } = found
+  const { doc, check, credit, payment, referenced } = found
   const money = (n: number) => formatMoney(n, ctx.currency)
   const day = (d: Date) => formatDate(d, ctx.timezone)
   const key = (d: Date | null) => (d ? toDateKey(d, ctx.timezone) : "")
+  const short = (d: Date) => formatDate(d, ctx.timezone, { day: "numeric", month: "short" })
+  const monthName = (m: string) => formatDate(monthBounds(m, ctx.timezone).from, ctx.timezone, { month: "long", year: "numeric" })
   const purchase = doc.direction === "PURCHASE"
   const review = doc.status === "REVIEW"
   const editable = review && SOURCE_RANK[doc.source as FiscalSource] < SOURCE_RANK.rcv
@@ -45,8 +50,12 @@ export default async function FiscalDocumentPage({ params }: PageProps<"/dashboa
     ["IVA no recuperable", doc.vatLost],
     ["Otros impuestos", doc.otherTax],
   ].filter((f): f is [string, number] => f[1] !== 0)
+  const lastOf = (k: string) => {
+    const p = found.lastPrices.find((x) => x.key === k)
+    return p ? { cost: p.cost, date: short(p.date) } : null
+  }
   const link = doc.payable
-    ? { href: "/dashboard/proveedores", text: doc.payable.paidAt ? `Pagada: ${doc.payable.description}` : `Pago pendiente: debes ${money(doc.payable.amount - doc.payable.paidAmount)}, vence el ${day(doc.payable.dueDate)}` }
+    ? { href: "/dashboard/proveedores", text: doc.adjusted ? `Ajustó lo que debes de ${doc.payable.description}` : doc.payable.paidAt ? "Pagada" : `Debes ${money(doc.payable.amount - doc.payable.paidAmount)}, ${payment?.state === "vencida" ? "venció" : "vence"} el ${day(doc.payable.dueDate)}` }
     : doc.expense
       ? { href: "/dashboard/gastos", text: `Gasto: ${doc.expense.description}, ${money(doc.expense.amount)}` }
       : doc.sale
@@ -67,7 +76,7 @@ export default async function FiscalDocumentPage({ params }: PageProps<"/dashboa
               {doc.folio ? ` N° ${doc.folio}` : ""}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {[purchase ? "Compra" : "Venta", doc.partyName, formatRut(doc.partyRut), doc.date ? day(doc.date) : null].filter(Boolean).join(", ")}
+              {[purchase ? "Compra" : "Venta", doc.partyName, formatRut(doc.partyRut), doc.date ? `emitida el ${day(doc.date)}` : null].filter(Boolean).join(", ")}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -109,12 +118,66 @@ export default async function FiscalDocumentPage({ params }: PageProps<"/dashboa
             {doc.inRcv && doc.source !== "rcv" ? ". También está en el registro del SII que subiste" : ""}
             {doc.stamped && doc.source === "ia" ? ". El tipo, el folio, la fecha y el total salen del timbre" : ""}.
           </p>
-          {link ? (
+          {found.verified ? null : (
+            <p className="flex gap-2">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+              Sin verificar: falta su XML o verlo en el registro del SII. Súbelos y se completa solo.
+            </p>
+          )}
+          {found.twins.map((t) => (
+            <p key={t.id} className="flex gap-2 text-danger">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <span>
+                Puede estar repetido: mismo RUT, total y fechas que{" "}
+                <Link href={`/dashboard/fiscal/${t.id}`} className="font-medium underline underline-offset-4">
+                  {docLabel(t.type)}
+                  {t.folio ? ` N° ${t.folio}` : ""}
+                </Link>
+                .
+              </span>
+            </p>
+          ))}
+          {found.orphanNote ? (
+            <p className="flex gap-2">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+              {doc.refFolio ? `Corrige ${doc.refType ? docLabel(doc.refType).toLowerCase() : "el documento"} N° ${doc.refFolio}, que no está en OrdenFiscal.` : "No se sabe qué factura corrige."}
+            </p>
+          ) : null}
+          {referenced ? (
             <p>
+              Corrige{" "}
+              <Link href={`/dashboard/fiscal/${referenced.id}`} className="font-medium text-primary hover:underline">
+                {docLabel(referenced.type)} N° {referenced.folio}
+              </Link>
+              {isCreditNote(doc.type) && doc.total > referenced.total ? <span className="text-danger">. Resta más que el total de esa factura ({money(referenced.total)}).</span> : "."}
+            </p>
+          ) : null}
+          {found.notes.map((n) => (
+            <p key={n.id}>
+              La corrige{" "}
+              <Link href={`/dashboard/fiscal/${n.id}`} className="font-medium text-primary hover:underline">
+                {docLabel(n.type)}
+                {n.folio ? ` N° ${n.folio}` : ""}
+              </Link>{" "}
+              por {money(n.total)}.
+            </p>
+          ))}
+          {credit && (found.verified || credit.state === "no" || doc.period !== found.issued) ? (
+            <p>
+              <span className="font-medium">IVA:</span> <span className={cn(credit.state === "revisar" && "text-danger")}>{credit.text}</span>
+              {doc.period !== found.issued ? ` Se declara en ${monthName(doc.period)}.` : ""}
+            </p>
+          ) : null}
+          {link ? (
+            <div className="flex flex-wrap items-center gap-3">
               <Link href={link.href} className="font-medium text-primary hover:underline">
                 {link.text}
               </Link>
-            </p>
+              {payment?.owed && doc.payable ? <PayableActions payOnly id={doc.payable.id} label={doc.payable.description} amount={payment.owed} paid={doc.payable.paidAmount} currency={ctx.currency} timezone={ctx.timezone} /> : null}
+            </div>
+          ) : null}
+          {doc.payable?.payments.length && !doc.adjusted ? (
+            <p className="text-muted-foreground">Pagos: {doc.payable.payments.map((p) => `${money(p.amount)} el ${day(p.paidAt ?? p.date)}`).join(", ")}.</p>
           ) : null}
         </div>
         <dl className="space-y-1.5 text-sm md:border-l md:pl-8">
@@ -131,6 +194,20 @@ export default async function FiscalDocumentPage({ params }: PageProps<"/dashboa
         </dl>
       </section>
 
+      {review && purchase && found.issued ? (
+        <section className="rounded-2xl border bg-card p-4 sm:p-5">
+          <VatForm
+            key={`v${doc.updatedAt.getTime()}`}
+            id={doc.id}
+            period={doc.period}
+            periods={[...new Set([...taxPeriods(found.issued), doc.period])].sort().map((value) => ({ value, label: monthName(value) }))}
+            locked={doc.inRcv}
+            noVat={doc.noVat}
+            canCredit={Boolean(doc.type && DOC_TYPES[doc.type]?.credit)}
+          />
+        </section>
+      ) : null}
+
       {editable ? (
         <section className="space-y-4 rounded-2xl border bg-card p-4 sm:p-5">
           <h2 className="text-lg font-semibold">Compara con el documento</h2>
@@ -145,14 +222,15 @@ export default async function FiscalDocumentPage({ params }: PageProps<"/dashboa
               partyName: doc.partyName ?? "",
               date: key(doc.date),
               dueDate: key(doc.dueDate),
-              net: doc.net,
-              exempt: doc.exempt,
-              vat: doc.vat,
-              otherTax: doc.otherTax,
+              ...found.figures,
               total: doc.total,
             }}
           />
         </section>
+      ) : null}
+
+      {review && purchase && doc.source !== "xml" && !found.items.some((i) => i.appliedAt) ? (
+        <ItemsForm key={`i${doc.updatedAt.getTime()}`} id={doc.id} net={doc.net + doc.exempt} initial={found.items.map(({ description, quantity, amount, exempt }) => ({ description, quantity, amount, exempt }))} />
       ) : null}
 
       {review ? (
@@ -161,6 +239,9 @@ export default async function FiscalDocumentPage({ params }: PageProps<"/dashboa
           id={doc.id}
           purchase={purchase}
           credit={isCreditNote(doc.type)}
+          debit={isDebitNote(doc.type)}
+          arrivals={Object.fromEntries(found.arrivals.map((a) => [a.productId, { quantity: a.quantity, date: short(a.date) }]))}
+          lastCosts={Object.fromEntries(found.lastPrices.map((p) => [p.key, { cost: p.cost, date: short(p.date) }]))}
           items={found.items.map((i) => ({
             id: i.id,
             description: i.description,
@@ -172,6 +253,7 @@ export default async function FiscalDocumentPage({ params }: PageProps<"/dashboa
             factor: i.productId ? i.factor : (i.match?.factor ?? 1),
             sure: Boolean(i.productId || i.match?.sure),
             why: i.match?.why ?? null,
+            last: lastOf(plain(i.description)),
           }))}
           products={found.products.map(({ id, name, cost, stock, trackStock }) => ({ id, name, cost, stock, trackStock }))}
           suppliers={found.suppliers.map(({ id, name }) => ({ id, name }))}

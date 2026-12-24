@@ -29,6 +29,7 @@ export const DOC_TYPES: Record<number, DocType> = {
 }
 export const docLabel = (type: number | null) => (type === null ? "Documento sin identificar" : (DOC_TYPES[type]?.label ?? `Documento tipo ${type}`))
 export const isCreditNote = (type: number | null) => Boolean(type && DOC_TYPES[type]?.minus)
+export const isDebitNote = (type: number | null) => type === 55 || type === 56
 export const signOf = (type: number | null) => (isCreditNote(type) ? -1 : 1)
 
 /** IVA retenido por quien compra: no se suma al total, se resta. Los demás impuestos adicionales se suman. */
@@ -85,6 +86,44 @@ export function splitTotal(total: number) {
   return { net: total - vat, vat, exempt: 0, vatLost: 0, otherTax: 0 }
 }
 
+// ─── Mes tributario e IVA que se puede descontar ───────────────────────────
+
+/** Motivos por los que el IVA de una factura no se descuenta (art. 23 de la ley del IVA). */
+export const NO_VAT: Record<string, string> = {
+  personal: "No es para el negocio",
+  auto: "Automóvil o camioneta tipo jeep, y sus gastos",
+  exento: "Es para vender algo exento de IVA",
+  otro: "Otro motivo",
+}
+
+/** El documento con su IVA como de verdad cuenta: si la persona decidió no descontarlo, pasa entero al costo. */
+export const withVat = <T extends Figures & { noVat?: string | null }>(d: T): T => (d.noVat && d.vat ? { ...d, vat: 0, vatLost: d.vatLost + d.vat } : d)
+
+export const addMonths = (month: string, by: number) => {
+  const [y, m] = month.split("-").map(Number)
+  return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7)
+}
+/** Una factura se declara en el mes en que se emitió o, si llegó tarde, en uno de los dos siguientes (art. 24). */
+export const taxPeriods = (issueMonth: string) => [issueMonth, addMonths(issueMonth, 1), addMonths(issueMonth, 2)]
+
+/** ¿Lo respalda el XML o el registro del SII, o solo lo que se leyó o escribió de un papel? */
+export const isVerified = (d: { source: string; inRcv: boolean; rcvTotal: number | null; total: number }) => d.source === "xml" || d.source === "rcv" || (d.inRcv && d.rcvTotal === d.total)
+
+export type VatCredit = { state: "si" | "no" | "revisar"; text: string }
+/** ¿Se puede descontar el IVA de esta compra? `issueMonth` es el mes de emisión ("AAAA-MM"). */
+export function vatCredit(d: Figures & { source: string; inRcv: boolean; rcvTotal: number | null; noVat?: string | null; period: string }, issueMonth: string | null): VatCredit {
+  const t = d.type === null ? null : DOC_TYPES[d.type]
+  if (!t) return { state: "revisar", text: "Falta saber qué documento es." }
+  if (d.type === 45 || d.type === 46) return { state: "revisar", text: "Es una factura de compra: su IVA lo revisa tu contador y aquí no se descuenta." }
+  if (!t.credit) return { state: "no", text: `Una ${t.label.toLowerCase()} no permite descontar IVA.` }
+  if (d.noVat) return { state: "no", text: `Decidiste no descontarlo: ${(NO_VAT[d.noVat] ?? NO_VAT.otro).toLowerCase()}.` }
+  if (!d.vat) return { state: "no", text: d.vatLost ? "El registro del SII lo marca como no recuperable." : "El documento no trae IVA." }
+  if (issueMonth && !taxPeriods(issueMonth).includes(d.period)) return { state: "revisar", text: "El mes tributario está fuera de plazo: es el de emisión o uno de los dos siguientes." }
+  if (!isVerified(d)) return { state: "revisar", text: "Falta confirmarlo con su XML o con el registro del SII." }
+  if (d.vatLost) return { state: "si", text: "Se descuenta en parte: el resto figura como no recuperable." }
+  return { state: "si", text: isCreditNote(d.type) ? "Resta del IVA que descuentas." : "Se descuenta." }
+}
+
 /**
  * Cómo queda en un gasto para que el IVA que se descuenta sea el del documento: lo exento, los impuestos específicos y
  * el IVA no recuperable van en `specificTax` (parte del costo que no descuenta).
@@ -132,14 +171,13 @@ export function checkDocument(d: Checkable, now = new Date()): { level: Confiden
   else if (Math.abs(vat - Math.round(d.net * VAT_CL)) > 2) (d.source === "xml" || d.source === "rcv" ? warn : block)("El IVA no es el 19 % del neto.")
   if (d.rcvTotal !== null && d.rcvTotal !== d.total) warn("El total no es el mismo que informa el registro del SII.")
   if (d.type === 45 || d.type === 46) warn("Es una factura de compra con retención: su IVA no se descuenta aquí. Revísala con tu contador.")
-  if (d.source === "ia" && d.items.length) {
+  if (d.source !== "xml" && d.items.length) {
     const sum = d.items.reduce((s, i) => s + i.amount, 0)
     const slack = d.items.length + 1
-    if (![d.net + d.exempt, d.total - d.otherTax, d.total].some((x) => Math.abs(x - sum) <= slack)) warn("Los productos no suman el neto: puede haber un descuento o una línea mal leída.")
+    if (![d.net + d.exempt, d.total - d.otherTax, d.total].some((x) => Math.abs(x - sum) <= slack)) warn("Los productos no suman el neto: puede haber un descuento, o falta una línea.")
   }
   for (const n of d.notes) warn(n)
-  const official = d.source === "xml" || d.source === "rcv" || (d.inRcv && d.rcvTotal === d.total)
-  if (!official && !issues.length && !d.stamped) warn("Se leyó de una imagen: compara las cifras con el documento.")
+  if (!isVerified(d) && !issues.length && !d.stamped) warn("Se leyó de una imagen: compara las cifras con el documento.")
   return { level: issues.some((i) => i.blocks) ? "baja" : issues.length ? "media" : "alta", issues }
 }
 

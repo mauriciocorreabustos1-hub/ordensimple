@@ -36,9 +36,31 @@ function addExpense(raw: RawPeriod, row: { name: string | null; isVariable: bool
   raw.withholding += row.withholding
 }
 
+/**
+ * Facturas con un mes tributario distinto al de su fecha: el costo queda en su fecha y solo su IVA cambia de mes.
+ * Los abonos de una factura siguen el mes de su factura.
+ */
+async function movedCredits(businessId: string, from: Date, to: Date, vatRate: number | null) {
+  if (!vatRate) return []
+  const rows = await db.$queryRaw<{ date: Date; declared: Date; month: string; period: string; name: string | null; base: number }[]>`
+    SELECT * FROM (
+      SELECT DISTINCT ON (e."id") e."date", c."name", (e."amount" - e."specificTax")::int AS base, d."period",
+             to_char((e."date" AT TIME ZONE 'UTC') AT TIME ZONE b."timezone", 'YYYY-MM') AS month,
+             (to_timestamp(d."period" || '-01', 'YYYY-MM-DD')::date::timestamp AT TIME ZONE b."timezone") AT TIME ZONE 'UTC' AS declared
+      FROM "tax_document" d
+      JOIN "business" b ON b."id" = d."businessId"
+      JOIN "expense" e ON e."businessId" = d."businessId" AND (e."id" = d."expenseId" OR (e."payableId" = d."payableId" AND NOT d."adjusted"))
+      LEFT JOIN "expense_category" c ON c."id" = e."categoryId"
+      WHERE d."businessId" = ${businessId} AND d."direction" = 'PURCHASE' AND d."status" = 'APPROVED' AND e."hasInvoice"
+      ORDER BY e."id"
+    ) m
+    WHERE "period" <> "month" AND (("date" >= ${from} AND "date" < ${to}) OR ("declared" >= ${from} AND "declared" < ${to}))`
+  return rows.filter((r) => !withoutVatCredit(r.name)).map((r) => ({ ...r, vat: vatFromGross(r.base, vatRate) }))
+}
+
 /** Estado de resultados de un período, con el detalle de gastos por categoría. */
 export async function getIncomeStatement(businessId: string, from: Date, to: Date, vatRate: number | null) {
-  const [sales, salesCount, cardFees, known, expenses, waste] = await Promise.all([
+  const [sales, salesCount, cardFees, known, expenses, waste, moved] = await Promise.all([
     db.sale.aggregate({ where: { businessId, date: { gte: from, lt: to } }, _sum: { total: true } }),
     // Igual que en Inicio y Reportes: una devolución resta plata, pero no es una venta más.
     db.sale.count({ where: { businessId, date: { gte: from, lt: to }, returnOfId: null } }),
@@ -56,7 +78,9 @@ export async function getIncomeStatement(businessId: string, from: Date, to: Dat
     db.$queryRaw<{ cost: bigint | null }[]>`
       SELECT SUM(-"quantity" * "unitCost") AS cost FROM "inventory_movement"
       WHERE "businessId" = ${businessId} AND "type" = 'WASTE' AND "createdAt" >= ${from} AND "createdAt" < ${to}`,
+    movedCredits(businessId, from, to, vatRate),
   ])
+  const within = (d: Date) => d >= from && d < to
 
   const raw: RawPeriod = {
     ...EMPTY_PERIOD,
@@ -64,6 +88,7 @@ export async function getIncomeStatement(businessId: string, from: Date, to: Dat
     knownRevenue: Number(known[0]?.revenue ?? 0),
     knownCost: Number(known[0]?.cost ?? 0),
     waste: Number(waste[0]?.cost ?? 0),
+    creditMoved: moved.reduce((s, m) => s + (within(m.declared) ? m.vat : 0) - (within(m.date) ? m.vat : 0), 0),
   }
   const rate = vatRate ?? 0
   const byCategory = new Map<string, { name: string; isVariable: boolean; total: number }>()
@@ -91,9 +116,9 @@ export async function getIncomeStatement(businessId: string, from: Date, to: Dat
 }
 
 /** Montos de cada mes ("YYYY-MM") entre dos fechas, en la zona horaria del negocio. */
-async function getMonthlyRaw(businessId: string, from: Date, to: Date, timezone: string) {
+async function getMonthlyRaw(businessId: string, from: Date, to: Date, timezone: string, vatRate: number | null) {
   type Bucket = { bucket: string }
-  const [cardFees, sales, known, expenses, waste] = await Promise.all([
+  const [cardFees, sales, known, expenses, waste, moved] = await Promise.all([
     cardFeesSeries(businessId, from, to, timezone, "month"),
     db.$queryRaw<(Bucket & { total: bigint | null })[]>`
       SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM') AS bucket, SUM("total") AS total
@@ -118,6 +143,7 @@ async function getMonthlyRaw(businessId: string, from: Date, to: Date, timezone:
       FROM "inventory_movement"
       WHERE "businessId" = ${businessId} AND "type" = 'WASTE' AND "createdAt" >= ${from} AND "createdAt" < ${to}
       GROUP BY bucket`,
+    movedCredits(businessId, from, to, vatRate),
   ])
 
   const months = new Map<string, RawPeriod>()
@@ -140,6 +166,10 @@ async function getMonthlyRaw(businessId: string, from: Date, to: Date, timezone:
       specific: Number(r.specific ?? 0),
       withholding: Number(r.withholding ?? 0),
     })
+  for (const m of moved) {
+    get(m.month).creditMoved -= m.vat
+    get(m.period).creditMoved += m.vat
+  }
   for (const [bucket, fee] of cardFees) get(bucket).otherExpenses += fee
   for (const r of waste) get(r.bucket).waste = Number(r.cost ?? 0)
   return (key: string) => months.get(key) ?? EMPTY_PERIOD
@@ -155,7 +185,7 @@ const monthKey = (year: number, month: number) => `${year}-${String(month).padSt
 export async function getYearSummary(businessId: string, year: number, lastMonth: number, timezone: string, vatRate: number | null) {
   const from = zonedTimeToUtc(year - 1, 1, 1, timezone)
   const to = startOfMonth(zonedTimeToUtc(year, lastMonth, 1, timezone), timezone, 1)
-  const raw = await getMonthlyRaw(businessId, from, to, timezone)
+  const raw = await getMonthlyRaw(businessId, from, to, timezone, vatRate)
 
   const months = [
     ...Array.from({ length: 12 }, (_, i) => ({ year: year - 1, month: i + 1 })),

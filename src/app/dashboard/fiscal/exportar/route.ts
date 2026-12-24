@@ -1,7 +1,7 @@
 import { formatMoney } from "@/lib/currency"
 import { formatDate } from "@/lib/dates"
 import { db } from "@/lib/db"
-import { docLabel, signOf, SOURCE_LABEL, type FiscalSource } from "@/lib/fiscal"
+import { docLabel, lineCosts, signOf, withVat, SOURCE_LABEL, type FiscalSource } from "@/lib/fiscal"
 import { monthKey } from "@/lib/fiscal-input"
 import { can } from "@/lib/roles"
 import { formatRut } from "@/lib/rut"
@@ -18,6 +18,24 @@ export const maxDuration = 60
 const ZIP_MAX_BYTES = 80 * 1024 * 1024
 
 const state = (d: FiscalRow) => (d.status === "REVIEW" ? (d.check.level === "baja" ? "Con datos por corregir" : "Por revisar") : d.linked ? "Registrado" : "Archivado")
+
+/** Línea por línea lo comprado en el mes, con su costo por unidad y si se llevó al inventario. */
+async function productRows(businessId: string, period: string, day: (d: Date | null) => string) {
+  const docs = await db.taxDocument.findMany({
+    where: { businessId, period, direction: "PURCHASE", status: { not: "DISCARDED" }, items: { some: {} } },
+    orderBy: { date: "asc" },
+    include: { items: { orderBy: { line: "asc" }, include: { product: { select: { name: true } } } } },
+  })
+  return [
+    ["Emisión", "Folio", "Proveedor", "Detalle", "Cantidad", "Unidad", "Neto", "Con impuestos", "Producto en OrdenSimple", "Unidades", "En inventario"],
+    ...docs.flatMap((raw) => {
+      const d = withVat(raw)
+      const costs = lineCosts(d, d.items)
+      const k = signOf(d.type)
+      return d.items.map((i, n) => [day(d.date), d.folio, d.partyName, i.description, i.quantity, i.unit, k * i.amount, k * costs[n], i.product?.name ?? "", i.product ? i.quantity * i.factor : null, i.appliedAt ? "Sí" : "No"])
+    }),
+  ]
+}
 
 /** Informe del mes para el contador: PDF, Excel o los archivos originales. */
 export async function GET(request: Request) {
@@ -65,21 +83,21 @@ export async function GET(request: Request) {
   const monthText = formatDate(from, ctx.timezone, { month: "long", year: "numeric" })
   const docs = data.docs.filter((d) => d.status !== "DISCARDED").sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0))
   const notInRcv = new Set(data.notInRcv)
-  const warnings = (d: FiscalRow) => [...d.check.issues.map((i) => i.text), ...(notInRcv.has(d.id) ? ["No está en el registro del SII que se subió."] : [])].join(" ")
+  const warnings = (d: FiscalRow) => [...d.check.issues.map((i) => i.text), ...(d.verified ? [] : ["Sin verificar con el XML ni con el registro del SII."]), ...(d.credit?.state === "revisar" && d.verified ? [d.credit.text] : []), ...(notInRcv.has(d.id) ? ["No está en el registro del SII que se subió."] : [])].join(" ")
   const day = (d: Date | null) => (d ? formatDate(d, ctx.timezone, { day: "2-digit", month: "2-digit", year: "numeric" }) : "")
 
   if (format === "excel") {
-    const head = ["Fecha", "Tipo", "Folio", "RUT", "Razón social", "Exento", "Neto", "IVA", "IVA no recuperable", "Otros impuestos", "Total", "Origen", "En registro SII", "Estado", "Observaciones"]
+    const head = ["Emisión", "Mes tributario", "Tipo", "Folio", "RUT", "Razón social", "Exento", "Neto", "IVA", "IVA no recuperable", "Otros impuestos", "Total", "Origen", "En registro SII", "Verificado", "Descuenta IVA", "Corrige a", "Estado", "Pago", "Por pagar", "Vence", "Observaciones"]
     const rows = (direction: string) => [
       head,
       ...docs
         .filter((d) => d.direction === direction)
         .map((d) => {
           const k = signOf(d.type)
-          return [day(d.date), docLabel(d.type), d.folio, formatRut(d.partyRut), d.partyName, k * d.exempt, k * d.net, k * d.vat, k * d.vatLost, k * d.otherTax, k * d.total, SOURCE_LABEL[d.source as FiscalSource], d.inRcv ? "Sí" : "No", state(d), warnings(d)]
+          return [day(d.date), d.period, docLabel(d.type), d.folio, formatRut(d.partyRut), d.partyName, k * d.exempt, k * d.net, k * d.vat, k * d.vatLost, k * d.otherTax, k * d.total, SOURCE_LABEL[d.source as FiscalSource], d.inRcv ? "Sí" : "No", d.verified ? "Sí" : "No", d.credit?.text ?? "", d.refFolio ? `${d.refType ? docLabel(d.refType) : "Documento"} ${d.refFolio}` : "", state(d), d.payment?.text ?? "", d.payment?.owed || null, day(d.payment?.dueDate ?? null), warnings(d)]
         }),
     ]
-    const widths = [12, 22, 12, 14, 34, 12, 12, 12, 16, 16, 12, 20, 14, 20, 60]
+    const widths = [12, 14, 22, 12, 14, 34, 12, 12, 12, 16, 16, 12, 20, 14, 12, 44, 24, 20, 14, 12, 12, 60]
     const file = writeXlsx([
       {
         name: "Resumen",
@@ -92,6 +110,8 @@ export async function GET(request: Request) {
           ["Compras: IVA que se descuenta", t.credit],
           ["Compras: otros impuestos", t.purchases.otherTax],
           ["Compras: total", t.purchases.total],
+          ["Compras: IVA por confirmar (incluido en lo que se descuenta)", data.toConfirm],
+          ["Compras: por pagar", data.owed],
           ["Ventas con factura: neto", t.sales.net],
           ["Ventas con factura: exento", t.sales.exempt],
           ["Ventas con factura: IVA", t.sales.vat],
@@ -108,6 +128,7 @@ export async function GET(request: Request) {
       },
       { name: "Compras", rows: rows("PURCHASE"), widths },
       { name: "Ventas", rows: rows("SALE"), widths },
+      { name: "Productos", rows: await productRows(ctx.businessId, month.data, day), widths: [12, 12, 30, 40, 10, 10, 14, 14, 30, 12, 14] },
     ])
     return new Response(new Uint8Array(file), {
       headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="ordenfiscal-${month.data}.xlsx"`, "Cache-Control": "no-store" },
@@ -118,13 +139,13 @@ export async function GET(request: Request) {
   const pdf = await PdfReport.create({ businessName: ctx.business.name, title: "Informe para el contador", subtitle: `${monthText}${rut ? `, RUT ${formatRut(rut)}` : ""}`, generated: formatDate(new Date(), ctx.timezone), landscape: true })
   pdf.kpis([
     { label: "Compras del mes", value: money(t.purchases.total), sub: `${t.purchases.count} documentos` },
-    { label: "IVA que se descuenta", value: money(t.credit) },
+    { label: "IVA que se descuenta", value: money(t.credit), sub: data.toConfirm ? `${money(data.toConfirm)} por confirmar` : undefined },
     { label: "Ventas del mes", value: money(t.salesTotal), sub: data.receipts.receipts ? "Facturas y boletas" : "Solo facturas" },
     { label: "IVA de las ventas", value: money(t.debit), sub: `Diferencia: ${money(t.balance)}` },
   ])
   pdf.paragraph("Calculado con los documentos que subió el negocio: archivos XML, Registro de Compras y Ventas descargado del SII e imágenes. No reemplaza al registro del SII ni a la declaración.")
   const columns = [
-    { label: "Fecha", width: 9 },
+    { label: "Emisión", width: 9 },
     { label: "Tipo", width: 15 },
     { label: "Folio", width: 9 },
     { label: "RUT", width: 11 },

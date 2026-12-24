@@ -248,7 +248,7 @@ describe("acciones", { concurrency: false }, () => {
   test("aprobar crea proveedor, gasto, stock y costo de lo marcado, una sola vez", async () => {
     const [p, q] = await Promise.all([db.product.create({ data: { businessId: A, name: "Bebida", cost: 100, price: 1500, stock: 5, trackStock: true } }), db.product.create({ data: { businessId: A, name: "Vaso", cost: 50, price: 100, stock: 1, trackStock: true } })])
     const { id } = await up(dte({ folio: 104, items: item("CAJA BEBIDA", 2, 6000) + item("VASOS", 10, 4000) }))
-    const d = await queries.getFiscalDocument(A, id!)
+    const d = await queries.getFiscalDocument(A, id!, TZ)
     const items = [
       { id: d!.items[0].id, productId: p.id, factor: 12, stock: true, cost: true },
       { id: d!.items[1].id, productId: q.id, factor: 1, stock: false, cost: false },
@@ -264,7 +264,7 @@ describe("acciones", { concurrency: false }, () => {
 
     // Reabrir no permite sumar el stock dos veces, y ofrece el gasto que ya existe.
     assert.ok((await actions.setFiscalStatus(id!, "REVIEW")).ok)
-    const again = await queries.getFiscalDocument(A, id!)
+    const again = await queries.getFiscalDocument(A, id!, TZ)
     assert.equal(again!.options[0].id, expenses[0].id)
     assert.ok((await actions.approveFiscalDocument(id!, { mode: "LINK", linkId: expenses[0].id, linkKind: "expense", items })).ok)
     assert.equal((await db.product.findUniqueOrThrow({ where: { id: p.id } })).stock, 29)
@@ -272,7 +272,7 @@ describe("acciones", { concurrency: false }, () => {
 
     // La próxima factura recuerda el producto y las 12 por caja.
     const next = await up(dte({ folio: 105, items: item("CAJA BEBIDA", 1, 3000) }))
-    const n = await queries.getFiscalDocument(A, next.id!)
+    const n = await queries.getFiscalDocument(A, next.id!, TZ)
     assert.deepEqual([n!.items[0].match?.productId, n!.items[0].match?.factor, n!.items[0].match?.sure, n!.suggestedSupplierId], [p.id, 12, true, expenses[0].supplierId])
   })
 
@@ -281,7 +281,7 @@ describe("acciones", { concurrency: false }, () => {
     assert.equal((await actions.approveFiscalDocument(id!, { mode: "PENDING", items: [] })).ok, false)
     assert.ok((await actions.approveFiscalDocument(id!, { mode: "PENDING", dueDate: "2026-12-30", items: [] })).ok)
     const nc = await up(dte({ type: 61, folio: 9, net: 1000, vat: 190, ref: "<Referencia><NroLinRef>1</NroLinRef><TpoDocRef>33</TpoDocRef><FolioRef>106</FolioRef></Referencia>" }))
-    const detail = await queries.getFiscalDocument(A, nc.id!)
+    const detail = await queries.getFiscalDocument(A, nc.id!, TZ)
     assert.equal(detail!.discount?.debt, 14_900)
     const pay = () => db.payable.findFirstOrThrow({ where: { id: detail!.discount!.payableId } })
     const discount = { mode: "DISCOUNT" as const, linkId: detail!.discount!.payableId, items: [] }
@@ -298,6 +298,115 @@ describe("acciones", { concurrency: false }, () => {
     assert.deepEqual([paid.reduce((s, e) => s + e.amount, 0), paid.reduce((s, e) => s + e.specificTax, 0)], [13_710, 3000])
     const month = await queries.getFiscalMonth(A, "2026-11", TZ)
     assert.equal(month.looseExpenses.count, 0, "los abonos de una factura con documento no cuentan como sueltos")
+  })
+
+  test("mes tributario e IVA: se eligen aparte de la fecha y Resultados los respeta, también con abonos", async () => {
+    const { getIncomeStatement, getYearSummary } = await import("@/server/queries/results")
+    const month = async (m: number) => (await getIncomeStatement(A, new Date(Date.UTC(2026, m - 1, 1, 3)), new Date(Date.UTC(2026, m, 1, 3)), 0.19)).statement
+    const before = [await month(9), await month(10)]
+    const { id } = await up(dte({ folio: 801, date: "2026-09-15", net: 100_000, vat: 19_000 }))
+    for (const bad of ["2026-08", "2026-12"]) assert.equal((await actions.saveFiscalVat(id!, { period: bad, noVat: null })).ok, false)
+    assert.ok((await actions.saveFiscalVat(id!, { period: "2026-10", noVat: null })).ok)
+    assert.ok((await actions.approveFiscalDocument(id!, { mode: "PENDING", dueDate: "2026-12-30", items: [] })).ok)
+    assert.equal((await actions.saveFiscalVat(id!, { period: "2026-09", noVat: null })).ok, false, "aprobado no se cambia")
+    const doc = await db.taxDocument.findUniqueOrThrow({ where: { id } })
+    assert.equal((await payables.deletePayable(doc.payableId!)).ok, false, "la deuda de un documento no se borra suelta")
+    for (const amount of [50_000, 69_000]) assert.ok((await payables.markPayablePaid(doc.payableId!, { amount })).ok)
+    const now = [await month(9), await month(10)]
+    assert.deepEqual([now[0].vat.credit - before[0].vat.credit, now[1].vat.credit - before[1].vat.credit], [0, 19_000])
+    assert.equal(now[0].profit - before[0].profit, -100_000, "el costo queda en la fecha de la factura")
+    const year = await getYearSummary(A, 2026, 11, TZ, 0.19)
+    assert.deepEqual([year.rows[8].s.vat.credit, year.rows[9].s.vat.credit], [now[0].vat.credit, now[1].vat.credit])
+    const sep = await queries.getFiscalMonth(A, "2026-09", TZ)
+    const oct = await queries.getFiscalMonth(A, "2026-10", TZ)
+    assert.deepEqual(sep.elsewhere, [{ period: "2026-10", count: 1 }])
+    assert.deepEqual([sep.docs.length, oct.totals.credit, oct.docs[0].issued, oct.docs[0].payment?.state, sep.looseExpenses.count], [0, 19_000, "2026-09", "pagada", 0])
+
+    // Sin derecho a descontar: todo es costo y no suma IVA.
+    const car = await up(dte({ folio: 802, date: "2026-10-05", net: 10_000, vat: 1900 }))
+    assert.equal((await actions.saveFiscalVat(car.id!, { period: "2026-10", noVat: "inventado" })).ok, false)
+    assert.ok((await actions.saveFiscalVat(car.id!, { period: "2026-10", noVat: "auto" })).ok)
+    assert.ok((await actions.approveFiscalDocument(car.id!, { mode: "PAID", items: [] })).ok)
+    const e = await db.taxDocument.findUniqueOrThrow({ where: { id: car.id }, include: { expense: true } })
+    assert.deepEqual([e.expense?.amount, e.expense?.hasInvoice, (await queries.getFiscalMonth(A, "2026-10", TZ)).totals.credit], [11_900, false, 19_000])
+    // El registro del SII dice que no se recupera, llegue antes o después del XML.
+    const lost = `1;33;IVA no Recuperable;${SUP};P;803;10/10/2026;;;0;10000;0;1900;1;11900;0;`
+    const x = await up(dte({ folio: 803, date: "2026-10-10" }))
+    const name = "RCV_COMPRA_REGISTRO_76086428-5_202610.csv"
+    await fiscal.importFile(ctx, name, rcv([lost]))
+    await fiscal.importFile(ctx, name, rcv([lost.replace(";803;", ";804;")]))
+    const y = await up(dte({ folio: 804, date: "2026-10-10" }))
+    for (const i of [x.id, y.id]) {
+      const d = await db.taxDocument.findUniqueOrThrow({ where: { id: i } })
+      assert.deepEqual([d.source, d.vat, d.vatLost, d.fileId !== null], ["xml", 0, 1900, true])
+    }
+    assert.equal((await actions.saveFiscalVat(x.id!, { period: "2026-11", noVat: null })).ok, false, "el mes lo fija el registro")
+  })
+
+  test("nota de débito: suma a la deuda, se deshace al reabrir y no deja la factura suelta", async () => {
+    const { id } = await up(dte({ folio: 810, date: "2026-08-03", net: 20_000, vat: 3800 }))
+    assert.ok((await actions.approveFiscalDocument(id!, { mode: "PENDING", dueDate: "2026-08-30", items: [] })).ok)
+    const ref = "<Referencia><NroLinRef>1</NroLinRef><TpoDocRef>33</TpoDocRef><FolioRef>810</FolioRef></Referencia>"
+    const nd = await up(dte({ type: 56, folio: 5, date: "2026-08-10", net: 1000, vat: 190, ref }))
+    const d = await queries.getFiscalDocument(A, nd.id!, TZ)
+    assert.deepEqual([d!.discount?.debt, d!.orphanNote, d!.referenced?.id], [23_800, false, id])
+    const add = { mode: "DISCOUNT" as const, linkId: d!.discount!.payableId, items: [] }
+    assert.ok((await actions.approveFiscalDocument(nd.id!, add)).ok)
+    const owed = async () => (await db.payable.findUniqueOrThrow({ where: { id: add.linkId } })).amount
+    assert.equal(await owed(), 24_990)
+    assert.equal((await actions.setFiscalStatus(id!, "REVIEW")).ok, false, "primero se reabre la nota")
+    assert.ok((await actions.setFiscalStatus(nd.id!, "REVIEW")).ok)
+    assert.equal(await owed(), 23_800)
+    assert.ok((await actions.approveFiscalDocument(nd.id!, add)).ok)
+    assert.ok((await payables.markPayablePaid(add.linkId)).ok)
+    assert.equal((await actions.setFiscalStatus(nd.id!, "REVIEW")).ok, false, "ya se pagó")
+    const invoice = await queries.getFiscalDocument(A, id!, TZ)
+    assert.deepEqual([invoice!.notes.length, invoice!.payment?.state, invoice!.doc.payable?.payments.length], [1, "pagada", 1])
+    const alone = await up(dte({ type: 61, folio: 77, date: "2026-08-12", ref: ref.replace("810", "999") }))
+    assert.equal((await queries.getFiscalDocument(A, alone.id!, TZ))!.orphanNote, true)
+  })
+
+  test("no se anota dos veces, y avisa si parece repetido", async () => {
+    const date = new Date("2026-07-10T15:00:00Z")
+    const mine = await db.expense.create({ data: { businessId: A, description: "Harina", amount: 47_600, date } })
+    const { id } = await up(dte({ folio: 820, date: "2026-07-11", net: 40_000, vat: 7600 }))
+    for (const mode of ["PAID", "PENDING"] as const) assert.match((await actions.approveFiscalDocument(id!, { mode, dueDate: "2026-07-30", items: [] })).message ?? "", /Ya hay algo anotado/)
+    assert.equal(await db.expense.count({ where: { businessId: A, amount: 47_600 } }), 1)
+    assert.ok((await actions.approveFiscalDocument(id!, { mode: "LINK", linkKind: "expense", linkId: mine.id, items: [] })).ok)
+    const twin = await up(dte({ folio: 821, date: "2026-07-11", net: 40_000, vat: 7600 }))
+    assert.equal((await queries.getFiscalDocument(A, twin.id!, TZ))!.twins[0].id, id)
+    assert.ok((await actions.approveFiscalDocument(twin.id!, { mode: "PAID", isNew: true, items: [] })).ok, "si la persona confirma que es otra, se anota")
+  })
+
+  test("productos a mano, stock que ya entró e historial de precios", async () => {
+    const p = await db.product.create({ data: { businessId: A, name: "Queso", cost: 0, price: 5000, stock: 0, trackStock: true } })
+    const rut = OTHER
+    const buy = async (folio: number, date: string, net: number) => {
+      const row = `1;33;Del Giro;${rut};Lácteos;${folio};${date};;;0;${net};${Math.round(net * 0.19)};0;;${Math.round(net * 1.19)};0;`
+      await fiscal.importFile(ctx, "RCV_COMPRA_REGISTRO_76086428-5_202612.csv", rcv([row]))
+      const doc = await db.taxDocument.findFirstOrThrow({ where: { businessId: A, folio: String(folio), partyRut: rut } })
+      assert.ok((await actions.saveFiscalItems(doc.id, [{ description: "Queso laminado", quantity: 10, amount: net, exempt: false }])).ok)
+      return doc.id
+    }
+    const approve = async (id: string, stock: boolean) => {
+      const d = await queries.getFiscalDocument(A, id, TZ)
+      assert.ok((await actions.approveFiscalDocument(id, { mode: "PAID", items: [{ id: d!.items[0].id, productId: p.id, factor: 1, stock, cost: false }] })).ok)
+    }
+    const one = await buy(1, "01/12/2026", 10_000)
+    await approve(one, true)
+    assert.equal((await db.product.findUniqueOrThrow({ where: { id: p.id } })).stock, 10)
+    const two = await buy(2, "10/12/2026", 12_000)
+    const d = await queries.getFiscalDocument(A, two, TZ)
+    assert.deepEqual([d!.arrivals.find((a) => a.productId === p.id)?.quantity, d!.lastPrices.find((x) => x.key === p.id)?.cost, d!.items[0].match?.productId], [10, 1190, p.id])
+    await approve(two, false)
+    const prices = await queries.purchasePrices(A, { rut })
+    assert.deepEqual(prices.map((x) => x.entries.map((e) => e.unitCost)), [[1428, 1190]])
+    assert.deepEqual(await queries.purchasePrices(B, { rut }), [])
+    // Aplicado al inventario: sus líneas ya no se reescriben. Y el detalle del XML nunca.
+    assert.ok((await actions.setFiscalStatus(one, "REVIEW")).ok)
+    assert.equal((await actions.saveFiscalItems(one, [])).ok, false)
+    const xml = await up(dte({ folio: 830, date: "2026-12-01", items: item("X", 1, 10_000) }))
+    assert.equal((await actions.saveFiscalItems(xml.id!, [])).ok, false)
   })
 
   test("ventas: solo se vinculan, y conciliar une lo que calza sin dudas", async () => {
@@ -366,14 +475,14 @@ describe("acciones", { concurrency: false }, () => {
   test("otro negocio, un empleado o el plan Gratis no pueden nada", async () => {
     const { id } = await up(dte({ folio: 900 }))
     use(B)
-    assert.equal(await queries.getFiscalDocument(B, id!), null)
+    assert.equal(await queries.getFiscalDocument(B, id!, TZ), null)
     const data = { direction: "PURCHASE" as const, type: 33, folio: "1", partyRut: SUP, date: "2026-11-05", net: 100, exempt: 0, vat: 19, otherTax: 0, total: 119 }
-    const all = () => Promise.all([actions.approveFiscalDocument(id!, { mode: "PAID", items: [] }), actions.setFiscalStatus(id!, "DISCARDED"), actions.deleteFiscalDocument(id!), actions.updateFiscalDocument(id!, data)])
+    const all = () => Promise.all([actions.approveFiscalDocument(id!, { mode: "PAID", items: [] }), actions.setFiscalStatus(id!, "DISCARDED"), actions.deleteFiscalDocument(id!), actions.updateFiscalDocument(id!, data), actions.saveFiscalVat(id!, { period: "2026-11", noVat: null }), actions.saveFiscalItems(id!, [])])
     assert.ok((await all()).every((r) => !r.ok))
     const mine = await up(dte({ folio: 900, items: item("X", 1, 100) }))
     assert.equal(mine.created, 1, "el mismo folio en otro negocio es otro documento")
     const [product, expense] = await Promise.all([db.product.findFirstOrThrow({ where: { businessId: A } }), db.expense.findFirstOrThrow({ where: { businessId: A, amount: 11_900 } })])
-    const line = (await queries.getFiscalDocument(B, mine.id!))!.items[0]
+    const line = (await queries.getFiscalDocument(B, mine.id!, TZ))!.items[0]
     assert.equal((await actions.approveFiscalDocument(mine.id!, { mode: "NONE", items: [{ id: line.id, productId: product.id, factor: 1, stock: true, cost: true }] })).ok, false)
     assert.equal((await actions.approveFiscalDocument(mine.id!, { mode: "LINK", linkKind: "expense", linkId: expense.id, items: [] })).ok, false)
     assert.equal((await db.product.findUniqueOrThrow({ where: { id: product.id } })).stock, product.stock)

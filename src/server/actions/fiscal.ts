@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache"
 import { formatMoney } from "@/lib/currency"
 import { dateKeyToInstant, formatDate, toDateKey, toMonthKey } from "@/lib/dates"
 import { db } from "@/lib/db"
-import { checkDocument, docKey, docLabel, expenseFigures, isCreditNote, lineCosts, SOURCE_RANK, type FiscalSource } from "@/lib/fiscal"
-import { approveSchema, fiscalDocSchema, fiscalSettingsSchema, monthKey, receiptsSchema, type ApproveInput, type FiscalDocInput } from "@/lib/fiscal-input"
+import { checkDocument, DOC_TYPES, docKey, docLabel, expenseFigures, isCreditNote, isDebitNote, lineCosts, signOf, SOURCE_RANK, taxPeriods, candidatesFor, withVat, type FiscalSource } from "@/lib/fiscal"
+import { approveSchema, fiscalDocSchema, fiscalItemsSchema, fiscalVatSchema, fiscalSettingsSchema, monthKey, receiptsSchema, type ApproveInput, type FiscalDocInput, type FiscalItemInput } from "@/lib/fiscal-input"
 import { formatRut } from "@/lib/rut"
 import { idSchema } from "@/lib/validations"
 import { logActivity } from "@/server/activity"
@@ -13,7 +13,7 @@ import { toActionError, validationError, type ActionResult } from "@/server/acti
 import { dropUnusedFile, fiscalOpen, noonOf } from "@/server/fiscal"
 import { recordPriceChange } from "@/server/price-history"
 import { purchaseCategory } from "@/server/purchases"
-import { findPairs, isLinked } from "@/server/queries/fiscal"
+import { findPairs, isLinked, openRecords, PURCHASE_DAYS } from "@/server/queries/fiscal"
 import { roundStock, type Tx } from "@/server/sale-core"
 import { assertCan, requireBusiness, type BusinessContext } from "@/server/session"
 
@@ -96,7 +96,9 @@ export async function updateFiscalDocument(id: string, input: FiscalDocInput): P
         partyName: d.partyName ?? null,
         date,
         dueDate: d.dueDate ? noonOf(d.dueDate, ctx.timezone) : null,
-        ...(doc.inRcv ? {} : { period: toMonthKey(date, ctx.timezone) }),
+        // El mes tributario elegido se respeta si sigue dentro de plazo para la fecha corregida.
+        ...(doc.inRcv || (doc.date && taxPeriods(toMonthKey(date, ctx.timezone)).includes(doc.period)) ? {} : { period: toMonthKey(date, ctx.timezone) }),
+        ...(DOC_TYPES[d.type].credit && d.direction === "PURCHASE" ? {} : { noVat: null }),
         supplierId: supplier?.id ?? null,
         // Una persona ya lo comparó con el papel: los avisos de la lectura automática dejan de aplicar.
         notes: [],
@@ -109,6 +111,62 @@ export async function updateFiscalDocument(id: string, input: FiscalDocInput): P
   }
   revalidatePath("/dashboard/fiscal", "layout")
   return { ok: true, message: "Datos corregidos" }
+}
+
+/** En qué mes se declara una compra y si se descuenta su IVA. La fecha de emisión no cambia. */
+export async function saveFiscalVat(id: string, input: { period: string; noVat: string | null }): Promise<ActionResult> {
+  const ctx = await requireBusiness()
+  if (!idSchema.safeParse(id).success) return NOT_FOUND
+  const parsed = fiscalVatSchema.safeParse(input)
+  if (!parsed.success) return validationError(parsed.error)
+  const { period, noVat } = parsed.data
+  try {
+    const blocked = gate(ctx)
+    if (blocked) return blocked
+    const doc = await db.taxDocument.findFirst({ where: { id, businessId: ctx.businessId } })
+    if (!doc) return NOT_FOUND
+    if (doc.status !== "REVIEW") return { ok: false, message: "Vuelve a ponerlo en revisión para cambiarlo." }
+    if (doc.direction !== "PURCHASE" || !doc.date) return { ok: false, message: "Esto se elige en las compras con fecha." }
+    if (period !== doc.period) {
+      if (doc.inRcv) return { ok: false, message: "El mes lo fija el registro del SII que subiste." }
+      if (!taxPeriods(toMonthKey(doc.date, ctx.timezone)).includes(period)) return { ok: false, message: "Solo puede ser el mes de emisión o uno de los dos siguientes." }
+    }
+    if (noVat && !(doc.type && DOC_TYPES[doc.type]?.credit)) return { ok: false, message: "Ese documento no descuenta IVA." }
+    const { count } = await db.taxDocument.updateMany({ where: { id, businessId: ctx.businessId, status: "REVIEW" }, data: { period, noVat } })
+    if (!count) return { ok: false, message: CHANGED }
+  } catch (error) {
+    return toActionError(error)
+  }
+  revalidatePath("/dashboard/fiscal", "layout")
+  return { ok: true, message: "Guardado" }
+}
+
+/** Anota los productos de una compra que llegó sin detalle (foto, PDF o registro del SII). El detalle del XML no se cambia. */
+export async function saveFiscalItems(id: string, input: FiscalItemInput[]): Promise<ActionResult> {
+  const ctx = await requireBusiness()
+  if (!idSchema.safeParse(id).success) return NOT_FOUND
+  const parsed = fiscalItemsSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: "Revisa que cada producto tenga nombre, cantidad y monto." }
+  try {
+    const blocked = gate(ctx)
+    if (blocked) return blocked
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "tax_document" WHERE "id" = ${id} AND "businessId" = ${ctx.businessId} FOR UPDATE`
+      const doc = await tx.taxDocument.findFirst({ where: { id, businessId: ctx.businessId }, select: { status: true, source: true, direction: true, items: { where: { appliedAt: { not: null } }, select: { id: true }, take: 1 } } })
+      if (!doc) throw new Stop(NOT_FOUND.message)
+      if (doc.status !== "REVIEW") throw new Stop(CHANGED)
+      if (doc.source === "xml" || doc.direction !== "PURCHASE") throw new Stop("El detalle de este documento no se cambia.")
+      if (doc.items.length) throw new Stop("Sus productos ya se sumaron al inventario. Corrígelos en Inventario.")
+      await tx.taxDocumentItem.deleteMany({ where: { documentId: id } })
+      await tx.taxDocumentItem.createMany({ data: parsed.data.map((i, n) => ({ ...i, documentId: id, line: n + 1 })) })
+      await tx.taxDocument.update({ where: { id }, data: { updatedAt: new Date() } })
+    })
+  } catch (error) {
+    if (error instanceof Stop) return { ok: false, message: error.message }
+    return toActionError(error)
+  }
+  revalidatePath("/dashboard/fiscal", "layout")
+  return { ok: true, message: "Productos guardados" }
 }
 
 /** El proveedor elegido, el que tiene ese RUT, el que se llama igual, o uno nuevo. Le deja el RUT si no lo tenía. */
@@ -166,8 +224,9 @@ export async function approveFiscalDocument(id: string, input: ApproveInput): Pr
     await db.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "tax_document" WHERE "id" = ${id} AND "businessId" = ${ctx.businessId} FOR UPDATE`
-        const doc = await tx.taxDocument.findFirst({ where: { id, businessId: ctx.businessId }, include: { items: { orderBy: { line: "asc" } } } })
-        if (!doc) throw new Stop(NOT_FOUND.message)
+        const raw = await tx.taxDocument.findFirst({ where: { id, businessId: ctx.businessId }, include: { items: { orderBy: { line: "asc" } } } })
+        if (!raw) throw new Stop(NOT_FOUND.message)
+        const doc = withVat(raw)
         if (doc.status !== "REVIEW") throw new Stop(CHANGED)
         const blocking = checkDocument(doc).issues.find((i) => i.blocks)
         if (blocking) throw new Stop(`${blocking.text} Corrígelo antes de aprobar.`)
@@ -188,8 +247,15 @@ export async function approveFiscalDocument(id: string, input: ApproveInput): Pr
           supplierId,
           createdById: ctx.user.id,
         }
-        const link: { expenseId?: string; payableId?: string } = {}
+        const link: { expenseId?: string; payableId?: string; adjusted?: boolean } = {}
         if (isLinked(doc) && d.mode !== "NONE") throw new Stop(CHANGED)
+        if ((d.mode === "PAID" || d.mode === "PENDING") && !d.isNew) {
+          const at = doc.date!.getTime()
+          const range = PURCHASE_DAYS * 86_400_000
+          const records = await openRecords(ctx.businessId, "PURCHASE", new Date(at - range), new Date(at + range + 1), tx)
+          if (candidatesFor({ ...doc, supplierId, total: signOf(doc.type) * doc.total }, records, PURCHASE_DAYS).length)
+            throw new Stop("Ya hay algo anotado por ese monto y esas fechas. Elige “Ya lo tenía anotado” o confirma que es otra compra.")
+        }
         if (d.mode === "PAID") {
           if (d.categoryId && !(await tx.expenseCategory.findFirst({ where: { id: d.categoryId, businessId: ctx.businessId }, select: { id: true } }))) throw new Stop("Categoría no encontrada.")
           const paidAt = d.paidOn ? dateKeyToInstant(d.paidOn, ctx.timezone) : doc.date!
@@ -201,16 +267,17 @@ export async function approveFiscalDocument(id: string, input: ApproveInput): Pr
           if (!(await linkRecord(tx, ctx, doc, d.linkKind, d.linkId, supplierId))) throw new Stop("Ese registro ya cambió o tiene otro documento. Recarga la página.")
         } else if (d.mode === "DISCOUNT") {
           const p = await tx.payable.findFirst({
-            where: { id: d.linkId ?? "", businessId: ctx.businessId, paidAt: null, taxDocuments: { some: { folio: doc.refFolio, partyRut: doc.partyRut } } },
+            where: { id: d.linkId ?? "", businessId: ctx.businessId, paidAt: null, taxDocuments: { some: { folio: doc.refFolio ?? "", partyRut: doc.partyRut, direction: "PURCHASE" } } },
           })
-          if (!credit || !p || p.amount - p.paidAmount < doc.total) throw new Stop("Esa factura ya no debe tanto. Recarga la página.")
-          const amount = p.amount - doc.total
+          if (!p || (!credit && !isDebitNote(doc.type)) || (credit && p.amount - p.paidAmount < doc.total)) throw new Stop("Lo que debes de esa factura cambió. Recarga la página.")
+          const amount = p.amount + f.amount
           const done = await tx.payable.updateMany({
             where: { id: p.id, paidAt: null, paidAmount: p.paidAmount, amount: p.amount },
             data: { amount, specificTax: Math.max(0, Math.min(amount, p.specificTax + f.specificTax)), ...(amount === p.paidAmount ? { paidAt: new Date() } : {}) },
           })
           if (!done.count) throw new Stop(CHANGED)
           link.payableId = p.id
+          link.adjusted = true
         }
 
         // Productos: solo lo que la persona marcó, y nunca dos veces la misma línea.
@@ -255,7 +322,7 @@ export async function approveFiscalDocument(id: string, input: ApproveInput): Pr
     return toActionError(error)
   }
   revalidatePath("/dashboard", "layout")
-  const done = { PAID: "Gasto anotado", PENDING: "Pago pendiente anotado", LINK: "Documento vinculado", DISCOUNT: "Se descontó de lo que debes", NONE: "Documento archivado" }[d.mode]
+  const done = { PAID: "Gasto anotado", PENDING: "Pago pendiente anotado", LINK: "Documento vinculado", DISCOUNT: "Quedó ajustado lo que debes", NONE: "Documento archivado" }[d.mode]
   return { ok: true, message: `${done}${moved ? " y stock al día" : ""}.` }
 }
 
@@ -273,8 +340,9 @@ export async function reconcileFiscalMonth(month: string): Promise<ActionResult>
     for (const { docId, row } of await findPairs(ctx.businessId, month, ctx.timezone)) {
       await db.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "tax_document" WHERE "id" = ${docId} AND "businessId" = ${ctx.businessId} FOR UPDATE`
-        const doc = await tx.taxDocument.findFirst({ where: { id: docId, businessId: ctx.businessId, status: { not: "DISCARDED" }, expenseId: null, payableId: null, saleId: null } })
-        if (!doc) return
+        const raw = await tx.taxDocument.findFirst({ where: { id: docId, businessId: ctx.businessId, status: { not: "DISCARDED" }, expenseId: null, payableId: null, saleId: null } })
+        if (!raw) return
+        const doc = withVat(raw)
         const supplierId = doc.direction === "PURCHASE" ? await supplierFor(tx, ctx.businessId, doc, row.supplierId ?? undefined) : null
         if (!(await linkRecord(tx, ctx, doc, row.kind, row.id, supplierId))) return
         await tx.taxDocument.update({ where: { id: docId }, data: { status: "APPROVED", supplierId, approvedAt: new Date(), approvedById: ctx.user.id } })
@@ -296,25 +364,38 @@ export async function setFiscalStatus(id: string, status: "DISCARDED" | "REVIEW"
   try {
     const blocked = gate(ctx)
     if (blocked) return blocked
-    const doc = await db.taxDocument.findFirst({ where: { id, businessId: ctx.businessId } })
-    if (!doc) return NOT_FOUND
+    const raw = await db.taxDocument.findFirst({ where: { id, businessId: ctx.businessId } })
+    if (!raw) return NOT_FOUND
+    const doc = withVat(raw)
+    if (doc.payableId && !doc.adjusted && (await db.taxDocument.count({ where: { businessId: ctx.businessId, payableId: doc.payableId, adjusted: true } }))) return { ok: false, message: "Tiene notas que cambiaron lo que debes. Vuelve primero esas notas a revisión." }
     const changed = await db.$transaction(async (tx) => {
       const { count } = await tx.taxDocument.updateMany({
         where: { id, businessId: ctx.businessId, status: status === "DISCARDED" ? "REVIEW" : { not: "REVIEW" }, payableId: doc.payableId },
-        data: { status, expenseId: null, payableId: null, saleId: null, approvedAt: null, approvedById: null },
+        data: { status, expenseId: null, payableId: null, saleId: null, adjusted: false, approvedAt: null, approvedById: null },
       })
-      // Lo que una nota de crédito restó de la deuda vuelve a deberse: si no, al aprobarla otra vez se restaría dos veces.
-      if (count && doc.payableId && isCreditNote(doc.type)) {
-        await tx.payable.updateMany({ where: { id: doc.payableId, businessId: ctx.businessId }, data: { amount: { increment: doc.total }, specificTax: { decrement: expenseFigures(doc).specificTax }, paidAt: null } })
+      // Lo que la nota cambió en la deuda se deshace: si no, al aprobarla otra vez se contaría dos veces.
+      if (count && doc.payableId && doc.adjusted) {
+        const f = expenseFigures(doc)
+        const p = await tx.payable.findFirst({ where: { id: doc.payableId, businessId: ctx.businessId } })
+        if (p) {
+          const amount = p.amount - f.amount
+          if (amount < p.paidAmount) throw new Stop("Lo que sumó esta nota ya se pagó. No se puede volver a revisión.")
+          const { count: done } = await tx.payable.updateMany({
+            where: { id: p.id, amount: p.amount, paidAmount: p.paidAmount },
+            data: { amount, specificTax: Math.max(0, Math.min(amount, p.specificTax - f.specificTax)), paidAt: amount === p.paidAmount ? (p.paidAt ?? new Date()) : null },
+          })
+          if (!done) throw new Stop(CHANGED)
+        }
       }
       return count
     })
     if (!changed) return { ok: false, message: CHANGED }
     await logActivity(ctx, "gastos", `${status === "DISCARDED" ? "Descartó" : "Volvió a revisión"} ${nameOf(doc)}`)
   } catch (error) {
+    if (error instanceof Stop) return { ok: false, message: error.message }
     return toActionError(error)
   }
-  revalidatePath("/dashboard/fiscal", "layout")
+  revalidatePath("/dashboard", "layout")
   return { ok: true, message: status === "DISCARDED" ? "Documento descartado" : "En revisión otra vez" }
 }
 

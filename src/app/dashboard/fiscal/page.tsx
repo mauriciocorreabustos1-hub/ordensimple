@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { formatMoney } from "@/lib/currency"
 import { formatDate, toMonthKey } from "@/lib/dates"
-import { docLabel, signOf } from "@/lib/fiscal"
+import { addMonths, docLabel, signOf } from "@/lib/fiscal"
 import { monthKey } from "@/lib/fiscal-input"
 import { formatRut } from "@/lib/rut"
 import { cn } from "@/lib/utils"
@@ -28,13 +28,10 @@ export const metadata: Metadata = { title: "OrdenFiscal" }
 const ABOUT = "Tus facturas de compra y venta en un solo lugar, comparadas con lo que anotas."
 const PAGE = 60
 
-const shift = (month: string, by: number) => {
-  const [y, m] = month.split("-").map(Number)
-  return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7)
-}
-
 function State({ d }: { d: FiscalRow }) {
   if (d.status === "DISCARDED") return <Badge variant="outline">Descartado</Badge>
+  if (d.payment?.owed) return <Badge className={d.payment.state === "vencida" ? "bg-danger/15 text-danger" : "bg-warning/20 text-foreground"}>{d.payment.text}</Badge>
+  if (d.payment) return <Badge className="bg-success/15 text-success">Pagada</Badge>
   if (d.status === "APPROVED") return <Badge className="bg-success/15 text-success">{d.linked ? "Registrado" : "Archivado"}</Badge>
   if (d.check.level === "baja") return <Badge className="bg-danger/15 text-danger">Falta corregir</Badge>
   return <Badge className="bg-warning/20 text-foreground">Por revisar</Badge>
@@ -69,22 +66,34 @@ export default async function FiscalPage({ searchParams }: PageProps<"/dashboard
   const params = await searchParams
   const thisMonth = toMonthKey(new Date(), ctx.timezone)
   const asked = monthKey.safeParse(params.mes)
-  const month = asked.success && asked.data <= thisMonth ? asked.data : thisMonth
+  // Una factura de este mes se puede declarar en uno de los dos siguientes: también se pueden abrir.
+  const lastMonth = addMonths(thisMonth, 2)
+  const month = asked.success && asked.data <= lastMonth ? asked.data : thisMonth
   const view = params.ver === "ventas" ? "SALE" : "PURCHASE"
-  const pending = params.estado === "pendientes"
+  const FILTERS = { pendientes: (d: FiscalRow) => d.status === "REVIEW", porpagar: (d: FiscalRow) => Boolean(d.payment?.owed), sinverificar: (d: FiscalRow) => !d.verified && d.status !== "DISCARDED", inventario: (d: FiscalRow) => unstocked.has(d.id) }
+  const filter = typeof params.estado === "string" && Object.hasOwn(FILTERS, params.estado) ? (params.estado as keyof typeof FILTERS) : null
   const page = Math.max(1, Math.min(200, Number(params.pagina) || 1))
   const data = await getFiscalMonth(ctx.businessId, month, ctx.timezone)
   const { totals: t } = data
+  const unstocked = new Set(data.unstocked)
   const money = (n: number) => formatMoney(n, ctx.currency)
   const monthText = formatDate(monthBounds(month, ctx.timezone).from, ctx.timezone, { month: "long", year: "numeric" })
   const label = monthText.charAt(0).toUpperCase() + monthText.slice(1)
   const href = (o: Record<string, string | undefined>) => {
-    const q = new URLSearchParams(Object.entries({ mes: month, ver: view === "SALE" ? "ventas" : undefined, estado: pending ? "pendientes" : undefined, ...o }).filter((e): e is [string, string] => Boolean(e[1])))
+    const q = new URLSearchParams(Object.entries({ mes: month, ver: view === "SALE" ? "ventas" : undefined, estado: filter ?? undefined, ...o }).filter((e): e is [string, string] => Boolean(e[1])))
     return `/dashboard/fiscal?${q}`
   }
   const inView = data.docs.filter((d) => d.direction === view)
-  const toReview = inView.filter((d) => d.status === "REVIEW")
-  const list = pending ? toReview : inView
+  const list = filter ? inView.filter(FILTERS[filter]) : inView
+  const count = (k: keyof typeof FILTERS) => inView.filter(FILTERS[k]).length
+  const chips = (
+    [
+      ["pendientes", `${count("pendientes")} por revisar`],
+      ["porpagar", `${count("porpagar")} por pagar`],
+      ["sinverificar", `${count("sinverificar")} sin verificar`],
+      ["inventario", `${count("inventario")} sin sumar al inventario`],
+    ] as const
+  ).filter(([k]) => count(k) || filter === k)
   const shown = list.slice(0, page * PAGE)
   const missing = new Set(data.notInRcv)
   const salesGap = data.recordedSales.total - t.salesTotal
@@ -98,18 +107,18 @@ export default async function FiscalPage({ searchParams }: PageProps<"/dashboard
         actions={
           <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
             <Button variant="outline" size="icon" asChild>
-              <Link href={href({ mes: shift(month, -1), estado: undefined })} aria-label="Mes anterior">
+              <Link href={href({ mes: addMonths(month, -1), estado: undefined })} aria-label="Mes anterior">
                 <ChevronLeft />
               </Link>
             </Button>
             <span className="min-w-32 text-center text-sm font-medium">{label}</span>
-            {month === thisMonth ? (
+            {month >= lastMonth ? (
               <Button variant="outline" size="icon" disabled aria-label="Mes siguiente">
                 <ChevronRight />
               </Button>
             ) : (
               <Button variant="outline" size="icon" asChild>
-                <Link href={href({ mes: shift(month, 1), estado: undefined })} aria-label="Mes siguiente">
+                <Link href={href({ mes: addMonths(month, 1), estado: undefined })} aria-label="Mes siguiente">
                   <ChevronRight />
                 </Link>
               </Button>
@@ -147,8 +156,8 @@ export default async function FiscalPage({ searchParams }: PageProps<"/dashboard
       <FiscalImport aiOn={settings.aiReady && settings.aiAccepted} />
 
       <div className={`grid gap-3 sm:grid-cols-2 lg:grid-cols-4 ${STAT_GROUP}`}>
-        <StatCard compactOnMobile label="Compras" value={money(t.purchases.total)} icon={Truck} tone="expenses" hint={t.purchases.count === 1 ? "1 documento" : `${t.purchases.count} documentos`} />
-        <StatCard compactOnMobile label="IVA que descuentas" value={money(t.credit)} hint="Solo facturas y sus notas" />
+        <StatCard compactOnMobile label="Compras" value={money(t.purchases.total)} icon={Truck} tone="expenses" hint={data.owed ? `Debes ${money(data.owed)}` : t.purchases.count === 1 ? "1 documento" : `${t.purchases.count} documentos`} />
+        <StatCard compactOnMobile label="IVA que descuentas" value={money(t.credit)} hint={data.toConfirm ? `${money(data.toConfirm)} por confirmar` : "Solo facturas y sus notas"} />
         <StatCard compactOnMobile label="Ventas" value={money(t.salesTotal)} icon={ShoppingBag} tone="sales" hint={data.receipts.receipts || data.receipts.receiptsExempt ? "Facturas y boletas" : "Solo facturas: anota tus boletas abajo"} />
         <StatCard compactOnMobile label="IVA de tus ventas" value={money(t.debit)} hint={hasSales ? (t.balance >= 0 ? `${money(t.balance)} más que el de tus compras` : `${money(-t.balance)} menos que el de tus compras`) : undefined} />
       </div>
@@ -168,13 +177,13 @@ export default async function FiscalPage({ searchParams }: PageProps<"/dashboard
             ))}
           </nav>
           <div className="flex flex-wrap items-center gap-2">
-            {toReview.length || pending ? (
-              <Button variant={pending ? "secondary" : "ghost"} asChild>
-                <Link href={href({ estado: pending ? undefined : "pendientes" })} scroll={false} aria-pressed={pending}>
-                  {pending ? "Ver todos" : `${toReview.length} por revisar`}
+            {chips.map(([k, text]) => (
+              <Button key={k} variant={filter === k ? "secondary" : "ghost"} size="sm" asChild>
+                <Link href={href({ estado: filter === k ? undefined : k })} scroll={false} aria-current={filter === k ? "true" : undefined}>
+                  {filter === k ? "Ver todos" : text}
                 </Link>
               </Button>
-            ) : null}
+            ))}
             {data.docs.some((d) => d.status !== "DISCARDED" && !d.linked) ? <ReconcileButton month={month} /> : null}
           </div>
         </div>
@@ -191,7 +200,9 @@ export default async function FiscalPage({ searchParams }: PageProps<"/dashboard
                         {docLabel(d.type)}
                         {d.folio ? ` N° ${d.folio}` : ""}
                         <span className="sm:hidden">{d.date ? `, ${formatDate(d.date, ctx.timezone, { day: "numeric", month: "short" })}` : ""}</span>
-                        {missing.has(d.id) ? ", no está en el registro del SII" : ""}
+                        {d.issued && d.issued !== d.period ? `, se declara en ${label.toLowerCase()}` : ""}
+                        {d.credit?.state === "no" && d.vatLost ? ", sin descontar IVA" : ""}
+                        {missing.has(d.id) ? ", no está en el registro del SII" : d.verified ? "" : ", sin verificar"}
                       </span>
                     </span>
                     <span className="tabular text-right font-semibold">{signOf(d.type) < 0 ? `− ${money(d.total)}` : money(d.total)}</span>
@@ -215,10 +226,19 @@ export default async function FiscalPage({ searchParams }: PageProps<"/dashboard
         ) : (
           <EmptyState
             icon={ReceiptText}
-            title={pending ? "Todo revisado" : view === "SALE" ? "Sin facturas de venta este mes" : "Sin facturas de compra este mes"}
-            description={pending ? undefined : `Sube los XML o el Registro de Compras y Ventas de ${monthText}.`}
+            title={filter ? "Nada pendiente aquí" : view === "SALE" ? "Sin facturas de venta este mes" : "Sin facturas de compra este mes"}
+            description={filter ? undefined : `Sube los XML o el Registro de Compras y Ventas de ${monthText}.`}
           />
         )}
+        {data.elsewhere.map((e) => (
+          <p key={e.period} className="text-sm text-muted-foreground">
+            {e.count === 1 ? "1 compra emitida este mes se declara" : `${e.count} compras emitidas este mes se declaran`} en{" "}
+            <Link href={href({ mes: e.period, ver: undefined, estado: undefined })} className="font-medium text-primary hover:underline">
+              {formatDate(monthBounds(e.period, ctx.timezone).from, ctx.timezone, { month: "long", year: "numeric" })}
+            </Link>
+            .
+          </p>
+        ))}
         {data.unread ? <p className="text-sm text-muted-foreground">{data.unread === 1 ? "1 documento tiene datos por corregir y no suma" : `${data.unread} documentos tienen datos por corregir y no suman`} en los totales.</p> : null}
       </section>
 

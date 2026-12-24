@@ -111,7 +111,7 @@ export function PayableDialog({
 }
 
 /** Botones de cada pago pendiente: anotar un pago, completo o abono (queda como gasto), o borrar. */
-export function PayableActions({ id, label, amount, paid, currency, timezone }: { id: string; label: string; /** Lo que falta pagar. */ amount: number; /** Lo ya abonado. */ paid: number; currency: string; timezone: string }) {
+export function PayableActions({ id, label, amount, paid, currency, timezone, payOnly = false }: { /** Sin el botón de borrar. */ payOnly?: boolean; id: string; label: string; /** Lo que falta pagar. */ amount: number; /** Lo ya abonado. */ paid: number; currency: string; timezone: string }) {
   const [pending, startTransition] = React.useTransition()
   const [open, setOpen] = React.useState(false)
   const [value, setValue] = React.useState(amount)
@@ -169,6 +169,7 @@ export function PayableActions({ id, label, amount, paid, currency, timezone }: 
           </Button>
         </form>
       </AppModal>
+      {payOnly ? null : (
       <Button
         size="icon-sm"
         variant="ghost"
@@ -186,6 +187,7 @@ export function PayableActions({ id, label, amount, paid, currency, timezone }: 
       >
         <Trash2 />
       </Button>
+      )}
     </div>
   )
 }

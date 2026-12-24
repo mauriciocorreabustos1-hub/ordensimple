@@ -57,19 +57,20 @@ export async function deleteCustomer(id: string): Promise<ActionResult> {
   try {
     assertCan(ctx, "customers:manage")
     // Las ventas se conservan; solo pierden el vínculo con el cliente.
-    const customer = await db.customer.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { name: true } })
+    const customer = await db.customer.findFirst({ where: { id: parsedId.data, businessId: ctx.businessId }, select: { name: true, loyaltyCard: { select: { balance: true } } } })
     if (!customer) return { ok: false, message: "Cliente no encontrado." }
-    // Con él se borran sus abonos (plata que entró) y su cuenta de fiado: aunque esté al día, solo quien puede borrar ventas.
+    // Con él se borran sus abonos (plata que entró), su cuenta de fiado y su tarjeta de fidelidad: aunque esté al día, solo quien puede borrar ventas.
     const [debt, payments] = await Promise.all([
       getCustomerBalance(ctx.businessId, parsedId.data),
       db.customerPayment.aggregate({ where: { businessId: ctx.businessId, customerId: parsedId.data }, _sum: { amount: true } }),
     ])
     const paid = payments._sum.amount ?? 0
     // La condición va en el mismo borrado, por si le anotan un fiado o un abono justo ahora.
-    const noCredit = can(ctx.role, "sales:delete") ? {} : { payments: { none: {} }, sales: { none: { paymentMethod: "FIADO" as const } } }
+    const noCredit = can(ctx.role, "sales:delete") ? {} : { payments: { none: {} }, sales: { none: { paymentMethod: "FIADO" as const } }, loyaltyCard: { is: null } }
     const { count } = await db.customer.deleteMany({ where: { id: parsedId.data, businessId: ctx.businessId, ...noCredit } })
-    if (count === 0) return { ok: false, message: `${customer.name} tiene fiado o abonos anotados. Solo el dueño o un administrador puede eliminarlo.` }
-    const lost = [debt > 0 ? `debía ${formatMoney(debt, ctx.currency)}` : "", paid > 0 ? `tenía ${formatMoney(paid, ctx.currency)} en abonos` : ""].filter(Boolean).join(" y ")
+    if (count === 0) return { ok: false, message: `${customer.name} tiene fiado, abonos o una tarjeta de fidelidad. Solo el dueño o un administrador puede eliminarlo.` }
+    const card = customer.loyaltyCard
+    const lost = [debt > 0 ? `debía ${formatMoney(debt, ctx.currency)}` : "", paid > 0 ? `tenía ${formatMoney(paid, ctx.currency)} en abonos` : "", card ? `tenía una tarjeta de fidelidad con saldo ${card.balance}` : ""].filter(Boolean).join(" y ")
     await logActivity(ctx, "contactos", `Eliminó al cliente ${customer.name}${lost ? `, que ${lost}` : ""}`)
   } catch (error) {
     return toActionError(error)

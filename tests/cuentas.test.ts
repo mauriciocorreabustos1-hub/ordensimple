@@ -190,7 +190,7 @@ describe("cuentas de un negocio", () => {
     assert.equal((await listActivity(other, null, 1)).rows.length, 0)
   })
 
-  test("un empleado no puede borrar a un cliente con fiado o abonos, aunque esté al día", async () => {
+  test("un empleado no puede borrar a un cliente con fiado, abonos o tarjeta de fidelidad, aunque esté al día", async () => {
     const [sales, contacts] = [await import("@/server/actions/sales"), await import("@/server/actions/contacts")]
     ok(await sales.createQuickSale({ amount: 7000, date: today, paymentMethod: "FIADO", customerName: "Rosa" }))
     const rosa = await db.customer.findFirstOrThrow({ where: { businessId: id, name: "Rosa" } })
@@ -202,9 +202,14 @@ describe("cuentas de un negocio", () => {
     assert.equal(await db.customerPayment.count({ where: { customerId: rosa.id } }), 1)
     await db.customerPayment.updateMany({ where: { customerId: rosa.id }, data: { amount: 2000 } })
     ok(await contacts.deleteCustomer(free.id))
+    const loyal = await db.customer.create({ data: { businessId: id, name: "Luis", loyaltyCard: { create: { businessId: id, token: `t-${tag}`, balance: 9 } } } })
+    assert.equal((await contacts.deleteCustomer(loyal.id)).ok, false)
+    assert.equal(await db.loyaltyCard.count({ where: { customerId: loyal.id } }), 1)
     await as()
     ok(await contacts.deleteCustomer(rosa.id))
     assert.equal((await log())[0], "Eliminó al cliente Rosa, que debía $5.000 y tenía $2.000 en abonos")
+    ok(await contacts.deleteCustomer(loyal.id))
+    assert.equal((await log())[0], "Eliminó al cliente Luis, que tenía una tarjeta de fidelidad con saldo 9")
   })
 
   test("el precio por mayor y los precios aplicados a las variantes quedan en el historial", async () => {

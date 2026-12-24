@@ -85,7 +85,7 @@ export default async function CustomerDetailPage({ params }: PageProps<"/dashboa
             <CustomerDialog id={c.id} initial={{ name: c.name, phone: c.phone ?? "", email: c.email ?? "", notes: c.notes ?? "", wholesale: c.wholesale }} />
             <ConfirmDelete
               title="¿Eliminar este cliente?"
-              description="Sus compras se mantienen en tu historial de ventas, pero sin el nombre del cliente. Su cuenta de fiado y sus abonos se borran."
+              description="Sus compras se mantienen en tu historial de ventas, pero sin el nombre del cliente. Su cuenta de fiado, sus abonos y su tarjeta de fidelidad se borran."
               onConfirm={deleteCustomer.bind(null, c.id)}
               redirectTo="/dashboard/clientes"
             />

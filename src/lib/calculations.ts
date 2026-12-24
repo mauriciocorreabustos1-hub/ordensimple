@@ -122,7 +122,7 @@ export function businessHealth(input: {
     return {
       status: "warning",
       title: "Hay cosas que revisar",
-      message: "Tus ventas apenas cubren tus gastos. Te queda muy poco como ganancia.",
+      message: "En los últimos 30 días tus ventas apenas superaron tus gastos.",
     }
   }
   if (change !== null && change < -0.15) {
@@ -135,6 +135,6 @@ export function businessHealth(input: {
   return {
     status: "good",
     title: "Vas bien",
-    message: "En los últimos 30 días tus ventas cubrieron tus gastos y te quedó ganancia.",
+    message: "En los últimos 30 días tus ventas superaron tus gastos.",
   }
 }

@@ -459,3 +459,14 @@ body:has([data-foco]) [data-app-chrome] {
 [data-sonner-toaster] {
   pointer-events: auto;
 }
+
+/* Modo privado (inicio y OrdenRadar): los montos se difuminan hasta que la persona los vuelve a mostrar. */
+html[data-privado] [data-private] :is(.tabular, .recharts-cartesian-axis-tick-value, .recharts-tooltip-wrapper, [data-amount]) {
+  filter: blur(0.45em);
+  user-select: none;
+}
+@media print {
+  html[data-privado] [data-private] :is(.tabular, .recharts-cartesian-axis-tick-value, [data-amount]) {
+    filter: none;
+  }
+}

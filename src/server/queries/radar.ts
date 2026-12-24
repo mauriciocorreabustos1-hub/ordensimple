@@ -6,6 +6,7 @@ import { addDays, startOfDay, startOfMonth, toDateKey, zonedParts } from "@/lib/
 import { FORECAST_WEEKS, forecastMonth, type DaySales } from "@/lib/forecast"
 import { canUseFeature } from "@/lib/plans"
 import { budgetAlert, cashRiskAlert, debtAlert, expiryAlert, fixedPendingAlert, idleStockAlerts, lossAlert, marginAlerts, payableAlerts, salesDropAlert, sortAlerts, stockAlerts, type RadarAlert } from "@/lib/radar"
+import { getCashOnHand } from "@/server/queries/cashflow"
 import { getMoneySummary } from "@/server/queries/money"
 import { demandSince } from "@/server/queries/stock-demand"
 import { seriesBetween, totalsBetween } from "@/server/queries/aggregates"
@@ -43,7 +44,8 @@ export async function getForecast(businessId: string, timezone: string, now = ne
   const sales = forecastMonth(history, month.sales, { weekday: weekdayOf(now), sales: todayTotals.sales }, daysAfterToday)
   // Los gastos no siguen los días de la semana (arriendo, sueldos): se espera, al menos, lo del mes pasado si fue un mes completo.
   const expenses = previous.expenses > 0 && first.date <= prevStart ? Math.max(month.expenses, previous.expenses) : null
-  return { sales, expenses, month, previous, daysAfterToday }
+  // Si el negocio empezó a anotar a mitad del mes pasado, ese mes no sirve para comparar.
+  return { sales, expenses, month, previous, daysAfterToday, previousComplete: first.date < addDays(prevStart, 1, timezone) }
 }
 
 export type MonthForecast = NonNullable<Awaited<ReturnType<typeof getForecast>>>
@@ -60,7 +62,7 @@ export async function getRadar(
   const today = startOfDay(now, timezone)
   const weekAgo = addDays(today, -7, timezone)
   const fiveWeeksAgo = addDays(today, -35, timezone)
-  const [products, { demand }, debtors, payables, lastWeek, week, weeks, firstSale, forecast, fixed, budgets] = await Promise.all([
+  const [products, { demand }, debtors, payables, lastWeek, week, weeks, firstSale, forecast, fixed, budgets, onHand] = await Promise.all([
     db.product.findMany({
       where: { businessId, active: true },
       select: { id: true, name: true, stock: true, minStock: true, trackStock: true, isService: true, price: true, cost: true, saleUnit: true, createdAt: true, expiresAt: true, lots: OPEN_LOTS },
@@ -75,6 +77,9 @@ export async function getRadar(
     pro ? getForecast(businessId, timezone, now) : Promise.resolve(null),
     fixedDueBefore(businessId, addDays(today, 8, timezone), timezone),
     db.expenseCategory.findMany({ where: { businessId, monthlyBudget: { gt: 0 } }, select: { id: true, name: true, monthlyBudget: true } }),
+    canUseFeature(plan, "balance")
+      ? db.businessSettings.findUnique({ where: { businessId }, select: { openingCash: true, openingCashAt: true } }).then((s) => (s ? getCashOnHand(businessId, s) : null))
+      : Promise.resolve(null),
   ])
   const nextMonth = startOfMonth(now, timezone, 1)
   const spent = budgets.length ? new Map((await expensesByCategory(businessId, startOfMonth(now, timezone), nextMonth)).map((c) => [c.id, c.total])) : new Map<string, number>()
@@ -90,7 +95,7 @@ export async function getRadar(
       currency,
     ),
     ...payableAlerts(payables.filter((p) => p.dueDate < today).map(toPay), payables.filter((p) => p.dueDate >= today && p.dueDate < addDays(today, 4, timezone)).map(toPay), currency),
-    lastWeek ? cashRiskAlert([...payables, ...fixed].reduce((s, p) => s + p.amount, 0), lastWeek.collected, currency) : null,
+    lastWeek ? cashRiskAlert([...payables, ...fixed].reduce((s, p) => s + p.amount, 0), lastWeek.collected, currency, onHand) : null,
     ...idleStockAlerts(
       goods.filter((p) => p.trackStock && !p.isService).map((p) => ({ ...p, age: Math.floor((now.getTime() - p.createdAt.getTime()) / DAY) })),
       currency,

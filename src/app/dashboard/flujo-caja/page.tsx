@@ -50,7 +50,7 @@ export default async function CashFlowPage({ searchParams }: PageProps<"/dashboa
   const to = startOfMonth(from, ctx.timezone, 1)
   const [flow, outlook, bank] = await Promise.all([
     getCashFlow(ctx.businessId, from, to, ctx.timezone),
-    plus && isCurrent ? getCashOutlook(ctx.businessId, ctx.timezone) : Promise.resolve(null),
+    plus && isCurrent ? getCashOutlook(ctx, now) : Promise.resolve(null),
     getReconciliation(ctx.businessId, from, to),
   ])
   const money = (n: number) => formatMoney(n, ctx.currency)

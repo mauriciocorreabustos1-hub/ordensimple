@@ -130,15 +130,17 @@ export function idleStockAlerts(items: IdleItem[], currency: string): RadarAlert
 }
 
 /** Lo que vence en 7 días contra lo que se cobró en los últimos 7: si no alcanza, conviene saberlo antes. */
-export function cashRiskAlert(due: number, collected: number, currency: string): RadarAlert | null {
-  if (due <= 0 || due <= collected) return null
+export function cashRiskAlert(due: number, collected: number, currency: string, onHand: number | null = null): RadarAlert | null {
+  // Con la plata declarada en Balance se sabe si de verdad falta; sin ella, solo se compara con lo cobrado.
+  const short = due - collected - Math.max(0, onHand ?? 0)
+  if (due <= 0 || short <= 0) return null
   return {
     id: "caja-corta",
     kind: "pagos",
     level: "urgente",
     title: `Esta semana tienes que pagar ${formatMoney(due, currency)}`,
-    detail: `En los últimos 7 días cobraste ${formatMoney(collected, currency)}: con una semana igual te faltarían ${formatMoney(due - collected, currency)}, sin contar lo que ya tienes guardado. Cobra lo que te deben o pide más plazo.`,
-    amount: due - collected,
+    detail: `En los últimos 7 días cobraste ${formatMoney(collected, currency)}: con una semana igual te faltarían ${formatMoney(short, currency)}, ${onHand === null ? "sin contar lo que ya tienes guardado" : `contando los ${formatMoney(Math.max(0, onHand), currency)} que tienes en caja y banco`}. Cobra lo que te deben o pide más plazo.`,
+    amount: short,
     href: "/dashboard/flujo-caja",
     action: "Ver flujo de caja",
   }
@@ -309,7 +311,10 @@ export function expiryAlert(items: { name: string; days: number; value: number }
   }
 }
 
-/** Lo urgente primero y, dentro de cada nivel, donde hay más plata en juego. */
+/** Lo que toca la caja: pagos por hacer y plata por cobrar. */
+const LIQUIDITY = new Set<RadarAlert["kind"]>(["pagos", "fiado"])
+
+/** Lo urgente primero; dentro de cada nivel, lo que toca la caja (pagos y fiado) y después donde hay más plata en juego. */
 export function sortAlerts(alerts: (RadarAlert | null)[]) {
-  return alerts.filter((a): a is RadarAlert => a !== null).sort((a, b) => Number(b.level === "urgente") - Number(a.level === "urgente") || b.amount - a.amount)
+  return alerts.filter((a): a is RadarAlert => a !== null).sort((a, b) => Number(b.level === "urgente") - Number(a.level === "urgente") || Number(LIQUIDITY.has(b.kind)) - Number(LIQUIDITY.has(a.kind)) || b.amount - a.amount)
 }

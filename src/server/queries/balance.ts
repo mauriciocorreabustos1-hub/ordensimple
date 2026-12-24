@@ -2,6 +2,7 @@ import "server-only"
 import { db } from "@/lib/db"
 import { formatDate, startOfMonth, toMonthKey, zonedParts } from "@/lib/dates"
 import { ppmAmount, vatInfo } from "@/lib/vat"
+import { getCashOnHand } from "@/server/queries/cashflow"
 import { getDebtors } from "@/server/queries/fiado"
 import { getInventory } from "@/server/queries/inventory"
 import { getYearSummary } from "@/server/queries/results"
@@ -21,37 +22,21 @@ export async function getBalance(ctx: BusinessContext, now = new Date()) {
   const chargesVat = Boolean(vat && s.chargesVat)
   const since = s.openingCashAt ?? null
 
-  const [inventory, debtors, payables, loans, year, cashIn, abonos, cashOut, withdrawalsOut, monthWithdrawals, recentWithdrawals, history, depositsIn] =
+  const [inventory, debtors, payables, loans, year, cash, monthWithdrawals, recentWithdrawals, history] =
     await Promise.all([
       getInventory(businessId, timezone, now),
       getDebtors(businessId),
       db.payable.aggregate({ where: { businessId, paidAt: null }, _sum: { amount: true, paidAmount: true }, _count: true }),
       db.loan.findMany({ where: { businessId }, orderBy: { createdAt: "asc" } }),
       getYearSummary(businessId, today.year, today.month, timezone, chargesVat ? vat!.rate : null),
-      // Lo que se anotó después de declarar la plata (la cifra declarada ya incluye todo lo anterior).
-      since ? db.sale.aggregate({ where: { businessId, createdAt: { gte: since }, paymentMethod: { not: "FIADO" } }, _sum: { total: true } }) : null,
-      since ? db.customerPayment.aggregate({ where: { businessId, createdAt: { gte: since } }, _sum: { amount: true } }) : null,
-      since ? db.expense.aggregate({ where: { businessId, createdAt: { gte: since } }, _sum: { amount: true } }) : null,
-      since ? db.ownerWithdrawal.aggregate({ where: { businessId, createdAt: { gte: since }, kind: "MONEY" }, _sum: { amount: true } }) : null,
+      getCashOnHand(businessId, s),
       db.ownerWithdrawal.findMany({ where: { businessId, date: { gte: monthStart } }, orderBy: { date: "desc" } }),
       db.$queryRaw<{ month: string; total: bigint }[]>`
         SELECT to_char(("date" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM') AS month, SUM("amount") AS total
         FROM "owner_withdrawal" WHERE "businessId" = ${businessId} AND "date" >= ${startOfMonth(now, timezone, -5)} AND "kind" <> 'DEPOSIT'
         GROUP BY month ORDER BY month`,
       db.balanceSnapshot.findMany({ where: { businessId }, orderBy: { month: "desc" }, take: 12 }),
-      since ? db.ownerWithdrawal.aggregate({ where: { businessId, createdAt: { gte: since }, kind: "DEPOSIT" }, _sum: { amount: true } }) : null,
     ])
-
-  // Plata en caja y banco: lo declarado + lo que entró − lo que salió desde ese momento.
-  const cash =
-    s.openingCash === null || s.openingCash === undefined
-      ? null
-      : s.openingCash +
-        (cashIn?._sum.total ?? 0) +
-        (abonos?._sum.amount ?? 0) +
-        (depositsIn?._sum.amount ?? 0) -
-        (cashOut?._sum.amount ?? 0) -
-        (withdrawalsOut?._sum.amount ?? 0)
 
   const row = year.rows[today.month - 1]
   const ppm = chargesVat && ctx.business.country === "CL" ? ppmAmount(row.s.netSales, s.ppmRate) : 0

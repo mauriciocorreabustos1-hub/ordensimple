@@ -8,25 +8,22 @@ import {
   Globe,
   Crown,
   Landmark,
-  NotebookPen,
-  PiggyBank,
   Radar,
   Receipt,
   ShoppingBag,
-  TrendingDown,
   type LucideIcon,
 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { InstallCard } from "@/components/app/install-app"
-import { StatCard, ChangeBadge, DiffBadge, STAT_GROUP } from "@/components/app/stat-card"
+import { StatCard, STAT_GROUP } from "@/components/app/stat-card"
 import { MonthReceipt } from "@/components/dashboard/month-receipt"
 import { HealthCard } from "@/components/dashboard/health-card"
 import { QuickButtons } from "@/components/dashboard/quick-buttons"
 import { TodayPanel } from "@/components/dashboard/today-panel"
 import { SalesExpensesChart } from "@/components/dashboard/sales-expenses-chart"
 import { WelcomeToast } from "@/components/dashboard/welcome-toast"
-import { businessHealth, percentChange } from "@/lib/calculations"
-import { formatMoney, referenceAmount } from "@/lib/currency"
+import { businessHealth, salesForGoal } from "@/lib/calculations"
+import { formatMoney } from "@/lib/currency"
 import { MoneyStrip } from "@/components/dashboard/money-strip"
 import { previousPeriod } from "@/lib/period"
 import { getMoneySummary } from "@/server/queries/money"
@@ -34,12 +31,19 @@ import { parseRange } from "@/server/queries/records"
 import { formatDate, formatTime, greeting, monthName, zonedParts } from "@/lib/dates"
 import { daysUntil, formatDueDate, ppmAmount, vatDueDate, vatInfo } from "@/lib/vat"
 import { getDashboardData } from "@/server/queries/dashboard"
+import { roundForecast } from "@/lib/forecast"
 import { getInsights } from "@/server/queries/insights"
-import { getDebtors } from "@/server/queries/fiado"
-import { getYearSummary } from "@/server/queries/results"
+import { getDebtors, getOverdueDebtors } from "@/server/queries/fiado"
+import { getIncomeStatement, getYearSummary } from "@/server/queries/results"
 import { payablesDueBefore } from "@/server/queries/payables"
 import { getRadar } from "@/server/queries/radar"
-import { addDays, startOfDay, startOfMonth } from "@/lib/dates"
+import { addDays, startOfDay, startOfMonth, toMonthKey } from "@/lib/dates"
+import { getCashForecast, getCashOnHand, getCashOutlook } from "@/server/queries/cashflow"
+import { getBranchComparison } from "@/server/queries/branches"
+import { PrivateText } from "@/components/app/private-text"
+import { BranchesWidget, CashForecastWidget, GoalWidget, LiquidityStrip, UpcomingPayments } from "@/components/dashboard/plan-widgets"
+import { CustomizeDashboard, PrivacyToggle } from "@/components/dashboard/dashboard-controls"
+import type { DashboardWidget } from "@/lib/dashboard-widgets"
 import { MyGoalCard } from "@/components/dashboard/my-goal-card"
 import { businessProfile, isServiceBusiness } from "@/lib/business-kind"
 import { commissionOf, salesByMember } from "@/server/queries/team"
@@ -76,7 +80,12 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const showAgenda =
     canUseFeature(ctx.business.plan, "agenda") &&
     (isServiceBusiness(ctx.business.type) || (await db.product.count({ where: { businessId: ctx.businessId, isService: true } })) > 0)
-  const [data, insights, debts, year, payables, webOrders, mine, agendaToday, radar] = await Promise.all([
+  // Las secciones escondidas tampoco se calculan.
+  const hidden = new Set(ctx.member.hiddenWidgets)
+  const show = (id: DashboardWidget) => !hidden.has(id)
+  const canCash = showMoneyBox && canUseFeature(ctx.business.plan, "cashflowPlus")
+  const showCash = canCash && show("caja")
+  const [data, insights, debts, year, payables, webOrders, mine, agendaToday, radar, goal, cash, outlook, overdue, branches, firstSale] = await Promise.all([
     getDashboardData(ctx.businessId, ctx.timezone, now),
     showTips ? getInsights(ctx.businessId, ctx.timezone, ctx.currency, now) : Promise.resolve([]),
     showFiado ? getDebtors(ctx.businessId) : Promise.resolve(null),
@@ -104,9 +113,18 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     showFinances
       ? getRadar({ businessId: ctx.businessId, timezone: ctx.timezone, currency: ctx.currency, plan: ctx.business.plan, fiadoDays: ctx.settings.fiadoDays }, now)
       : Promise.resolve(null),
+    showFinances && !ctx.settings.easyMode
+      ? db.goal.findUnique({ where: { businessId_month: { businessId: ctx.businessId, month: toMonthKey(now, ctx.timezone) } }, select: { targetProfit: true, marginPct: true, fixedCosts: true } })
+      : Promise.resolve(null),
+    showCash ? getCashOnHand(ctx.businessId, ctx.settings) : Promise.resolve(null),
+    showCash ? getCashOutlook(ctx, now) : Promise.resolve(null),
+    showCash ? getOverdueDebtors(ctx.businessId, ctx.settings.fiadoDays, now) : Promise.resolve([]),
+    showFinances && !ctx.settings.easyMode ? getBranchComparison(ctx.user.id, now) : Promise.resolve(null),
+    showFinances ? db.sale.findFirst({ where: { businessId: ctx.businessId }, orderBy: { date: "asc" }, select: { date: true } }) : Promise.resolve(null),
   ])
+  const cashForecast = outlook ? await getCashForecast(ctx, outlook, cash, now) : null
   // Los pagos a proveedores ya tienen su línea en el mismo recuadro; y lo que dice el radar no se repite en los consejos.
-  const radarAlerts = (radar?.alerts ?? []).filter((a) => a.kind !== "pagos" || !payables.length)
+  const radarAlerts = (radar?.alerts ?? []).filter((a) => a.kind !== "pagos" || a.id === "caja-corta" || !payables.length)
   const kinds = new Set(radarAlerts.map((a) => a.kind))
   const tips = insights.filter((i) => !((i.id === "sales-down" && kinds.has("ventas")) || (i.id === "low-margin" && kinds.has("margen")) || (i.id === "reorder" && kinds.has("stock"))))
   // Agenda de hoy (negocios de servicios): cuántas citas quedan y cuál es la próxima.
@@ -162,8 +180,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       <ChevronRight className="size-5 text-muted-foreground" />
     </Link>
   ) : null
-  const payablesTotal = payables.reduce((sum, p) => sum + p.amount, 0)
-  const overduePayables = payables.filter((p) => p.dueDate < startOfDay(now, ctx.timezone)).length
+  const latePayables = payables.filter((p) => p.dueDate < startOfDay(now, ctx.timezone))
+  const overduePayables = latePayables.length
+  const payablesTotal = (overduePayables ? latePayables : payables).reduce((sum, p) => sum + p.amount, 0)
+  // Si el radar ya avisa que esta semana no alcanza, aquí solo se agrega lo atrasado.
+  const showPayablesLine = overduePayables > 0 || (payables.length > 0 && !radarAlerts.some((a) => a.id === "caja-corta"))
   const thisMonth = year?.rows[today.month - 1] ?? null
   const vatDue = vatDueDate(today.year, today.month, ctx.settings.vatDueDay, ctx.timezone, ctx.business.country)
   // En Chile el F29 junta el IVA, el PPM y la retención de las boletas de honorarios.
@@ -182,8 +203,12 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const before = previousPeriod(range.from, range.to, ctx.timezone, now)
   const vatRate = chargesVat ? vat!.rate : null
   const strip = showMoneyBox ? await Promise.all([getMoneySummary(ctx.businessId, range.from, range.to, vatRate, showResults), getMoneySummary(ctx.businessId, before.from, before.to, vatRate, showResults)]) : null
+  // La cuenta del mes, de lo vendido a la utilidad, hasta hoy (con la misma regla que Resultados).
+  const statement = showResults ? (await getIncomeStatement(ctx.businessId, startOfMonth(now, ctx.timezone), addDays(startOfDay(now, ctx.timezone), 1, ctx.timezone), vatRate)).statement : null
   const shortDay = (d: Date) => formatDate(d, ctx.timezone, { day: "numeric", month: "short" })
   const beforeLast = new Date(before.to.getTime() - 1)
+  // Si la primera venta es posterior al inicio del período anterior, ese período está incompleto y el % engañaría.
+  const partialSince = firstSale && firstSale.date >= addDays(before.from, 1, ctx.timezone) && firstSale.date < range.from ? shortDay(firstSale.date) : null
   const compareLabel = shortDay(before.from) === shortDay(beforeLast) ? `que el ${shortDay(before.from)}` : `que del ${shortDay(before.from)} al ${shortDay(beforeLast)}`
   // Primeros pasos: para el dueño o administrador, hasta que el negocio quede andando.
   const counts = showFinances
@@ -256,9 +281,45 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
 
   const daysWithoutSales = data.lastSaleAt ? Math.floor((now.getTime() - data.lastSaleAt.getTime()) / 86_400_000) : null
 
-  const ref = referenceAmount(ctx.currency)
-  const monthMargin = data.month.sales > 0 ? data.month.profit / data.month.sales : null
   const currentMonth = monthName(now, ctx.timezone)
+  // Las secciones que su plan y su modo de uso permiten elegir.
+  const available = (
+    [
+      ["atender", true],
+      ["caja", canCash],
+      ["dinero", Boolean(strip)],
+      ["cuenta", !easy],
+      ["meta", !easy],
+      ["impuestos", Boolean(chargesVat && thisMonth)],
+      ["sucursales", Boolean(branches)],
+      ["consejos", showTips],
+      ["graficos", !easy],
+    ] as [DashboardWidget, boolean][]
+  )
+    .filter(([, on]) => on)
+    .map(([id]) => id)
+  const goalSales = goal ? salesForGoal(goal.targetProfit, goal.fixedCosts ?? 0, goal.marginPct ?? 30) : null
+  const daysLeftInMonth = Math.max(1, Math.round((nextMonth.getTime() - startOfDay(now, ctx.timezone).getTime()) / 86_400_000))
+  const monthForecast = radar?.forecast?.sales ? roundForecast(radar.forecast.sales.total) : null
+
+  const taxCard =
+    chargesVat && thisMonth && show("impuestos") ? (
+        <LinkCard
+          href="/dashboard/resultados"
+          icon={Landmark}
+          label={ppm > 0 || withholding > 0 ? "F29 acumulado (aprox.)" : `${vat!.label} acumulado (aprox.)`}
+          value={money(f29)}
+          tone="text-primary"
+          hint={
+            f29 > 0
+              ? `${ppm > 0 || withholding > 0 ? `${vat!.label} ${money(thisMonth.vatToPay)}${ppm > 0 ? ` + PPM ${money(ppm)}` : ""}${withholding > 0 ? ` + retención ${money(withholding)}` : ""}; ` : ""}vence el ${formatDueDate(vatDue, ctx.timezone)}, faltan ${vatDaysLeft} días`
+              : thisMonth.carryOut > 0
+                ? `Por ahora no te toca pagar: tienes ${money(thisMonth.carryOut)} a favor`
+                : "Este mes, por ahora, no te toca pagar"
+          }
+        />
+    ) : null
+  const side = show("meta") || Boolean(taxCard)
 
   if (!showFinances) {
     return (
@@ -311,11 +372,12 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   }
 
   return (
-    <div className="space-y-6" data-enter>
+    <div className="space-y-6" data-enter data-private>
       <Suspense>
         <WelcomeToast />
       </Suspense>
 
+      <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="space-y-1">
         <p className="text-sm text-muted-foreground">
           {greeting(now, ctx.timezone)}, {ctx.user.name.split(" ")[0]}
@@ -332,19 +394,28 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
           <span className="min-w-0">{ctx.business.name}</span>
         </h1>
       </div>
+        <div className="flex gap-2">
+          <PrivacyToggle />
+          <CustomizeDashboard hidden={available.filter((id) => hidden.has(id))} available={available} />
+        </div>
+      </div>
 
       <TodayPanel
-        resultLabel={data.today.profit >= 0 ? "Hoy te quedó (aprox.)" : "Hoy perdiste (aprox.)"}
-        result={money(Math.abs(data.today.profit))}
+        resultLabel={"Hoy, ventas menos gastos"}
+        result={money(data.today.profit)}
         sales={money(data.today.sales)}
         salesNote={data.today.salesCount === 1 ? "1 venta" : `${data.today.salesCount} ventas`}
         expenses={money(data.today.expenses)}
-        empty={!data.today.sales && !data.today.expenses ? "Todavía no anotas ventas ni gastos. Cuando registres una venta, aquí verás cuánto te va quedando." : null}
+        empty={!data.today.sales && !data.today.expenses ? "Todavía no anotas ventas ni gastos. Cuando registres una venta, aquí verás tus ventas menos tus gastos del día." : null}
       />
 
-      {/* Cómo va el negocio y lo que hay que atender, juntos en un solo recuadro. */}
+      {/* Cómo va el negocio y lo que hay que atender, juntos en un solo recuadro, del más urgente al menos. */}
+      {show("atender") ? (
       <div className="divide-y overflow-hidden rounded-xl border bg-card">
-        <HealthCard health={health} className="rounded-none border-x-0 border-t-0 bg-transparent last:border-b-0" />
+        {/* "Vas bien" sobre un aviso urgente se contradice: ahí mandan los avisos. */}
+        {health.status !== "good" || !(overduePayables || radarAlerts.some((a) => a.level === "urgente")) ? (
+          <HealthCard health={health} className="rounded-none border-x-0 border-t-0 bg-transparent last:border-b-0" />
+        ) : null}
         {daysWithoutSales !== null && daysWithoutSales >= 3 ? (
           <div className="flex items-center gap-2.5 px-4 py-3 text-sm">
             <CalendarClock className="size-4 shrink-0 text-warning" />
@@ -356,12 +427,12 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         {radarAlerts.slice(0, 3).map((a) => (
           <Link key={a.id} href={a.href} className={`flex items-center gap-2.5 px-4 py-3 text-sm transition-colors hover:bg-accent/40 ${a.level === "urgente" ? "bg-danger/5" : ""}`}>
             <Radar className={`size-4 shrink-0 ${a.level === "urgente" ? "text-danger" : "text-warning"}`} />
-            <span className="min-w-0 flex-1 font-medium text-pretty">{a.title}</span>
+            <span className="min-w-0 flex-1 font-medium text-pretty"><PrivateText>{a.title}</PrivateText></span>
             <span className="shrink-0 text-primary max-sm:hidden">{a.action}</span>
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
           </Link>
         ))}
-        {payables.length ? (
+        {showPayablesLine ? (
           <Link
             href="/dashboard/proveedores#pagos"
             className={`flex items-center gap-2.5 px-4 py-3 text-sm transition-colors hover:bg-accent/40 ${overduePayables ? "bg-danger/5" : ""}`}
@@ -382,8 +453,22 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
           </Link>
         ) : null}
       </div>
+      ) : null}
 
-      {strip ? (
+      {outlook ? (
+        <section aria-labelledby="caja" className="space-y-3">
+          <h2 id="caja" className="font-display text-lg font-semibold tracking-tight">
+            Tu caja y lo que viene
+          </h2>
+          <LiquidityStrip cash={cash} outlook={outlook} overdue={{ total: overdue.reduce((sum, d) => sum + d.balance, 0), count: overdue.length }} fiadoDays={ctx.settings.fiadoDays} money={money} />
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <UpcomingPayments payments={outlook.payables} now={now} timezone={ctx.timezone} money={money} />
+            <CashForecastWidget forecast={cashForecast} timezone={ctx.timezone} money={money} />
+          </div>
+        </section>
+      ) : null}
+
+      {strip && show("dinero") ? (
         <MoneyStrip
           current={strip[0]}
           previous={strip[1]}
@@ -396,6 +481,9 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
           results={showResults}
           planHref="/dashboard/plan"
           limited={limited}
+          vatLabel={chargesVat ? vat!.label : null}
+          receivables={debts && !outlook ? { total: debts.total, count: debts.count } : null}
+          partialSince={partialSince}
         />
       ) : null}
 
@@ -424,105 +512,66 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         {webOrdersBanner}
         {goalCard}
 
-      {/* Lo que te deben, la utilidad y el impuesto: como fichas de archivador, cada una con su pestaña. */}
-      {(() => {
-        const hasCuentas = Boolean(debts || thisMonth)
-        const cuentas = hasCuentas ? (
-          <section aria-labelledby="cuentas" className="space-y-3">
-            <h2 id="cuentas" className="font-display text-lg font-semibold tracking-tight">
-              Tus cuentas de {currentMonth}
-            </h2>
-            <div className={easy ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-3" : "grid gap-4 sm:grid-cols-2 lg:grid-cols-1"}>
-      {debts ? (
-        <LinkCard
-          href="/dashboard/clientes?segmento=deben"
-          icon={NotebookPen}
-          label="Te deben (fiado)"
-          value={money(debts.total)}
-          tone="text-warning"
-          hint={
-            debts.count === 0
-              ? "Nadie te debe"
-              : debts.count === 1
-                ? "1 cliente con deuda · ver quién"
-                : `${debts.count} clientes con deuda · ver quiénes`
-          }
-        />
-      ) : null}
-      {thisMonth ? (
-        <LinkCard
-          href="/dashboard/resultados"
-          icon={thisMonth.s.profit >= 0 ? PiggyBank : TrendingDown}
-          label={thisMonth.s.profit >= 0 ? "Utilidad del mes" : "Pérdida del mes"}
-          value={money(Math.abs(thisMonth.s.profit))}
-          tone={thisMonth.s.profit >= 0 ? "text-success" : "text-danger"}
-          hint={`Descontando lo que te costó lo vendido${chargesVat ? ` y sin ${vat!.label}` : ""} · ver estado de resultados`}
-        />
-      ) : null}
-      {chargesVat && thisMonth ? (
-        <LinkCard
-          href="/dashboard/resultados"
-          icon={Landmark}
-          label={ppm > 0 || withholding > 0 ? "F29 a pagar (aprox.)" : `${vat!.label} a pagar (aprox.)`}
-          value={money(f29)}
-          tone="text-primary"
-          hint={
-            f29 > 0
-              ? `${ppm > 0 || withholding > 0 ? `${vat!.label} ${money(thisMonth.vatToPay)}${ppm > 0 ? ` + PPM ${money(ppm)}` : ""}${withholding > 0 ? ` + retención ${money(withholding)}` : ""} · ` : ""}Vence el ${formatDueDate(vatDue, ctx.timezone)} · faltan ${vatDaysLeft} días`
-              : thisMonth.carryOut > 0
-                ? `Por ahora no te toca pagar: tienes ${money(thisMonth.carryOut)} a favor`
-                : "Este mes, por ahora, no te toca pagar"
-          }
-        />
-      ) : null}
-            </div>
-          </section>
-        ) : null
-        if (easy) return cuentas
-        return (
-          <div className={`grid items-start gap-x-8 gap-y-8 ${hasCuentas ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,21rem)]" : ""}`}>
+      {/* La boleta del mes explica la utilidad renglón por renglón; al lado, la meta y el impuesto. */}
+      {!easy && (show("cuenta") || side) ? (
+        <div className={`grid items-start gap-8 ${show("cuenta") && side ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,21rem)]" : ""}`}>
+          {show("cuenta") ? (
             <MonthReceipt
               title={`La cuenta de ${currentMonth}`}
-              subtitle={`${ctx.business.name} · del 1 al ${today.day}`}
-              positive={data.month.profit >= 0}
+              subtitle={`${ctx.business.name}, del 1 al ${today.day}`}
+              positive={(statement?.profit ?? data.month.profit) >= 0}
               empty={!data.month.sales && !data.month.expenses ? "Este mes todavía no hay ventas ni gastos anotados. Cuando registres el primero, aquí verás la cuenta." : null}
-              lines={[
-                {
-                  label: "Vendiste",
-                  value: money(data.month.sales),
-                  note: <ChangeBadge change={percentChange(data.month.sales, data.prevMonth.sales)} label="vs. mismas fechas del mes pasado" />,
-                },
-                {
-                  label: "Gastaste",
-                  value: money(data.month.expenses),
-                  minus: true,
-                  note: (
-                    <ChangeBadge change={percentChange(data.month.expenses, data.prevMonth.expenses)} label="vs. mismas fechas del mes pasado" invert />
-                  ),
-                },
-              ]}
-              result={{
-                label: data.month.profit >= 0 ? "Te quedó" : "Perdiste",
-                value: money(Math.abs(data.month.profit)),
-                note: <DiffBadge current={data.month.profit} previous={data.prevMonth.profit} money={money} label="vs. mismas fechas del mes pasado" />,
-              }}
+              lines={
+                statement
+                  ? [
+                      { label: "Vendiste", value: money(statement.sales) },
+                      ...(statement.salesVat ? [{ label: `${vat!.label} de tus ventas`, value: money(statement.salesVat), minus: true }] : []),
+                      ...(statement.costOfSales ? [{ label: "Costo de lo vendido", value: money(statement.costOfSales), minus: true }] : []),
+                      ...(statement.operatingExpenses ? [{ label: "Otros gastos", value: money(statement.operatingExpenses), minus: true }] : []),
+                      ...(statement.waste ? [{ label: "Merma", value: money(statement.waste), minus: true }] : []),
+                    ]
+                  : [
+                      { label: "Vendiste", value: money(data.month.sales) },
+                      { label: "Gastaste", value: money(data.month.expenses), minus: true },
+                    ]
+              }
+              result={statement ? { label: "Utilidad", value: money(statement.profit) } : { label: "Ventas menos gastos", value: money(data.month.profit) }}
               footnote={
-                (monthMargin !== null && monthMargin > 0) || thisMonth ? (
+                !data.month.sales && !data.month.expenses ? null : !statement ? (
+                  "No es tu utilidad: falta descontar el costo de la mercadería que vendiste y los impuestos."
+                ) : statement.costMethod === "none" ? (
                   <>
-                    {monthMargin !== null && monthMargin > 0
-                      ? `Por cada ${money(ref)} que vendes, unos ${money(Math.round(ref * monthMargin))} te quedan después de tus gastos. `
-                      : null}
-                    {thisMonth
-                      ? `“${data.month.profit >= 0 ? "Te quedó" : "Perdiste"}” es lo vendido menos lo gastado; la ${thisMonth.s.profit >= 0 ? "utilidad" : "pérdida"} del mes además descuenta lo que te costó la mercadería${chargesVat ? ` y el ${vat!.label}` : ""}, por eso son cifras distintas.`
-                      : null}
+                    Falta el costo de lo que vendes, así que tu utilidad real es menor.{" "}
+                    <Link href="/dashboard/productos" className="font-medium text-primary hover:underline">
+                      Anotar costos
+                    </Link>
                   </>
+                ) : statement.purchasesToInventory > 0 ? (
+                  <PrivateText>{`Compraste ${money(statement.purchasesToInventory)} en mercadería${chargesVat ? ` (sin ${vat!.label})` : ""}. No se resta aquí porque pasa a ser costo cuando la vendes.`}</PrivateText>
                 ) : null
               }
             />
-            {cuentas}
-          </div>
-        )
-      })()}
+          ) : null}
+          {side ? (
+            <div className="space-y-4">
+              {show("meta") ? (
+                <GoalWidget
+                  goal={goal && goalSales?.ok ? { targetProfit: goal.targetProfit, salesNeeded: goalSales.monthly } : null}
+                  sold={data.month.sales}
+                  forecast={monthForecast}
+                  profit={statement && statement.costMethod !== "none" ? statement.profit : null}
+                  daysLeft={daysLeftInMonth}
+                  month={currentMonth}
+                  money={money}
+                />
+              ) : null}
+              {taxCard}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {branches && show("sucursales") ? <BranchesWidget rows={branches} currentId={ctx.businessId} money={(n, c) => formatMoney(n, c)} /> : null}
 
       {easy ? (
         <p className="text-center text-sm text-muted-foreground">
@@ -533,7 +582,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         </p>
       ) : (
         <>
-          {showTips ? (
+          {showTips && show("consejos") ? (
             <div>
               <div data-reveal>
                 <InsightsCard insights={tips} limit={4} />
@@ -541,6 +590,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
             </div>
           ) : null}
 
+          {show("graficos") ? (
           <div className="grid gap-4 lg:grid-cols-2">
             <Card data-reveal>
               <CardHeader>
@@ -565,32 +615,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
               </CardContent>
             </Card>
           </div>
+          ) : null}
 
-          <section aria-labelledby="comparar" className="space-y-3">
-            <h2 id="comparar" className="font-display text-lg font-semibold tracking-tight">
-              Comparaciones
-            </h2>
-            <div className={`grid gap-3 sm:grid-cols-2 ${STAT_GROUP}`}>
-              <ComparisonCard
-                title="Esta semana vs. semana pasada"
-                note="Desde el lunes hasta hoy, comparado con los mismos días de la semana pasada."
-                current={data.week.sales}
-                previous={data.prevWeek.sales}
-                currentProfit={data.week.profit}
-                previousProfit={data.prevWeek.profit}
-                money={money}
-              />
-              <ComparisonCard
-                title="Este mes vs. mes anterior"
-                note="Desde el día 1 hasta hoy, comparado con las mismas fechas del mes pasado."
-                current={data.month.sales}
-                previous={data.prevMonth.sales}
-                currentProfit={data.month.profit}
-                previousProfit={data.prevMonth.profit}
-                money={money}
-              />
-            </div>
-          </section>
         </>
       )}
     </div>
@@ -621,49 +647,12 @@ function LinkCard({
       <span className="flex flex-1 items-center gap-3 rounded-2xl rounded-tl-none border bg-card px-4 py-3.5 shadow-xs transition-colors group-hover:bg-accent">
         <span className="min-w-0 flex-1 space-y-0.5">
           <span className="tabular block text-2xl font-semibold tracking-tight">{value}</span>
-          <span className="block text-xs text-pretty text-muted-foreground">{hint}</span>
+          <span className="block text-xs text-pretty text-muted-foreground first-letter:uppercase">
+            <PrivateText>{hint}</PrivateText>
+          </span>
         </span>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
       </span>
     </Link>
-  )
-}
-
-function ComparisonCard({
-  title,
-  note,
-  current,
-  previous,
-  currentProfit,
-  previousProfit,
-  money,
-}: {
-  title: string
-  note: string
-  current: number
-  previous: number
-  currentProfit: number
-  previousProfit: number
-  money: (n: number) => string
-}) {
-  return (
-    <div data-reveal className="space-y-3 rounded-2xl border bg-card p-4 md:p-5">
-      <p className="font-medium">{title}</p>
-      <div className="flex flex-wrap gap-x-4 gap-y-3 *:min-w-fit *:flex-1">
-        <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">Ventas</p>
-          <p className="tabular text-lg font-semibold">{money(current)}</p>
-          <p className="tabular text-xs text-muted-foreground">antes: {money(previous)}</p>
-          <ChangeBadge change={percentChange(current, previous)} />
-        </div>
-        <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">Ganancia aprox.</p>
-          <p className={`tabular text-lg font-semibold ${currentProfit < 0 ? "text-danger" : ""}`}>{money(currentProfit)}</p>
-          <p className="tabular text-xs text-muted-foreground">antes: {money(previousProfit)}</p>
-          <DiffBadge current={currentProfit} previous={previousProfit} money={money} />
-        </div>
-      </div>
-      <p className="text-xs text-muted-foreground">{note}</p>
-    </div>
   )
 }

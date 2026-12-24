@@ -3,6 +3,7 @@ import { AlertTriangle, ChevronRight, Info, Lightbulb, TrendingUp } from "lucide
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import type { Insight } from "@/server/queries/insights"
 import { cn } from "@/lib/utils"
+import { PrivateText } from "@/components/app/private-text"
 
 const TONE = {
   good: { icon: TrendingUp, cls: "text-success" },
@@ -36,7 +37,7 @@ export function InsightsCard({ insights, limit }: { insights: Insight[]; limit?:
                   <span className={cn("flex h-7 w-8 shrink-0 items-center justify-center", t.cls)}>
                     <t.icon className="size-4" />
                   </span>
-                  <span className="flex-1 text-sm leading-7 text-pretty">{tip.text}</span>
+                  <span className="flex-1 text-sm leading-7 text-pretty"><PrivateText>{tip.text}</PrivateText></span>
                   {tip.href ? <ChevronRight className="mt-1.5 size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" /> : null}
                 </>
               )

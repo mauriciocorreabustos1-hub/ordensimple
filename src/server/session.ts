@@ -98,7 +98,7 @@ export async function requireBusiness() {
     user,
     role,
     /** Meta del mes y comisión de quien está usando la app (las fija el dueño en Reportes). */
-    member: { id: membership.id, monthlyGoal: membership.monthlyGoal, commissionRate: membership.commissionRate },
+    member: { id: membership.id, monthlyGoal: membership.monthlyGoal, commissionRate: membership.commissionRate, hiddenWidgets: membership.hiddenWidgets },
     business,
     settings,
     businessId: business.id,

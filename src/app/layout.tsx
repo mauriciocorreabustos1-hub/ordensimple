@@ -8,7 +8,7 @@ import "./globals.css"
 
 // Aplica el tema guardado (o el del sistema) antes de que se dibuje la página, para que no parpadee.
 // Debe coincidir con src/lib/theme.ts (misma clave y valores).
-const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("theme");var d=t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;if(d)r.classList.add("dark");r.style.colorScheme=d?"dark":"light"}catch(e){}})()`
+const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("theme");var d=t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;if(d)r.classList.add("dark");r.style.colorScheme=d?"dark":"light";if(localStorage.getItem("os-privado")==="1")r.setAttribute("data-privado","")}catch(e){}})()`
 
 // Navegadores antiguos (sin @layer, anteriores a 2022) descartan todos los estilos de Tailwind y la página se ve
 // sin formato. Solo en esos casos se carga una copia compatible (src/app/estilos-compatibles.css). Escrito en

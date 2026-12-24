@@ -28,6 +28,8 @@ export async function getMoneySummary(businessId: string, from: Date, to: Date, 
     expenses: totals.expenses,
     cashFlow: collected + ownerSum("DEPOSIT") - (paid._sum.amount ?? 0) - ownerSum("MONEY"),
     profit: income?.statement.profit ?? null,
+    /** Sin costos anotados, la utilidad sale inflada: hay que decirlo. */
+    costKnown: income ? income.statement.costMethod !== "none" || totals.sales === 0 : true,
   }
 }
 

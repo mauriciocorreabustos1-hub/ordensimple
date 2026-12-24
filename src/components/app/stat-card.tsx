@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react"
 import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react"
-import { formatPercent } from "@/lib/currency"
+import { formatNumber, formatPercent } from "@/lib/currency"
 import { cn } from "@/lib/utils"
 
 /**
@@ -110,7 +110,8 @@ export function DiffBadge({
 
 export function ChangeBadge({ change, label, invert = false }: { change: number | null; label?: string; invert?: boolean }) {
   if (change === null) {
-    return <span className="text-xs text-muted-foreground">Sin datos para comparar {label}</span>
+    // Sin la etiqueta: "Sin datos para comparar que del 1 al 20" se lee mal.
+    return <span className="text-xs text-muted-foreground">Sin datos para comparar</span>
   }
   const up = change > 0.005
   const down = change < -0.005
@@ -128,7 +129,8 @@ export function ChangeBadge({ change, label, invert = false }: { change: number 
         )}
       >
         <Icon className="size-3" />
-        {formatPercent(Math.abs(change), 0)}
+        {/* Desde el doble, "×3,4" se entiende mejor que "+240 %" (y un período anterior muy bajo no infla la cifra). */}
+        {change >= 1 ? `×${formatNumber(1 + change, 1)}` : formatPercent(Math.abs(change), 0)}
       </span>
       {label}
     </span>

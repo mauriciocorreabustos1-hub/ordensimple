@@ -7,8 +7,9 @@ import { cn } from "@/lib/utils"
 import type { MoneySummary } from "@/server/queries/money"
 
 /**
- * Ventas, cobrado, gastos, flujo de caja y utilidad del mismo período, cada una con lo que significa: son cinco cifras
- * distintas y confundirlas es lo que más enreda las cuentas. Cada una abre el detalle que la explica.
+ * Ventas, cobrado, por cobrar, gastos, flujo de caja y utilidad, cada una con lo que significa: son cifras distintas y
+ * confundirlas es lo que más enreda las cuentas. Cada una abre el detalle que la explica. "Por cobrar" es lo que te deben
+ * hoy (de cualquier fecha), por eso no se compara con otro período.
  */
 export function MoneyStrip({
   current,
@@ -22,6 +23,9 @@ export function MoneyStrip({
   results,
   planHref,
   limited,
+  receivables,
+  vatLabel,
+  partialSince,
 }: {
   current: MoneySummary
   previous: MoneySummary
@@ -37,14 +41,23 @@ export function MoneyStrip({
   planHref: string
   /** Se pidió una fecha que el plan no incluye. */
   limited: boolean
+  /** Fiado pendiente hoy; null si ya se muestra en "Tu caja" o el plan no incluye clientes. */
+  receivables: { total: number; count: number } | null
+  /** "IVA" si el negocio lo cobra; null si no. */
+  vatLabel: string | null
+  /** El período anterior empieza antes de la primera venta: compararlo engañaría. Fecha en texto ("3 nov"). */
+  partialSince: string | null
 }) {
   const range = `?desde=${desde}&hasta=${hasta}`
   const cells = [
     { label: "Ventas", hint: "Todo lo que vendiste, también lo fiado.", value: current.sales, before: previous.sales, href: `/dashboard/ventas${range}`, percent: true, open: true },
     { label: "Cobrado", hint: "Lo que ya entró: ventas pagadas y abonos.", value: current.collected, before: previous.collected, href: cashflow ? `/dashboard/flujo-caja?mes=${hasta.slice(0, 7)}` : "/dashboard/clientes?segmento=deben", percent: true, open: true },
+    ...(receivables
+      ? [{ label: "Por cobrar", hint: "Fiado que te deben hoy, de cualquier fecha.", value: receivables.total, before: 0, href: "/dashboard/clientes?segmento=deben", open: true, note: receivables.count ? `${receivables.count} ${receivables.count === 1 ? "cliente" : "clientes"} con deuda` : "Nadie te debe" }]
+      : []),
     { label: "Gastos", hint: "Los del período, aunque los pagues después.", value: current.expenses, before: previous.expenses, href: `/dashboard/gastos${range}`, percent: true, invert: true, open: true },
-    { label: "Flujo de caja", hint: "Lo que entró menos lo que salió.", value: current.cashFlow, before: previous.cashFlow, href: `/dashboard/flujo-caja?mes=${hasta.slice(0, 7)}`, open: cashflow },
-    { label: "Utilidad", hint: "Lo que ganaste, sin IVA y con el costo de lo vendido.", value: current.profit ?? 0, before: previous.profit ?? 0, href: "/dashboard/resultados", open: results },
+    { label: "Flujo de caja", hint: "Lo que entró menos lo que salió, con aportes y retiros.", value: current.cashFlow, before: previous.cashFlow, href: `/dashboard/flujo-caja?mes=${hasta.slice(0, 7)}`, open: cashflow },
+    { label: "Utilidad", hint: current.costKnown ? `Lo que ganaste: ventas${vatLabel ? ` sin ${vatLabel}` : ""} menos el costo de lo vendido y los gastos.` : "Falta el costo de tus productos: la utilidad real es menor.", value: current.profit ?? 0, before: previous.profit ?? 0, href: "/dashboard/resultados", open: results, skip: !current.costKnown || !previous.costKnown },
   ]
   return (
     <section aria-labelledby="dinero" className="space-y-3">
@@ -60,9 +73,14 @@ export function MoneyStrip({
           </Link>
         </p>
       ) : null}
-      <ul className={cn("grid sm:grid-cols-2 lg:grid-cols-5", STAT_GROUP)}>
+      {partialSince ? (
+        <p className="text-sm text-muted-foreground">
+          No comparamos con el período anterior: tu primera venta anotada es del {partialSince}, así que ese período está incompleto.
+        </p>
+      ) : null}
+      <ul className={cn("grid sm:grid-cols-2", cells.length === 6 ? "lg:grid-cols-3" : "lg:grid-cols-5", STAT_GROUP)}>
         {cells.map((c, i) => (
-          <li key={c.label} className={cn("bg-card", i === 0 && "sm:max-lg:col-span-2")}>
+          <li key={c.label} className={cn("bg-card", i === 0 && cells.length === 5 && "sm:max-lg:col-span-2")}>
             <Link href={c.open ? c.href : planHref} className="group flex h-full flex-col gap-1.5 p-4 transition-colors hover:bg-accent/40">
               <span className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
                 {c.label}
@@ -71,7 +89,12 @@ export function MoneyStrip({
               {c.open ? (
                 <>
                   <span className={cn("tabular text-xl font-semibold tracking-tight", c.value < 0 && "text-danger")}>{money(c.value)}</span>
-                  {c.percent ? (
+                  {"note" in c ? (
+                    <span className="text-xs text-muted-foreground">{c.note}</span>
+                  ) : partialSince ? null : "skip" in c && c.skip ? (
+                    // Con costos en un período y sin costos en el otro, la diferencia no dice nada.
+                    <span className="text-xs text-muted-foreground">Sin datos para comparar: faltan costos</span>
+                  ) : c.percent ? (
                     <ChangeBadge change={percentChange(c.value, c.before)} label={compareLabel} invert={c.invert} />
                   ) : (
                     <DiffBadge current={c.value} previous={c.before} money={money} label={compareLabel} />

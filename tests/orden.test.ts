@@ -122,7 +122,7 @@ describe("acciones contra la base local", () => {
     ok(await fixedActions.saveFixedExpense(null, { description: "Luz", amount: 40_000, day: 1, automatic: false, includeThisMonth: true }))
     const luz = await db.fixedExpense.findFirstOrThrow({ where: { businessId: a, description: "Luz" } })
     assert.equal((await expenses("Luz")).length, 0)
-    assert.ok((await getCashOutlook(a, TZ)).payables.some((p) => p.description === "Luz"))
+    assert.ok((await getCashOutlook({ businessId: a, timezone: TZ, business: { country: "CL" }, settings: { chargesVat: false, vatDueDay: 20, ppmRate: 0 } })).payables.some((p) => p.description === "Luz"))
     const input = { description: "Luz", amount: 43_210, date: today, fixed: { id: luz.id, month } }
     const both = await Promise.all([createExpense(input), createExpense(input)])
     assert.equal(both.filter((r) => r.ok).length, 1)

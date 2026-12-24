@@ -280,6 +280,8 @@ model BusinessMember {
   /// Meta de ventas del mes y comisión (% sobre lo que vende, menos devoluciones). Null = sin meta / sin comisión.
   monthlyGoal    Int?
   commissionRate Float?
+  /// Secciones del inicio que esta persona escondió (las elige en "Personalizar").
+  hiddenWidgets  String[] @default([])
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

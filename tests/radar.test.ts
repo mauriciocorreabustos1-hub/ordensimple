@@ -9,11 +9,13 @@ import { db } from "@/lib/db"
 import { addDays, startOfDay } from "@/lib/dates"
 import { forecastMonth, type DaySales } from "@/lib/forecast"
 import { PLANS_ENFORCED } from "@/lib/plans"
-import { debtAlert, lossAlert, marginAlerts, salesDropAlert, sortAlerts, stockAlerts } from "@/lib/radar"
+import { cashRiskAlert, debtAlert, lossAlert, marginAlerts, salesDropAlert, sortAlerts, stockAlerts } from "@/lib/radar"
 import { saasMetrics, type SubRow } from "@/lib/saas-metrics"
 import { segmentPeople } from "@/server/announcements"
 import { recordPayment } from "@/server/billing"
 import { getRadar } from "@/server/queries/radar"
+import { getCashForecast, getCashOnHand, getCashOutlook, type CashContext } from "@/server/queries/cashflow"
+import { getBranchComparison } from "@/server/queries/branches"
 import { myTickets, unreadNotices } from "@/server/support"
 
 const url = process.env.DATABASE_URL ?? ""
@@ -119,6 +121,75 @@ describe("cada negocio ve solo lo suyo", () => {
     const mine = await getRadar(scope(a))
     assert.deepEqual(mine.alerts.map((x) => x.id).sort(), ["agotados", "margen-bajo"])
     assert.deepEqual((await getRadar(scope(b))).alerts, [])
+  })
+  const caja = (businessId: string, settings: Partial<CashContext["settings"]> = {}): CashContext => ({ businessId, timezone: TZ, business: { country: "CL" }, settings: { chargesVat: false, vatDueDay: 20, ppmRate: 0, ...settings } })
+  const forecast = async (ctx: CashContext, cash: number | null = null) => getCashForecast(ctx, await getCashOutlook(ctx), cash)
+  test("pronóstico de caja: no inventa sin historia, no cuenta dos veces y parte de la plata declarada", async () => {
+    assert.equal(await forecast(caja(a)), null)
+    const today = startOfDay(new Date(), TZ)
+    const day = (n: number) => addDays(today, n, TZ)
+    const c = (await db.business.create({ data: { name: "Radar C", onboardingCompleted: true } })).id
+    try {
+      await db.sale.createMany({ data: [
+        { businessId: c, total: 1000, date: day(-40) },
+        { businessId: c, total: 28_000, date: day(-10) },
+        { businessId: c, total: 9000, paymentMethod: "FIADO", date: day(-9) },
+      ] })
+      await db.expense.create({ data: { businessId: c, description: "Bolsas", amount: 2800, date: day(-5) } })
+      await db.payable.createMany({ data: [
+        { businessId: c, description: "Atrasado", amount: 1000, dueDate: day(-3) },
+        { businessId: c, description: "Harina", amount: 5000, dueDate: day(10) },
+      ] })
+      const f = (await forecast(caja(c)))!
+      // Entra 7.000 por semana (lo fiado no); sale 700 más lo comprometido: el atrasado en la semana 1, la harina en la 2.
+      assert.deepEqual(f.weeks.map((w) => [w.inflow, w.outflow]), [[7000, 1700], [7000, 5700], [7000, 700], [7000, 700]])
+      assert.deepEqual(f.weeks.map((w) => w.balance), [5300, 6600, 12_900, 19_200])
+      // Con la semana más floja (sin ventas) no entra nada.
+      assert.equal(f.slow, 19_200 - 28_000)
+
+      // Una factura pagada de 6.000 no se suma a las que vienen (también 6.000); un arriendo ya anotado, tampoco.
+      await db.payable.create({ data: { businessId: c, description: "Molino", amount: 6000, paidAmount: 6000, paidAt: day(-6), dueDate: day(-6) } })
+      await db.expense.create({ data: { businessId: c, description: "Molino", amount: 6000, date: day(-20), paidAt: day(-6) } })
+      await db.fixedExpense.create({ data: { businessId: c, description: "Arriendo", amount: 4000, day: 1, lastMonth: "2999-01" } })
+      await db.expense.create({ data: { businessId: c, description: "Arriendo", amount: 4000, date: day(-8) } })
+      const g = (await forecast(caja(c), 10_000))!
+      assert.deepEqual(g.weeks.map((w) => w.outflow), [1700, 5700, 700, 700])
+      assert.equal(g.weeks[3].balance, 29_200)
+
+      // La cuota del préstamo sale en su día y nunca más que el saldo.
+      const loanDay = Number(new Intl.DateTimeFormat("en", { timeZone: TZ, day: "numeric" }).format(day(5)))
+      await db.loan.create({ data: { businessId: c, lender: "Banco", balance: 500, installment: 900, dueDay: loanDay } })
+      assert.deepEqual((await getCashOutlook(caja(c))).payables.filter((p) => p.kind === "loan").map((p) => p.amount), [500])
+    } finally {
+      await db.business.delete({ where: { id: c } })
+    }
+  })
+  test("impuestos: el F29 aparece una vez con su vencimiento, y no si ya venció", async () => {
+    const c = (await db.business.create({ data: { name: "Radar D", onboardingCompleted: true } })).id
+    try {
+      await db.sale.create({ data: { businessId: c, total: 119_000, date: new Date("2026-05-10T15:00:00Z") } })
+      const taxes = async (at: string) => (await getCashOutlook(caja(c, { chargesVat: true }), new Date(at))).payables.filter((p) => p.kind === "tax").map((p) => [p.description, p.amount])
+      assert.deepEqual(await taxes("2026-05-28T15:00:00Z"), [["F29 de mayo", 19_000]])
+      assert.deepEqual(await taxes("2026-06-10T15:00:00Z"), [["F29 de mayo", 19_000]])
+      assert.deepEqual(await taxes("2026-06-29T15:00:00Z"), [])
+    } finally {
+      await db.business.delete({ where: { id: c } })
+    }
+  })
+  test("plata en caja: lo declarado más lo anotado después; sin declarar no hay cifra", async () => {
+    assert.equal(await getCashOnHand(a, { openingCash: null, openingCashAt: null }), null)
+    assert.equal(await getCashOnHand(a, { openingCash: 5000, openingCashAt: new Date(Date.now() - 3_600_000) }), 16_000)
+    assert.equal(await getCashOnHand(b, { openingCash: 5000, openingCashAt: new Date(Date.now() - 3_600_000) }), 5000)
+    assert.equal(cashRiskAlert(150, 100, "CLP", 60), null)
+    assert.equal(cashRiskAlert(150, 100, "CLP", 20)?.amount, 30)
+  })
+  test("sucursales: solo desde dos, y solo donde la persona ve los números", async () => {
+    assert.equal(await getBranchComparison(id("duena")), null)
+    const m = await db.businessMember.create({ data: { businessId: b, userId: id("duena"), role: "EMPLOYEE" } })
+    assert.equal(await getBranchComparison(id("duena")), null)
+    await db.businessMember.update({ where: { id: m.id }, data: { role: "ADMIN" } })
+    assert.deepEqual((await getBranchComparison(id("duena")))?.map((r) => r.month.sales).length, 2)
+    await db.businessMember.delete({ where: { id: m.id } })
   })
   test("con el plan Gratis no salen las alertas de Pro", { skip: PLANS_ENFORCED ? false : "correr con BILLING_ENABLED=true" }, async () => {
     const free = await getRadar(scope(a, "FREE"))

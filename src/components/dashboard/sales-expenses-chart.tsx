@@ -7,7 +7,7 @@ export type ChartPoint = { key: string; label: string; fullLabel: string; sales:
 
 /** Nombres de las dos series y del resultado (se pueden cambiar, por ejemplo a "Entradas" y "Salidas"). */
 export type ChartLabels = { sales: string; expenses: string; gain: string; loss: string }
-const DEFAULT_LABELS: ChartLabels = { sales: "Ventas", expenses: "Gastos", gain: "Te quedó", loss: "Perdiste" }
+const DEFAULT_LABELS: ChartLabels = { sales: "Ventas", expenses: "Gastos", gain: "Ventas menos gastos", loss: "Gastaste de más" }
 
 export const chartSeries = (l: ChartLabels) =>
   [
